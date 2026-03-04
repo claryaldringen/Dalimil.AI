@@ -3,6 +3,7 @@ export { users } from "./users";
 export { sourceEvents } from "./source-events";
 export { chronicleEntries } from "./chronicle-entries";
 export { chronicleEntrySourceEvents } from "./chronicle-entry-source-events";
+export { chronicleEntryKnowledgeItems } from "./chronicle-entry-knowledge-items";
 export { aiGenerations } from "./ai-generations";
 export { crawlJobs } from "./crawl-jobs";
 export { crawledPages } from "./crawled-pages";
