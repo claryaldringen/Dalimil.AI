@@ -2,12 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { Header } from "@/components/layout/header";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -65,7 +60,7 @@ export default function MunicipalityPage() {
   const [ico, setIco] = useState<string | null>(null);
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [aiModelId, setAiModelId] = useState(
-    "anthropic:claude-sonnet-4-20250514"
+    "anthropic:claude-sonnet-4-20250514",
   );
 
   const fetchMunicipality = useCallback(async () => {
@@ -110,7 +105,7 @@ export default function MunicipalityPage() {
         const errorData = await res.json().catch(() => null);
         throw new Error(
           (errorData as { error?: string } | null)?.error ??
-            "Nepodařilo se uložit změny"
+            "Nepodařilo se uložit změny",
         );
       }
 
@@ -180,9 +175,7 @@ export default function MunicipalityPage() {
                   <p className="text-sm">{region ?? "Neuvedeno"}</p>
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-muted-foreground text-sm">
-                    Okres
-                  </Label>
+                  <Label className="text-muted-foreground text-sm">Okres</Label>
                   <p className="text-sm">{district ?? "Neuvedeno"}</p>
                 </div>
                 <div className="space-y-2">
