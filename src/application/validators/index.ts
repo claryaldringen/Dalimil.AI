@@ -31,3 +31,9 @@ export {
   createKnowledgeItemSchema,
   type CreateKnowledgeItemInput,
 } from "./knowledge-item";
+export {
+  uploadFileSchema,
+  ALLOWED_MIME_TYPES,
+  MAX_FILE_SIZE,
+  type UploadFileInput,
+} from "./upload";
