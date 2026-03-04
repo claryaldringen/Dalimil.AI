@@ -69,13 +69,17 @@ export default function MunicipalityPage() {
       if (!res.ok) {
         throw new Error("Nepodařilo se načíst údaje o obci");
       }
-      const data: MunicipalityData = await res.json();
-      setName(data.name);
-      setRegion(data.region);
-      setDistrict(data.district);
-      setIco(data.ico);
-      setWebsiteUrl(data.websiteUrl ?? "");
-      setAiModelId(data.aiModelId);
+      const { municipality } = (await res.json()) as {
+        municipality: MunicipalityData;
+      };
+      setName(municipality.name);
+      setRegion(municipality.region);
+      setDistrict(municipality.district);
+      setIco(municipality.ico);
+      setWebsiteUrl(municipality.websiteUrl ?? "");
+      setAiModelId(
+        municipality.aiModelId ?? "anthropic:claude-sonnet-4-20250514",
+      );
     } catch {
       setMessage({
         type: "error",

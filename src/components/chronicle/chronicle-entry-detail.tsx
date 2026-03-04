@@ -61,6 +61,7 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
   const [saveStatus, setSaveStatus] = useState<
     "saved" | "saving" | "error" | "idle"
   >("idle");
+  const [copied, setCopied] = useState(false);
   const hasChangesRef = useRef(false);
   const initialLoadRef = useRef(true);
 
@@ -85,14 +86,12 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
     fetchEntry();
   }, [fetchEntry]);
 
-  // Auto-save debounce
+  // Auto-save debounce — only depends on title/content/entryId (NOT entry)
   useEffect(() => {
     if (initialLoadRef.current) {
       initialLoadRef.current = false;
       return;
     }
-
-    if (!entry) return;
 
     hasChangesRef.current = true;
     const timer = setTimeout(async () => {
@@ -113,7 +112,7 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [title, content, entryId, entry]);
+  }, [title, content, entryId]);
 
   const updateStatus = async (newStatus: EntryStatus) => {
     try {
@@ -239,12 +238,22 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                navigator.clipboard.writeText(content);
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(content);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  // Clipboard API not available
+                }
               }}
             >
-              <Copy className="mr-1 h-4 w-4" />
-              Kopírovat
+              {copied ? (
+                <CheckCircle className="mr-1 h-4 w-4" />
+              ) : (
+                <Copy className="mr-1 h-4 w-4" />
+              )}
+              {copied ? "Zkopírováno" : "Kopírovat"}
             </Button>
           </div>
 
