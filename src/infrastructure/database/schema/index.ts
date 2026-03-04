@@ -9,3 +9,4 @@ export { crawledPages } from "./crawled-pages";
 export { knowledgeItems } from "./knowledge-items";
 export { municipalitySources } from "./municipality-sources";
 export { sessions, verificationTokens, accounts } from "./auth";
+export { uploads } from "./uploads";

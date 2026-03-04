@@ -11,3 +11,4 @@ export type {
   KnowledgeSourceType,
 } from "./knowledge-item";
 export type { MunicipalitySource } from "./municipality-source";
+export type { Upload, UploadStatus } from "./upload";
