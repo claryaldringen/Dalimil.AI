@@ -33,8 +33,10 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
       });
 
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Generování selhalo");
+        const err = await res.json().catch(() => null);
+        throw new Error(
+          (err as { error?: string } | null)?.error || "Generování selhalo",
+        );
       }
 
       const result = await res.json();

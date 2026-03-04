@@ -40,6 +40,7 @@ export function DataReviewStep({
   const fetchItems = useCallback(async () => {
     try {
       const res = await fetch(`/api/knowledge-items?year=${year}`);
+      if (!res.ok) throw new Error("Failed to fetch");
       const data = await res.json();
       const fetched = data.items ?? [];
       setItems(fetched);

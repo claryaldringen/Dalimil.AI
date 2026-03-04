@@ -53,8 +53,8 @@ export default function AdminPage() {
         return;
       }
       if (!res.ok) throw new Error("Failed to fetch users");
-      const data = await res.json();
-      setUsers(data);
+      const data = (await res.json()) as { users: UserItem[] };
+      setUsers(data.users);
     } catch {
       // Error is handled by empty users list
     } finally {

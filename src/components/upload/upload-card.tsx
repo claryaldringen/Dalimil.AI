@@ -49,6 +49,7 @@ export function UploadCard() {
   const fetchUploads = useCallback(async () => {
     try {
       const res = await fetch("/api/uploads");
+      if (!res.ok) return;
       const data = await res.json();
       setUploads(data.uploads ?? []);
     } catch (err) {

@@ -108,8 +108,11 @@ export function KnowledgeItemDialog({
       });
 
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error ?? "Nepodařilo se uložit záznam");
+        const data = await res.json().catch(() => null);
+        throw new Error(
+          (data as { error?: string } | null)?.error ??
+            "Nepodařilo se uložit záznam",
+        );
       }
 
       onSuccess?.();

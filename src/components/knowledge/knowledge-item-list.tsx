@@ -66,6 +66,7 @@ export function KnowledgeItemList({
 
       const qs = params.toString();
       const res = await fetch(`/api/knowledge-items${qs ? `?${qs}` : ""}`);
+      if (!res.ok) throw new Error("Failed to fetch");
       const data = await res.json();
       setItems(data.items ?? []);
     } catch (err) {

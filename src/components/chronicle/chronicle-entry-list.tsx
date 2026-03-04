@@ -39,6 +39,7 @@ export function ChronicleEntryList() {
   const fetchEntries = useCallback(async () => {
     try {
       const res = await fetch("/api/chronicle/entries");
+      if (!res.ok) throw new Error("Failed to fetch");
       const data = await res.json();
       setEntries(data.entries ?? []);
     } catch (err) {
