@@ -76,22 +76,24 @@ export function ChronicleEntryList() {
   return (
     <div className="space-y-3">
       {entries.map((entry) => (
-        <Card key={entry.id}>
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="font-medium">{entry.title}</p>
-              <p className="text-muted-foreground text-sm">
-                {entry.year}
-                {entry.period && ` · ${entry.period}`}
-                {" · "}
-                {new Date(entry.createdAt).toLocaleDateString("cs-CZ")}
-              </p>
-            </div>
-            <Badge variant={STATUS_VARIANTS[entry.status] ?? "secondary"}>
-              {STATUS_LABELS[entry.status] ?? entry.status}
-            </Badge>
-          </CardContent>
-        </Card>
+        <Link key={entry.id} href={`/chronicle/${entry.id}`}>
+          <Card className="hover:bg-muted/50 transition-colors">
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="font-medium">{entry.title}</p>
+                <p className="text-muted-foreground text-sm">
+                  {entry.year}
+                  {entry.period && ` · ${entry.period}`}
+                  {" · "}
+                  {new Date(entry.createdAt).toLocaleDateString("cs-CZ")}
+                </p>
+              </div>
+              <Badge variant={STATUS_VARIANTS[entry.status] ?? "secondary"}>
+                {STATUS_LABELS[entry.status] ?? entry.status}
+              </Badge>
+            </CardContent>
+          </Card>
+        </Link>
       ))}
     </div>
   );
