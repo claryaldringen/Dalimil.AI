@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { auth } from "@/infrastructure/auth/auth";
+import { getContainer } from "@/container";
+import { updateEntrySchema } from "@/application/validators/chronicle-entry";
+
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const container = getContainer();
+  const entry = await container.chronicleEntryRepository.findById(id);
+
+  if (!entry || entry.municipalityId !== session.user.municipalityId) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  return NextResponse.json({ entry });
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  const body = await request.json();
+  const parsed = updateEntrySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0].message },
+      { status: 400 },
+    );
+  }
+
+  const container = getContainer();
+  const existing = await container.chronicleEntryRepository.findById(id);
+  if (!existing || existing.municipalityId !== session.user.municipalityId) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const entry = await container.chronicleEntryRepository.update(
+    id,
+    parsed.data,
+  );
+  return NextResponse.json({ entry });
+}
