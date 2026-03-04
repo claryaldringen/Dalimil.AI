@@ -13,6 +13,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const year = searchParams.get("year");
   const type = searchParams.get("type");
+  const sourceType = searchParams.get("sourceType");
   const category = searchParams.get("category");
 
   const container = getContainer();
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
     session.user.municipalityId,
     {
       type: (type as KnowledgeItemType) ?? undefined,
+      sourceType: sourceType ?? undefined,
       category: category ?? undefined,
       dateRange: year
         ? {
