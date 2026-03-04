@@ -16,3 +16,9 @@ export type {
 } from "./content-extractor-service";
 export type { CategorizerService } from "./categorizer-service";
 export type { SourceAdapter, SourceAdapterMeta } from "./source-adapter";
+export type { FileStorageService } from "./file-storage-service";
+export type { DocumentExtractorService } from "./document-extractor-service";
+export type {
+  DocumentProcessorService,
+  DocumentProcessorResult,
+} from "./document-processor-service";

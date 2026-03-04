@@ -7,3 +7,4 @@ export type { CrawlJobRepository } from "./crawl-job-repository";
 export type { CrawledPageRepository } from "./crawled-page-repository";
 export type { KnowledgeItemRepository } from "./knowledge-item-repository";
 export type { MunicipalitySourceRepository } from "./municipality-source-repository";
+export type { UploadRepository } from "./upload-repository";
