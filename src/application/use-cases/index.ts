@@ -1,5 +1,6 @@
 export { createEntry } from "./create-entry";
 export { generateDraft } from "./generate-draft";
+export { generateChronicleDraft } from "./generate-chronicle-draft";
 export { approveEntry } from "./approve-entry";
 export { completeOnboarding } from "./complete-onboarding";
 export { startCrawl } from "./start-crawl";
