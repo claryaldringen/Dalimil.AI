@@ -1,0 +1,66 @@
+import { NextResponse, after } from "next/server";
+import { auth } from "@/infrastructure/auth/auth";
+import { getContainer } from "@/container";
+import { startCrawlSchema } from "@/application/validators/crawl";
+import { startCrawl } from "@/application/use-cases/start-crawl";
+import { executeCrawl } from "@/application/use-cases/execute-crawl";
+
+export async function POST(request: Request) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (session.user.role !== "mayor" && session.user.role !== "chronicler") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const body = await request.json();
+  const parsed = startCrawlSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0].message },
+      { status: 400 },
+    );
+  }
+
+  const container = getContainer();
+
+  try {
+    const job = await startCrawl(
+      {
+        municipalityRepository: container.municipalityRepository,
+        crawlJobRepository: container.crawlJobRepository,
+      },
+      session.user.municipalityId,
+      session.user.id,
+      "manual",
+      parsed.data,
+    );
+
+    after(async () => {
+      await executeCrawl(
+        {
+          crawlJobRepository: container.crawlJobRepository,
+          crawledPageRepository: container.crawledPageRepository,
+          municipalityRepository: container.municipalityRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          userRepository: container.userRepository,
+          crawlerService: container.crawlerService,
+          contentExtractorService: container.contentExtractorService,
+          categorizerService: container.categorizerService,
+        },
+        job.id,
+      );
+    });
+
+    return NextResponse.json({ crawlJob: job });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: error instanceof Error ? error.message : "Failed to start crawl",
+      },
+      { status: 400 },
+    );
+  }
+}

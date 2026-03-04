@@ -1,0 +1,72 @@
+import { db } from "@/infrastructure/database/client";
+import { UserRepositoryImpl } from "@/infrastructure/database/repositories/user-repository-impl";
+import { MunicipalityRepositoryImpl } from "@/infrastructure/database/repositories/municipality-repository-impl";
+import { ChronicleEntryRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-entry-repository-impl";
+import { SourceEventRepositoryImpl } from "@/infrastructure/database/repositories/source-event-repository-impl";
+import { AiGenerationRepositoryImpl } from "@/infrastructure/database/repositories/ai-generation-repository-impl";
+import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/crawl-job-repository-impl";
+import { CrawledPageRepositoryImpl } from "@/infrastructure/database/repositories/crawled-page-repository-impl";
+import { KnowledgeItemRepositoryImpl } from "@/infrastructure/database/repositories/knowledge-item-repository-impl";
+import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
+import { AresServiceImpl } from "@/infrastructure/ares/ares-service-impl";
+import { WebsiteDiscoveryServiceImpl } from "@/infrastructure/scraping/website-discovery-service-impl";
+import { CrawlerServiceImpl } from "@/infrastructure/scraping/crawler-service-impl";
+import { ContentExtractorServiceImpl } from "@/infrastructure/scraping/content-extractor-service-impl";
+import { CategorizerServiceImpl } from "@/infrastructure/ai/categorizer-service-impl";
+import type { UserRepository } from "@/domain/repositories/user-repository";
+import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
+import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
+import type { SourceEventRepository } from "@/domain/repositories/source-event-repository";
+import type { AiGenerationRepository } from "@/domain/repositories/ai-generation-repository";
+import type { CrawlJobRepository } from "@/domain/repositories/crawl-job-repository";
+import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-repository";
+import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
+import type {
+  AiService,
+  AresService,
+  WebsiteDiscoveryService,
+  CrawlerService,
+  ContentExtractorService,
+  CategorizerService,
+} from "@/domain/services";
+
+export interface Container {
+  userRepository: UserRepository;
+  municipalityRepository: MunicipalityRepository;
+  chronicleEntryRepository: ChronicleEntryRepository;
+  sourceEventRepository: SourceEventRepository;
+  aiGenerationRepository: AiGenerationRepository;
+  crawlJobRepository: CrawlJobRepository;
+  crawledPageRepository: CrawledPageRepository;
+  knowledgeItemRepository: KnowledgeItemRepository;
+  aiService: AiService;
+  aresService: AresService;
+  websiteDiscoveryService: WebsiteDiscoveryService;
+  crawlerService: CrawlerService;
+  contentExtractorService: ContentExtractorService;
+  categorizerService: CategorizerService;
+}
+
+let container: Container | null = null;
+
+export function getContainer(): Container {
+  if (!container) {
+    container = {
+      userRepository: new UserRepositoryImpl(db),
+      municipalityRepository: new MunicipalityRepositoryImpl(db),
+      chronicleEntryRepository: new ChronicleEntryRepositoryImpl(db),
+      sourceEventRepository: new SourceEventRepositoryImpl(db),
+      aiGenerationRepository: new AiGenerationRepositoryImpl(db),
+      crawlJobRepository: new CrawlJobRepositoryImpl(db),
+      crawledPageRepository: new CrawledPageRepositoryImpl(db),
+      knowledgeItemRepository: new KnowledgeItemRepositoryImpl(db),
+      aiService: new AiServiceImpl(),
+      aresService: new AresServiceImpl(),
+      websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),
+      crawlerService: new CrawlerServiceImpl(),
+      contentExtractorService: new ContentExtractorServiceImpl(),
+      categorizerService: new CategorizerServiceImpl(),
+    };
+  }
+  return container;
+}
