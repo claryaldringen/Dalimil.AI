@@ -14,6 +14,10 @@ import { WebsiteDiscoveryServiceImpl } from "@/infrastructure/scraping/website-d
 import { CrawlerServiceImpl } from "@/infrastructure/scraping/crawler-service-impl";
 import { ContentExtractorServiceImpl } from "@/infrastructure/scraping/content-extractor-service-impl";
 import { CategorizerServiceImpl } from "@/infrastructure/ai/categorizer-service-impl";
+import { UploadRepositoryImpl } from "@/infrastructure/database/repositories/upload-repository-impl";
+import { LocalFileStorageService } from "@/infrastructure/storage/local-file-storage-service";
+import { DocumentExtractorServiceImpl } from "@/infrastructure/document/document-extractor-service-impl";
+import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-processor-service-impl";
 import type { UserRepository } from "@/domain/repositories/user-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
@@ -23,6 +27,7 @@ import type { CrawlJobRepository } from "@/domain/repositories/crawl-job-reposit
 import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
+import type { UploadRepository } from "@/domain/repositories/upload-repository";
 import type {
   AiService,
   AresService,
@@ -30,6 +35,9 @@ import type {
   CrawlerService,
   ContentExtractorService,
   CategorizerService,
+  FileStorageService,
+  DocumentExtractorService,
+  DocumentProcessorService,
 } from "@/domain/services";
 
 export interface Container {
@@ -42,12 +50,16 @@ export interface Container {
   crawledPageRepository: CrawledPageRepository;
   knowledgeItemRepository: KnowledgeItemRepository;
   municipalitySourceRepository: MunicipalitySourceRepository;
+  uploadRepository: UploadRepository;
   aiService: AiService;
   aresService: AresService;
   websiteDiscoveryService: WebsiteDiscoveryService;
   crawlerService: CrawlerService;
   contentExtractorService: ContentExtractorService;
   categorizerService: CategorizerService;
+  fileStorageService: FileStorageService;
+  documentExtractorService: DocumentExtractorService;
+  documentProcessorService: DocumentProcessorService;
 }
 
 let container: Container | null = null;
@@ -64,12 +76,16 @@ export function getContainer(): Container {
       crawledPageRepository: new CrawledPageRepositoryImpl(db),
       knowledgeItemRepository: new KnowledgeItemRepositoryImpl(db),
       municipalitySourceRepository: new MunicipalitySourceRepositoryImpl(db),
+      uploadRepository: new UploadRepositoryImpl(db),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
       websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),
       crawlerService: new CrawlerServiceImpl(),
       contentExtractorService: new ContentExtractorServiceImpl(),
       categorizerService: new CategorizerServiceImpl(),
+      fileStorageService: new LocalFileStorageService(),
+      documentExtractorService: new DocumentExtractorServiceImpl(),
+      documentProcessorService: new DocumentProcessorServiceImpl(),
     };
   }
   return container;
