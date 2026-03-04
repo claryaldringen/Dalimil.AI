@@ -1,0 +1,279 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ArrowLeft, Save, CheckCircle, AlertCircle } from "lucide-react";
+
+type EntryStatus = "draft" | "review" | "approved" | "published";
+
+interface ChronicleEntry {
+  id: string;
+  municipalityId: string;
+  title: string;
+  content: string | null;
+  year: number;
+  period: string | null;
+  status: EntryStatus;
+  createdBy: string;
+  approvedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const STATUS_VARIANTS: Record<
+  EntryStatus,
+  "default" | "secondary" | "outline" | "destructive"
+> = {
+  draft: "secondary",
+  review: "default",
+  approved: "outline",
+  published: "outline",
+};
+
+const STATUS_LABELS: Record<EntryStatus, string> = {
+  draft: "Koncept",
+  review: "K revizi",
+  approved: "Schváleno",
+  published: "Publikováno",
+};
+
+interface ChronicleEntryDetailProps {
+  entryId: string;
+}
+
+export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
+  const [entry, setEntry] = useState<ChronicleEntry | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [saveStatus, setSaveStatus] = useState<
+    "saved" | "saving" | "error" | "idle"
+  >("idle");
+  const hasChangesRef = useRef(false);
+  const initialLoadRef = useRef(true);
+
+  const fetchEntry = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/chronicle/entries/${entryId}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const e = data.entry as ChronicleEntry;
+      setEntry(e);
+      setTitle(e.title);
+      setContent(e.content ?? "");
+      initialLoadRef.current = true;
+    } catch {
+      // Silently fail
+    } finally {
+      setLoading(false);
+    }
+  }, [entryId]);
+
+  useEffect(() => {
+    fetchEntry();
+  }, [fetchEntry]);
+
+  // Auto-save debounce
+  useEffect(() => {
+    if (initialLoadRef.current) {
+      initialLoadRef.current = false;
+      return;
+    }
+
+    if (!entry) return;
+
+    hasChangesRef.current = true;
+    const timer = setTimeout(async () => {
+      setSaveStatus("saving");
+      try {
+        const res = await fetch(`/api/chronicle/entries/${entryId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, content }),
+        });
+        if (!res.ok) throw new Error("Save failed");
+        const data = await res.json();
+        setEntry(data.entry);
+        hasChangesRef.current = false;
+        setSaveStatus("saved");
+      } catch {
+        setSaveStatus("error");
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [title, content, entryId, entry]);
+
+  const updateStatus = async (newStatus: EntryStatus) => {
+    try {
+      const res = await fetch(`/api/chronicle/entries/${entryId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!res.ok) throw new Error("Status update failed");
+      const data = await res.json();
+      setEntry(data.entry);
+    } catch {
+      // Silently fail
+    }
+  };
+
+  if (loading) return null;
+
+  if (!entry) {
+    return (
+      <Card>
+        <CardContent className="p-6">
+          <p className="text-muted-foreground">Záznam nebyl nalezen.</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Back link and save indicator */}
+      <div className="flex items-center justify-between">
+        <Link
+          href="/chronicle"
+          className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Zpět na kroniku
+        </Link>
+
+        <div className="flex items-center gap-2 text-sm">
+          {saveStatus === "saving" && (
+            <span className="text-muted-foreground flex items-center gap-1">
+              <Save className="h-4 w-4" />
+              Ukládání...
+            </span>
+          )}
+          {saveStatus === "saved" && (
+            <span className="flex items-center gap-1 text-green-600">
+              <CheckCircle className="h-4 w-4" />
+              Uloženo
+            </span>
+          )}
+          {saveStatus === "error" && (
+            <span className="flex items-center gap-1 text-red-600">
+              <AlertCircle className="h-4 w-4" />
+              Neuloženo
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Title and status */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-4">
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="text-xl font-semibold"
+              placeholder="Název záznamu"
+            />
+            <Badge variant={STATUS_VARIANTS[entry.status]}>
+              {STATUS_LABELS[entry.status]}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Year and period */}
+          <div className="text-muted-foreground flex gap-4 text-sm">
+            <span>
+              <strong>Rok:</strong> {entry.year}
+            </span>
+            {entry.period && (
+              <span>
+                <strong>Období:</strong> {entry.period}
+              </span>
+            )}
+          </div>
+
+          {/* Status workflow buttons */}
+          <div className="flex flex-wrap gap-2">
+            {entry.status === "draft" && (
+              <Button onClick={() => updateStatus("review")} size="sm">
+                Odeslat k revizi
+              </Button>
+            )}
+            {entry.status === "review" && (
+              <>
+                <Button onClick={() => updateStatus("approved")} size="sm">
+                  Schválit
+                </Button>
+                <Button
+                  onClick={() => updateStatus("draft")}
+                  size="sm"
+                  variant="outline"
+                >
+                  Vrátit ke konceptu
+                </Button>
+              </>
+            )}
+            {entry.status === "approved" && (
+              <>
+                <Button onClick={() => updateStatus("published")} size="sm">
+                  Publikovat
+                </Button>
+                <Button
+                  onClick={() => updateStatus("review")}
+                  size="sm"
+                  variant="outline"
+                >
+                  Vrátit k revizi
+                </Button>
+              </>
+            )}
+            {entry.status === "published" && (
+              <Button
+                onClick={() => updateStatus("approved")}
+                size="sm"
+                variant="outline"
+              >
+                Zrušit publikaci
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Content */}
+      <Card>
+        <CardHeader>
+          <h3 className="text-lg font-medium">Obsah záznamu</h3>
+        </CardHeader>
+        <CardContent>
+          <Textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            rows={20}
+            placeholder="Obsah záznamu v kronice..."
+            className="resize-y"
+          />
+        </CardContent>
+      </Card>
+
+      {/* Timestamps */}
+      <Card>
+        <CardContent className="text-muted-foreground flex gap-6 p-4 text-sm">
+          <span>
+            <strong>Vytvořeno:</strong>{" "}
+            {new Date(entry.createdAt).toLocaleString("cs-CZ")}
+          </span>
+          <span>
+            <strong>Upraveno:</strong>{" "}
+            {new Date(entry.updatedAt).toLocaleString("cs-CZ")}
+          </span>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
