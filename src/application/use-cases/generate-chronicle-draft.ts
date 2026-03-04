@@ -4,6 +4,7 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { AiGenerationRepository } from "@/domain/repositories/ai-generation-repository";
 import type { AiService } from "@/domain/services/ai-service";
 import type { GenerateDraftInput as AiDraftInput } from "@/domain/services/ai-service";
+import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
 
 interface GenerateDraftDeps {
   chronicleEntryRepository: ChronicleEntryRepository;
@@ -44,8 +45,7 @@ export async function generateChronicleDraft(
     throw new Error("No knowledge items selected");
   }
 
-  const modelId =
-    municipality.aiModelId ?? "anthropic:claude-sonnet-4-20250514";
+  const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
 
   // Get existing content if editing
   let existingContent: string | undefined;

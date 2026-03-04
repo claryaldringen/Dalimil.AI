@@ -8,6 +8,7 @@ import type { ContentExtractorService } from "@/domain/services/content-extracto
 import type { CategorizerService } from "@/domain/services/categorizer-service";
 import type { ExtractedItem } from "@/domain/services/content-extractor-service";
 import type { KnowledgeItem } from "@/domain/entities";
+import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
 
 interface ExecuteCrawlDeps {
   crawlJobRepository: CrawlJobRepository;
@@ -144,8 +145,7 @@ export async function executeCrawl(
     }
 
     // AI categorize in batches
-    const modelId =
-      municipality.aiModelId ?? "anthropic:claude-sonnet-4-20250514";
+    const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
     const categories: string[] = [];
 
     for (let i = 0; i < newItems.length; i += CATEGORIZE_BATCH_SIZE) {

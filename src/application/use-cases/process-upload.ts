@@ -6,6 +6,7 @@ import type { DocumentProcessorService } from "@/domain/services/document-proces
 import type { FileStorageService } from "@/domain/services/file-storage-service";
 import { readFile } from "fs/promises";
 import { join } from "path";
+import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
 
 interface ProcessUploadDeps {
   uploadRepository: UploadRepository;
@@ -50,8 +51,7 @@ export async function processUpload(
     const municipality = await deps.municipalityRepository.findById(
       upload.municipalityId,
     );
-    const modelId =
-      municipality?.aiModelId ?? "anthropic:claude-sonnet-4-20250514";
+    const modelId = municipality?.aiModelId ?? DEFAULT_AI_MODEL_ID;
 
     const result = await deps.documentProcessorService.processDocument(
       modelId,

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Building2, Settings, Save } from "lucide-react";
+import { DEFAULT_AI_MODEL_ID, AI_MODEL_OPTIONS } from "@/lib/constants";
 
 interface MunicipalityData {
   id: string;
@@ -26,25 +27,6 @@ interface MunicipalityData {
   aiModelId: string;
   aiConfig: Record<string, unknown> | null;
 }
-
-const AI_MODEL_OPTIONS = [
-  {
-    value: "anthropic:claude-sonnet-4-20250514",
-    label: "Claude Sonnet 4 (doporučeno)",
-  },
-  {
-    value: "anthropic:claude-haiku-4-5-20251001",
-    label: "Claude Haiku 4.5 (rychlejší)",
-  },
-  {
-    value: "openai:gpt-4o",
-    label: "GPT-4o",
-  },
-  {
-    value: "openai:gpt-4o-mini",
-    label: "GPT-4o Mini (ekonomický)",
-  },
-] as const;
 
 export default function MunicipalityPage() {
   const [loading, setLoading] = useState(true);
@@ -59,9 +41,7 @@ export default function MunicipalityPage() {
   const [district, setDistrict] = useState<string | null>(null);
   const [ico, setIco] = useState<string | null>(null);
   const [websiteUrl, setWebsiteUrl] = useState("");
-  const [aiModelId, setAiModelId] = useState(
-    "anthropic:claude-sonnet-4-20250514",
-  );
+  const [aiModelId, setAiModelId] = useState(DEFAULT_AI_MODEL_ID);
 
   const fetchMunicipality = useCallback(async () => {
     try {
@@ -77,9 +57,7 @@ export default function MunicipalityPage() {
       setDistrict(municipality.district);
       setIco(municipality.ico);
       setWebsiteUrl(municipality.websiteUrl ?? "");
-      setAiModelId(
-        municipality.aiModelId ?? "anthropic:claude-sonnet-4-20250514",
-      );
+      setAiModelId(municipality.aiModelId ?? DEFAULT_AI_MODEL_ID);
     } catch {
       setMessage({
         type: "error",
