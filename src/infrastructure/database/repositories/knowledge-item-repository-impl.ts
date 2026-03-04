@@ -1,0 +1,111 @@
+import { eq, and, gte, lte, isNotNull } from "drizzle-orm";
+import type { KnowledgeItem, KnowledgeItemType } from "@/domain/entities";
+import type { KnowledgeItemRepository } from "@/domain/repositories";
+import type { DateRange } from "@/domain/value-objects";
+import type { Database } from "../client";
+import { knowledgeItems } from "../schema";
+
+export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
+  constructor(private db: Database) {}
+
+  async findById(id: string): Promise<KnowledgeItem | null> {
+    const [item] = await this.db
+      .select()
+      .from(knowledgeItems)
+      .where(eq(knowledgeItems.id, id))
+      .limit(1);
+    return (item as KnowledgeItem | undefined) ?? null;
+  }
+
+  async findByMunicipality(
+    municipalityId: string,
+    filters?: {
+      dateRange?: DateRange;
+      category?: string;
+      type?: KnowledgeItemType;
+      sourceType?: string;
+      verified?: boolean;
+    },
+  ): Promise<KnowledgeItem[]> {
+    const conditions = [eq(knowledgeItems.municipalityId, municipalityId)];
+    if (filters?.dateRange) {
+      conditions.push(gte(knowledgeItems.date, filters.dateRange.from));
+      conditions.push(lte(knowledgeItems.date, filters.dateRange.to));
+    }
+    if (filters?.category) {
+      conditions.push(eq(knowledgeItems.category, filters.category));
+    }
+    if (filters?.type) {
+      conditions.push(eq(knowledgeItems.type, filters.type));
+    }
+    if (filters?.sourceType) {
+      conditions.push(
+        eq(
+          knowledgeItems.sourceType,
+          filters.sourceType as KnowledgeItem["sourceType"],
+        ),
+      );
+    }
+    if (filters?.verified !== undefined) {
+      conditions.push(eq(knowledgeItems.verified, filters.verified));
+    }
+
+    return this.db
+      .select()
+      .from(knowledgeItems)
+      .where(and(...conditions)) as Promise<KnowledgeItem[]>;
+  }
+
+  async findByContentHash(
+    municipalityId: string,
+    contentHash: string,
+  ): Promise<KnowledgeItem | null> {
+    const [item] = await this.db
+      .select()
+      .from(knowledgeItems)
+      .where(
+        and(
+          eq(knowledgeItems.municipalityId, municipalityId),
+          isNotNull(knowledgeItems.contentHash),
+          eq(knowledgeItems.contentHash, contentHash),
+        ),
+      )
+      .limit(1);
+    return (item as KnowledgeItem | undefined) ?? null;
+  }
+
+  async create(
+    data: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">,
+  ): Promise<KnowledgeItem> {
+    const [item] = await this.db
+      .insert(knowledgeItems)
+      .values(data)
+      .returning();
+    return item as KnowledgeItem;
+  }
+
+  async createMany(
+    items: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[],
+  ): Promise<KnowledgeItem[]> {
+    if (items.length === 0) return [];
+    return this.db.insert(knowledgeItems).values(items).returning() as Promise<
+      KnowledgeItem[]
+    >;
+  }
+
+  async update(
+    id: string,
+    data: Partial<KnowledgeItem>,
+  ): Promise<KnowledgeItem> {
+    const [item] = await this.db
+      .update(knowledgeItems)
+      .set(data)
+      .where(eq(knowledgeItems.id, id))
+      .returning();
+    return item as KnowledgeItem;
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db.delete(knowledgeItems).where(eq(knowledgeItems.id, id));
+  }
+}

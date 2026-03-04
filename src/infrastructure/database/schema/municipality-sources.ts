@@ -9,7 +9,10 @@ export const municipalitySources = pgTable("municipality_sources", {
     .references(() => municipalities.id),
   adapterId: text("adapter_id").notNull(),
   enabled: boolean("enabled").notNull().default(true),
-  config: jsonb("config").$type<Record<string, unknown>>().default({}),
+  config: jsonb("config")
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
   schedule: text("schedule"),
   lastFetchAt: timestamp("last_fetch_at", { withTimezone: true }),
   lastError: text("last_error"),
