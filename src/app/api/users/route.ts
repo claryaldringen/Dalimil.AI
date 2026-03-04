@@ -18,6 +18,6 @@ export async function GET() {
   );
 
   return NextResponse.json({
-    users: users.map(({ hashedPassword, ...u }) => u),
+    users: users.map(({ hashedPassword: _hashedPassword, ...u }) => u),
   });
 }

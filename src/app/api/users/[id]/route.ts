@@ -48,7 +48,7 @@ export async function PATCH(
   }
 
   const updated = await container.userRepository.update(id, result.data);
-  const { hashedPassword, ...user } = updated;
+  const { hashedPassword: _hashedPassword, ...user } = updated;
 
   return NextResponse.json({ user });
 }
