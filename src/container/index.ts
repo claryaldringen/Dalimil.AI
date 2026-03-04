@@ -7,6 +7,7 @@ import { AiGenerationRepositoryImpl } from "@/infrastructure/database/repositori
 import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/crawl-job-repository-impl";
 import { CrawledPageRepositoryImpl } from "@/infrastructure/database/repositories/crawled-page-repository-impl";
 import { KnowledgeItemRepositoryImpl } from "@/infrastructure/database/repositories/knowledge-item-repository-impl";
+import { MunicipalitySourceRepositoryImpl } from "@/infrastructure/database/repositories/municipality-source-repository-impl";
 import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
 import { AresServiceImpl } from "@/infrastructure/ares/ares-service-impl";
 import { WebsiteDiscoveryServiceImpl } from "@/infrastructure/scraping/website-discovery-service-impl";
@@ -21,6 +22,7 @@ import type { AiGenerationRepository } from "@/domain/repositories/ai-generation
 import type { CrawlJobRepository } from "@/domain/repositories/crawl-job-repository";
 import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
+import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type {
   AiService,
   AresService,
@@ -39,6 +41,7 @@ export interface Container {
   crawlJobRepository: CrawlJobRepository;
   crawledPageRepository: CrawledPageRepository;
   knowledgeItemRepository: KnowledgeItemRepository;
+  municipalitySourceRepository: MunicipalitySourceRepository;
   aiService: AiService;
   aresService: AresService;
   websiteDiscoveryService: WebsiteDiscoveryService;
@@ -60,6 +63,7 @@ export function getContainer(): Container {
       crawlJobRepository: new CrawlJobRepositoryImpl(db),
       crawledPageRepository: new CrawledPageRepositoryImpl(db),
       knowledgeItemRepository: new KnowledgeItemRepositoryImpl(db),
+      municipalitySourceRepository: new MunicipalitySourceRepositoryImpl(db),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
       websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),

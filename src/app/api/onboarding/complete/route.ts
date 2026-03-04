@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     {
       municipalityRepository: container.municipalityRepository,
       userRepository: container.userRepository,
-      sourceEventRepository: container.sourceEventRepository,
+      knowledgeItemRepository: container.knowledgeItemRepository,
     },
     session.user.id,
     session.user.municipalityId,
