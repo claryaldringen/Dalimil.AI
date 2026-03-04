@@ -68,8 +68,8 @@ export function KnowledgeItemList({
       const res = await fetch(`/api/knowledge-items${qs ? `?${qs}` : ""}`);
       const data = await res.json();
       setItems(data.items ?? []);
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error("Failed to fetch knowledge items:", err);
     } finally {
       setLoading(false);
     }
@@ -82,11 +82,12 @@ export function KnowledgeItemList({
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!window.confirm("Opravdu chcete smazat tuto položku?")) return;
     try {
       await fetch(`/api/knowledge-items/${id}`, { method: "DELETE" });
       await fetchItems();
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error("Failed to delete knowledge item:", err);
     }
   };
 

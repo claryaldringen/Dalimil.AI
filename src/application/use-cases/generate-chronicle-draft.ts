@@ -47,12 +47,15 @@ export async function generateChronicleDraft(
 
   const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
 
-  // Get existing content if editing
+  // Get existing content if editing — also verify the entry belongs to this municipality
   let existingContent: string | undefined;
   if (input.chronicleEntryId) {
     const entry = await deps.chronicleEntryRepository.findById(
       input.chronicleEntryId,
     );
+    if (entry && entry.municipalityId !== input.municipalityId) {
+      throw new Error("Chronicle entry does not belong to this municipality");
+    }
     existingContent = entry?.content ?? undefined;
   }
 

@@ -40,7 +40,15 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = await request.json();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Neplatný formát požadavku" },
+      { status: 400 },
+    );
+  }
   const parsed = updateMunicipalitySchema.safeParse(body);
 
   if (!parsed.success) {

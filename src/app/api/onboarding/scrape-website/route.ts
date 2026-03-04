@@ -31,7 +31,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await request.json();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Neplatný formát požadavku" },
+      { status: 400 },
+    );
+  }
   const websiteUrl = body.websiteUrl;
   if (!websiteUrl || typeof websiteUrl !== "string") {
     return NextResponse.json(

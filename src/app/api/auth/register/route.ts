@@ -6,8 +6,17 @@ import { registerSchema } from "@/application/validators";
 import { eq } from "drizzle-orm";
 
 export async function POST(request: Request) {
+  let body;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Neplatný formát požadavku" },
+      { status: 400 },
+    );
+  }
+
+  try {
     const parsed = registerSchema.safeParse(body);
 
     if (!parsed.success) {

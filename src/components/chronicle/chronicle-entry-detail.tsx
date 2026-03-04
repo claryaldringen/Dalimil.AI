@@ -75,8 +75,8 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
       setTitle(e.title);
       setContent(e.content ?? "");
       initialLoadRef.current = true;
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error("Failed to fetch chronicle entry:", err);
     } finally {
       setLoading(false);
     }
@@ -124,8 +124,8 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
       if (!res.ok) throw new Error("Status update failed");
       const data = await res.json();
       setEntry(data.entry);
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error("Failed to update entry status:", err);
     }
   };
 
@@ -244,7 +244,7 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
                 } catch {
-                  // Clipboard API not available
+                  // Clipboard API not available in this context
                 }
               }}
             >

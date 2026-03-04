@@ -4,8 +4,6 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { DocumentExtractorService } from "@/domain/services/document-extractor-service";
 import type { DocumentProcessorService } from "@/domain/services/document-processor-service";
 import type { FileStorageService } from "@/domain/services/file-storage-service";
-import { readFile } from "fs/promises";
-import { join } from "path";
 import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
 
 interface ProcessUploadDeps {
@@ -26,10 +24,7 @@ export async function processUpload(
 
   try {
     // Step 1: Load file from storage
-    // For local storage, read from filesystem
-    // For cloud storage, this would download from blob store
-    const filePath = join(".uploads", upload.storagePath);
-    const fileBuffer = await readFile(filePath);
+    const fileBuffer = await deps.fileStorageService.read(upload.storagePath);
 
     // Step 2: Extract text
     const { text } = await deps.documentExtractorService.extractText(

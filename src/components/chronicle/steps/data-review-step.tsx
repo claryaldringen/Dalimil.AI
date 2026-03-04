@@ -44,8 +44,8 @@ export function DataReviewStep({
       const fetched = data.items ?? [];
       setItems(fetched);
       setSelectedIds(new Set(fetched.map((i: KnowledgeItem) => i.id)));
-    } catch {
-      // Handle error
+    } catch (err) {
+      console.error("Failed to fetch knowledge items for review:", err);
     } finally {
       setLoading(false);
     }

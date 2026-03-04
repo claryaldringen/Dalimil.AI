@@ -37,7 +37,15 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const body = await request.json();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Neplatný formát požadavku" },
+      { status: 400 },
+    );
+  }
   const parsed = updateEntrySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(

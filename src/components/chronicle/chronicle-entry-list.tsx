@@ -41,8 +41,8 @@ export function ChronicleEntryList() {
       const res = await fetch("/api/chronicle/entries");
       const data = await res.json();
       setEntries(data.entries ?? []);
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error("Failed to fetch chronicle entries:", err);
     } finally {
       setLoading(false);
     }

@@ -51,8 +51,8 @@ export function UploadCard() {
       const res = await fetch("/api/uploads");
       const data = await res.json();
       setUploads(data.uploads ?? []);
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error("Failed to fetch uploads:", err);
     }
   }, []);
 
@@ -79,8 +79,8 @@ export function UploadCard() {
       if (res.ok) {
         await fetchUploads();
       }
-    } catch {
-      // Handle error
+    } catch (err) {
+      console.error("Failed to upload file:", err);
     } finally {
       setUploading(false);
     }

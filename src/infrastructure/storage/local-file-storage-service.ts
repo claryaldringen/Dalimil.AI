@@ -1,4 +1,4 @@
-import { writeFile, unlink, mkdir } from "fs/promises";
+import { writeFile, readFile, unlink, mkdir } from "fs/promises";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import type { FileStorageService } from "@/domain/services/file-storage-service";
@@ -21,6 +21,10 @@ export class LocalFileStorageService implements FileStorageService {
     const fullPath = join(this.basePath, storedName);
     await writeFile(fullPath, file);
     return { path: storedName, url: `/${this.basePath}/${storedName}` };
+  }
+
+  async read(path: string): Promise<Buffer> {
+    return readFile(join(this.basePath, path));
   }
 
   getUrl(path: string): string {

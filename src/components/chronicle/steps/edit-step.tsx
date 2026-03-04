@@ -25,8 +25,8 @@ export function EditStep({ content, entryId, onSave, onBack }: EditStepProps) {
         body: JSON.stringify({ content: editedContent }),
       });
       onSave();
-    } catch {
-      // Handle error
+    } catch (err) {
+      console.error("Failed to save chronicle entry:", err);
     } finally {
       setSaving(false);
     }
