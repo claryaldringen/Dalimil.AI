@@ -1,37 +1,74 @@
+"use client";
+
+import { useState } from "react";
 import { Header } from "@/components/layout/header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Calendar } from "lucide-react";
+import { Plus } from "lucide-react";
 import { CrawlStatusCard } from "@/components/crawl/crawl-status-card";
 import { UploadCard } from "@/components/upload/upload-card";
+import { KnowledgeItemList } from "@/components/knowledge/knowledge-item-list";
+import { KnowledgeItemDialog } from "@/components/knowledge/knowledge-item-dialog";
 
 export default function EventsPage() {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editItem, setEditItem] = useState<{
+    id: string;
+    title: string;
+    content: string | null;
+    type: string;
+    category: string | null;
+    date: string | null;
+    dateEnd: string | null;
+  } | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  function handleCreate() {
+    setEditItem(null);
+    setDialogOpen(true);
+  }
+
+  function handleEdit(item: {
+    id: string;
+    title: string;
+    content: string | null;
+    type: string;
+    category: string | null;
+    date: string | null;
+    dateEnd: string | null;
+  }) {
+    setEditItem(item);
+    setDialogOpen(true);
+  }
+
+  function handleSuccess() {
+    setRefreshKey((k) => k + 1);
+  }
+
   return (
     <div>
       <Header
-        title="Události"
-        description="Zdrojové události pro záznamy v kronice"
+        title="Znalostní báze"
+        description="Data a události pro záznamy v kronice"
       >
-        <Button>Nová událost</Button>
+        <Button onClick={handleCreate}>
+          <Plus className="mr-2 h-4 w-4" />
+          Přidat záznam
+        </Button>
       </Header>
       <div className="space-y-6 p-6">
-        <CrawlStatusCard />
-        <UploadCard />
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Calendar className="h-5 w-5" />
-              Zatím žádné události
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-muted-foreground">
-              Přidejte události, které se v obci odehrály. Tyto události pak
-              poslouží jako podklad pro AI generování kronikářského záznamu.
-            </p>
-          </CardContent>
-        </Card>
+        <div className="grid gap-6 md:grid-cols-2">
+          <CrawlStatusCard />
+          <UploadCard />
+        </div>
+        <KnowledgeItemList onEdit={handleEdit} refreshKey={refreshKey} />
       </div>
+
+      <KnowledgeItemDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        item={editItem}
+        onSuccess={handleSuccess}
+      />
     </div>
   );
 }
