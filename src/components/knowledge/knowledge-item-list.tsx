@@ -65,9 +65,7 @@ export function KnowledgeItemList({
       if (sourceFilter !== "all") params.set("sourceType", sourceFilter);
 
       const qs = params.toString();
-      const res = await fetch(
-        `/api/knowledge-items${qs ? `?${qs}` : ""}`,
-      );
+      const res = await fetch(`/api/knowledge-items${qs ? `?${qs}` : ""}`);
       const data = await res.json();
       setItems(data.items ?? []);
     } catch {
@@ -134,7 +132,7 @@ export function KnowledgeItemList({
         {items.map((item) => (
           <Card
             key={item.id}
-            className="cursor-pointer transition-colors hover:bg-muted/50"
+            className="hover:bg-muted/50 cursor-pointer transition-colors"
             onClick={() => onEdit?.(item)}
           >
             <CardContent className="flex items-center justify-between p-4">
@@ -161,7 +159,7 @@ export function KnowledgeItemList({
                 </div>
 
                 {item.content && (
-                  <p className="text-muted-foreground mt-1 text-sm line-clamp-2">
+                  <p className="text-muted-foreground mt-1 line-clamp-2 text-sm">
                     {item.content.slice(0, 150)}
                     {item.content.length > 150 ? "…" : ""}
                   </p>
@@ -171,7 +169,7 @@ export function KnowledgeItemList({
               <Button
                 variant="ghost"
                 size="icon"
-                className="ml-2 shrink-0 text-muted-foreground hover:text-destructive"
+                className="text-muted-foreground hover:text-destructive ml-2 shrink-0"
                 onClick={(e) => handleDelete(item.id, e)}
               >
                 <Trash2 className="h-4 w-4" />
