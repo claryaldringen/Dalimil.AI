@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
+import { createKnowledgeItemSchema } from "@/application/validators/knowledge-item";
 import type { KnowledgeItemType } from "@/domain/entities";
 
 export async function GET(request: Request) {
@@ -30,4 +31,46 @@ export async function GET(request: Request) {
   );
 
   return NextResponse.json({ items });
+}
+
+export async function POST(request: Request) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await request.json();
+  const result = createKnowledgeItemSchema.safeParse(body);
+
+  if (!result.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: result.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const { title, content, type, category, date, dateEnd } = result.data;
+
+  const container = getContainer();
+  const item = await container.knowledgeItemRepository.create({
+    municipalityId: session.user.municipalityId,
+    title,
+    content: content ?? null,
+    type,
+    category: category ?? null,
+    sourceType: "manual",
+    sourceId: null,
+    sourceUrl: null,
+    contentHash: null,
+    date: date ? new Date(date) : null,
+    dateEnd: dateEnd ? new Date(dateEnd) : null,
+    confidence: 1.0,
+    verified: true,
+    relevance: 0.5,
+    tags: [],
+    metadata: {},
+    createdBy: session.user.id,
+  });
+
+  return NextResponse.json({ item }, { status: 201 });
 }
