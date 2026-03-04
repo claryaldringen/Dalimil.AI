@@ -37,6 +37,7 @@
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "docx": "^9.6.0",
     "drizzle-orm": "^0.45.1",
     "lucide-react": "^0.576.0",
     "mammoth": "^1.11.0",
