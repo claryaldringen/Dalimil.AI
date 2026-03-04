@@ -7,7 +7,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ArrowLeft, Save, CheckCircle, AlertCircle } from "lucide-react";
+import {
+  ArrowLeft,
+  Save,
+  CheckCircle,
+  AlertCircle,
+  Download,
+  Copy,
+} from "lucide-react";
 
 type EntryStatus = "draft" | "review" | "approved" | "published";
 
@@ -195,6 +202,50 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
                 <strong>Období:</strong> {entry.period}
               </span>
             )}
+          </div>
+
+          {/* Export buttons */}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.location.href = `/api/chronicle/entries/${entryId}/export?format=docx`;
+              }}
+            >
+              <Download className="mr-1 h-4 w-4" />
+              DOCX
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.location.href = `/api/chronicle/entries/${entryId}/export?format=txt`;
+              }}
+            >
+              <Download className="mr-1 h-4 w-4" />
+              TXT
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.location.href = `/api/chronicle/entries/${entryId}/export?format=md`;
+              }}
+            >
+              <Download className="mr-1 h-4 w-4" />
+              Markdown
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                navigator.clipboard.writeText(content);
+              }}
+            >
+              <Copy className="mr-1 h-4 w-4" />
+              Kopírovat
+            </Button>
           </div>
 
           {/* Status workflow buttons */}
