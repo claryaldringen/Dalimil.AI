@@ -20,6 +20,11 @@ export interface GenerateDraftResult {
   durationMs: number;
 }
 
+export interface StreamDraftCallbacks {
+  onChunk: (text: string) => void;
+  onDone: (result: GenerateDraftResult) => void;
+}
+
 export interface AiService {
   generateDraft(
     modelId: string,
@@ -30,4 +35,12 @@ export interface AiService {
     modelId: string,
     input: GenerateDraftInput,
   ): AsyncIterable<string>;
+
+  streamDraftWithUsage(
+    modelId: string,
+    input: GenerateDraftInput,
+  ): {
+    textStream: AsyncIterable<string>;
+    finalResult: Promise<GenerateDraftResult>;
+  };
 }
