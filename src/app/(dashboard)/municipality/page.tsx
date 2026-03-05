@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Building2, Settings, Save } from "lucide-react";
+import { Building2, Settings, Save, KeyRound } from "lucide-react";
 import { DEFAULT_AI_MODEL_ID, AI_MODEL_OPTIONS } from "@/lib/constants";
 
 interface MunicipalityData {
@@ -32,6 +32,9 @@ interface MunicipalityData {
 export default function MunicipalityPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const [name, setName] = useState("");
   const [region, setRegion] = useState<string | null>(null);
@@ -91,6 +94,36 @@ export default function MunicipalityPage() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleChangePassword() {
+    if (newPassword.length < 8) {
+      toast.error("Nové heslo musí mít alespoň 8 znaků");
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(
+          (data as { error?: string } | null)?.error ?? "Změna hesla selhala",
+        );
+      }
+      toast.success("Heslo změněno");
+      setCurrentPassword("");
+      setNewPassword("");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Nepodařilo se změnit heslo",
+      );
+    } finally {
+      setChangingPassword(false);
     }
   }
 
@@ -194,6 +227,45 @@ export default function MunicipalityPage() {
                 <Button onClick={handleSave} disabled={saving}>
                   <Save className="mr-2 h-4 w-4" />
                   {saving ? "Ukládám..." : "Uložit změny"}
+                </Button>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <KeyRound className="h-5 w-5" />
+                  Změna hesla
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="currentPassword">Aktuální heslo</Label>
+                  <Input
+                    id="currentPassword"
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="newPassword">Nové heslo</Label>
+                  <Input
+                    id="newPassword"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Alespoň 8 znaků"
+                  />
+                </div>
+                <Button
+                  onClick={handleChangePassword}
+                  disabled={
+                    changingPassword || !currentPassword || !newPassword
+                  }
+                  variant="outline"
+                >
+                  <KeyRound className="mr-2 h-4 w-4" />
+                  {changingPassword ? "Měním heslo..." : "Změnit heslo"}
                 </Button>
               </CardContent>
             </Card>

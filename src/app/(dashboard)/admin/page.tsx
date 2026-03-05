@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Trash2, Users, ShieldAlert } from "lucide-react";
+import { Trash2, Users, ShieldAlert, KeyRound } from "lucide-react";
 
 type Role = "reader" | "chronicler" | "mayor";
 
@@ -44,6 +44,9 @@ export default function AdminPage() {
   const [forbidden, setForbidden] = useState(false);
   const [changingRole, setChangingRole] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [resettingPassword, setResettingPassword] = useState<string | null>(
+    null,
+  );
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -123,6 +126,31 @@ export default function AdminPage() {
       }
     } finally {
       setDeleting(null);
+    }
+  }
+
+  async function handleResetPassword(userId: string) {
+    if (
+      !window.confirm("Opravdu chcete resetovat heslo? Bude vygenerováno nové.")
+    )
+      return;
+
+    setResettingPassword(userId);
+    try {
+      const res = await fetch(`/api/users/${userId}/reset-password`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        toast.success(`Nové heslo: ${data.tempPassword}`, {
+          duration: 30000,
+          description: "Zapamatujte si nebo zapište toto heslo.",
+        });
+      } else {
+        toast.error("Nepodařilo se resetovat heslo");
+      }
+    } finally {
+      setResettingPassword(null);
     }
   }
 
@@ -235,7 +263,16 @@ export default function AdminPage() {
                       </SelectContent>
                     </Select>
 
-                    {/* Right: delete button */}
+                    {/* Right: actions */}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleResetPassword(user.id)}
+                      disabled={isCurrentUser || resettingPassword === user.id}
+                      title="Resetovat heslo"
+                    >
+                      <KeyRound className="h-4 w-4" />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"
