@@ -25,7 +25,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           year: data.year,
-          period: data.period,
           knowledgeItemIds: data.selectedItemIds,
           instructions: data.instructions || undefined,
           chronicleEntryId: data.entryId || undefined,
@@ -54,8 +53,7 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
         <h2 className="text-lg font-semibold">Generování záznamu</h2>
         <p className="text-muted-foreground text-sm">
           AI vygeneruje kronikářský záznam z {data.selectedItemIds.length}{" "}
-          vybraných položek za{" "}
-          {data.period ? `${data.period} ${data.year}` : `rok ${data.year}`}.
+          vybraných položek za rok {data.year}.
         </p>
       </div>
 

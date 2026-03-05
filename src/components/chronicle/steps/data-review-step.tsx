@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2 } from "lucide-react";
+import { Loader2, Upload } from "lucide-react";
 
 interface KnowledgeItem {
   id: string;
@@ -21,36 +22,46 @@ interface KnowledgeItem {
 
 interface DataReviewStepProps {
   year: number;
-  period: string | null;
-  onConfirm: (selectedIds: string[], instructions: string) => void;
-  onBack: () => void;
+  onConfirm: (
+    selectedIds: string[],
+    instructions: string,
+    year: number,
+  ) => void;
 }
 
-export function DataReviewStep({
-  year,
-  period,
-  onConfirm,
-  onBack,
-}: DataReviewStepProps) {
+export function DataReviewStep({ year, onConfirm }: DataReviewStepProps) {
+  const [selectedYear, setSelectedYear] = useState(year);
   const [items, setItems] = useState<KnowledgeItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [instructions, setInstructions] = useState("");
 
   const fetchItems = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/knowledge-items?year=${year}`);
-      if (!res.ok) throw new Error("Failed to fetch");
+      const res = await fetch(`/api/knowledge-items?year=${selectedYear}`);
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => null);
+        throw new Error(
+          (errorData as { error?: string } | null)?.error ??
+            `Server odpověděl stavem ${res.status}`,
+        );
+      }
       const data = await res.json();
       const fetched = data.items ?? [];
       setItems(fetched);
       setSelectedIds(new Set(fetched.map((i: KnowledgeItem) => i.id)));
     } catch (err) {
       console.error("Failed to fetch knowledge items for review:", err);
+      setError(
+        err instanceof Error ? err.message : "Nepodařilo se načíst data",
+      );
     } finally {
       setLoading(false);
     }
-  }, [year]);
+  }, [selectedYear]);
 
   useEffect(() => {
     fetchItems();
@@ -85,24 +96,62 @@ export function DataReviewStep({
     );
   }
 
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div className="rounded-lg border border-dashed p-8 text-center">
+          <p className="text-destructive">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold">Přehled dat</h2>
+        <h2 className="text-lg font-semibold">Podklady pro kroniku</h2>
         <p className="text-muted-foreground text-sm">
-          {period
-            ? `Nalezeno ${items.length} položek za ${period} ${year}`
-            : `Nalezeno ${items.length} položek za rok ${year}`}
-          . Vyberte, které chcete zahrnout do kroniky.
+          Vyberte rok a položky, které chcete zahrnout do kroniky.
+        </p>
+      </div>
+
+      {/* Year selector */}
+      <div className="flex items-end gap-3">
+        <div className="space-y-2">
+          <Label htmlFor="year">Rok</Label>
+          <Input
+            id="year"
+            type="number"
+            min={1900}
+            max={new Date().getFullYear()}
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            className="w-28"
+          />
+        </div>
+        <p className="text-muted-foreground pb-2 text-sm">
+          {items.length > 0
+            ? `Nalezeno ${items.length} položek`
+            : "Žádné položky"}
         </p>
       </div>
 
       {items.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center">
           <p className="text-muted-foreground">
-            Za vybrané období nebyly nalezeny žádné položky. Zkuste nahrát
-            dokumenty nebo spustit skenování webu.
+            Za rok {selectedYear} nebyly nalezeny žádné položky.
           </p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Nejdříve nahrajte dokumenty do znalostní báze.
+          </p>
+          <div className="mt-4">
+            <Link href="/events">
+              <Button variant="outline" size="sm">
+                <Upload className="mr-2 h-4 w-4" />
+                Přejít do znalostní báze
+              </Button>
+            </Link>
+          </div>
         </div>
       ) : (
         <>
@@ -166,12 +215,11 @@ export function DataReviewStep({
         />
       </div>
 
-      <div className="flex justify-between">
-        <Button variant="outline" onClick={onBack}>
-          Zpět
-        </Button>
+      <div className="flex justify-end">
         <Button
-          onClick={() => onConfirm(Array.from(selectedIds), instructions)}
+          onClick={() =>
+            onConfirm(Array.from(selectedIds), instructions, selectedYear)
+          }
           disabled={selectedIds.size === 0}
         >
           Generovat ({selectedIds.size} položek)

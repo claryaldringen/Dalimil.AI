@@ -3,17 +3,15 @@
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
-import { PeriodStep } from "./steps/period-step";
 import { DataReviewStep } from "./steps/data-review-step";
 import { GenerateStep } from "./steps/generate-step";
 import { EditStep } from "./steps/edit-step";
 
-export type WizardStep = "period" | "data" | "generate" | "edit";
+export type WizardStep = "data" | "generate" | "edit";
 
-const STEPS: WizardStep[] = ["period", "data", "generate", "edit"];
+const STEPS: WizardStep[] = ["data", "generate", "edit"];
 
 const STEP_LABELS: Record<WizardStep, string> = {
-  period: "Období",
   data: "Data",
   generate: "Generování",
   edit: "Úpravy",
@@ -21,7 +19,6 @@ const STEP_LABELS: Record<WizardStep, string> = {
 
 export interface ChronicleWizardData {
   year: number;
-  period: string | null;
   selectedItemIds: string[];
   instructions: string;
   generatedContent: string | null;
@@ -30,10 +27,9 @@ export interface ChronicleWizardData {
 
 export function ChronicleWizard() {
   const router = useRouter();
-  const [currentStep, setCurrentStep] = useState<WizardStep>("period");
+  const [currentStep, setCurrentStep] = useState<WizardStep>("data");
   const [data, setData] = useState<ChronicleWizardData>({
     year: new Date().getFullYear() - 1,
-    period: null,
     selectedItemIds: [],
     instructions: "",
     generatedContent: null,
@@ -56,17 +52,9 @@ export function ChronicleWizard() {
     }
   }, [currentIndex]);
 
-  const handlePeriodConfirm = useCallback(
-    (year: number, period: string | null) => {
-      setData((prev) => ({ ...prev, year, period }));
-      goNext();
-    },
-    [goNext],
-  );
-
   const handleDataConfirm = useCallback(
-    (selectedItemIds: string[], instructions: string) => {
-      setData((prev) => ({ ...prev, selectedItemIds, instructions }));
+    (selectedItemIds: string[], instructions: string, year: number) => {
+      setData((prev) => ({ ...prev, selectedItemIds, instructions, year }));
       goNext();
     },
     [goNext],
@@ -96,11 +84,9 @@ export function ChronicleWizard() {
           <div key={step} className="flex items-center gap-2">
             <div
               className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium ${
-                index < currentIndex
+                index <= currentIndex
                   ? "bg-primary text-primary-foreground"
-                  : index === currentIndex
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground"
+                  : "bg-muted text-muted-foreground"
               }`}
             >
               {index < currentIndex ? "\u2713" : index + 1}
@@ -125,20 +111,8 @@ export function ChronicleWizard() {
 
       <Card>
         <CardContent className="pt-6">
-          {currentStep === "period" && (
-            <PeriodStep
-              year={data.year}
-              period={data.period}
-              onConfirm={handlePeriodConfirm}
-            />
-          )}
           {currentStep === "data" && (
-            <DataReviewStep
-              year={data.year}
-              period={data.period}
-              onConfirm={handleDataConfirm}
-              onBack={goBack}
-            />
+            <DataReviewStep year={data.year} onConfirm={handleDataConfirm} />
           )}
           {currentStep === "generate" && (
             <GenerateStep
