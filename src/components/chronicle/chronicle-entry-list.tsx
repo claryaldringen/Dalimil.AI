@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -42,8 +43,8 @@ export function ChronicleEntryList() {
       if (!res.ok) throw new Error("Failed to fetch");
       const data = await res.json();
       setEntries(data.entries ?? []);
-    } catch (err) {
-      console.error("Failed to fetch chronicle entries:", err);
+    } catch {
+      toast.error("Nepodařilo se načíst záznamy kroniky");
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -75,8 +76,8 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
       setTitle(e.title);
       setContent(e.content ?? "");
       initialLoadRef.current = true;
-    } catch (err) {
-      console.error("Failed to fetch chronicle entry:", err);
+    } catch {
+      toast.error("Nepodařilo se načíst záznam");
     } finally {
       setLoading(false);
     }
@@ -124,8 +125,8 @@ export function ChronicleEntryDetail({ entryId }: ChronicleEntryDetailProps) {
       if (!res.ok) throw new Error("Status update failed");
       const data = await res.json();
       setEntry(data.entry);
-    } catch (err) {
-      console.error("Failed to update entry status:", err);
+    } catch {
+      toast.error("Nepodařilo se změnit stav záznamu");
     }
   };
 

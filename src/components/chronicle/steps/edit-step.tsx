@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Loader2, Save } from "lucide-react";
@@ -25,8 +26,8 @@ export function EditStep({ content, entryId, onSave, onBack }: EditStepProps) {
         body: JSON.stringify({ content: editedContent }),
       });
       onSave();
-    } catch (err) {
-      console.error("Failed to save chronicle entry:", err);
+    } catch {
+      toast.error("Nepodařilo se uložit záznam");
     } finally {
       setSaving(false);
     }

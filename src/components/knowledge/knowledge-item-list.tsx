@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -69,8 +70,8 @@ export function KnowledgeItemList({
       if (!res.ok) throw new Error("Failed to fetch");
       const data = await res.json();
       setItems(data.items ?? []);
-    } catch (err) {
-      console.error("Failed to fetch knowledge items:", err);
+    } catch {
+      toast.error("Nepodařilo se načíst znalosti");
     } finally {
       setLoading(false);
     }
@@ -87,8 +88,8 @@ export function KnowledgeItemList({
     try {
       await fetch(`/api/knowledge-items/${id}`, { method: "DELETE" });
       await fetchItems();
-    } catch (err) {
-      console.error("Failed to delete knowledge item:", err);
+    } catch {
+      toast.error("Nepodařilo se smazat položku");
     }
   };
 

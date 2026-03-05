@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -31,10 +32,6 @@ interface MunicipalityData {
 export default function MunicipalityPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
 
   const [name, setName] = useState("");
   const [region, setRegion] = useState<string | null>(null);
@@ -59,10 +56,7 @@ export default function MunicipalityPage() {
       setWebsiteUrl(municipality.websiteUrl ?? "");
       setAiModelId(municipality.aiModelId ?? DEFAULT_AI_MODEL_ID);
     } catch {
-      setMessage({
-        type: "error",
-        text: "Nepodařilo se načíst údaje o obci.",
-      });
+      toast.error("Nepodařilo se načíst údaje o obci.");
     } finally {
       setLoading(false);
     }
@@ -74,7 +68,6 @@ export default function MunicipalityPage() {
 
   async function handleSave() {
     setSaving(true);
-    setMessage(null);
 
     try {
       const res = await fetch("/api/municipality", {
@@ -91,14 +84,11 @@ export default function MunicipalityPage() {
         );
       }
 
-      setMessage({ type: "success", text: "Uloženo!" });
-      setTimeout(() => setMessage(null), 3000);
+      toast.success("Uloženo!");
     } catch (err) {
-      setMessage({
-        type: "error",
-        text:
-          err instanceof Error ? err.message : "Nepodařilo se uložit změny.",
-      });
+      toast.error(
+        err instanceof Error ? err.message : "Nepodařilo se uložit změny.",
+      );
     } finally {
       setSaving(false);
     }
@@ -200,18 +190,6 @@ export default function MunicipalityPage() {
                     </SelectContent>
                   </Select>
                 </div>
-
-                {message && (
-                  <p
-                    className={`text-sm ${
-                      message.type === "success"
-                        ? "text-green-600"
-                        : "text-destructive"
-                    }`}
-                  >
-                    {message.text}
-                  </p>
-                )}
 
                 <Button onClick={handleSave} disabled={saving}>
                   <Save className="mr-2 h-4 w-4" />

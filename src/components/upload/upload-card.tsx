@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   Card,
   CardContent,
@@ -80,8 +81,8 @@ export function UploadCard() {
       if (res.ok) {
         await fetchUploads();
       }
-    } catch (err) {
-      console.error("Failed to upload file:", err);
+    } catch {
+      toast.error("Nepodařilo se nahrát soubor");
     } finally {
       setUploading(false);
     }

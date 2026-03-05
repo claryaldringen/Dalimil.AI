@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -53,7 +54,6 @@ export function KnowledgeItemDialog({
   const [date, setDate] = useState("");
   const [dateEnd, setDateEnd] = useState("");
   const [content, setContent] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Initialize fields from item prop in edit mode
@@ -77,13 +77,11 @@ export function KnowledgeItemDialog({
       setDate("");
       setDateEnd("");
       setContent("");
-      setError(null);
     }
   }, [open]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
     setSaving(true);
 
     const body: Record<string, unknown> = {
@@ -115,10 +113,11 @@ export function KnowledgeItemDialog({
         );
       }
 
+      toast.success(isEdit ? "Záznam upraven" : "Záznam vytvořen");
       onSuccess?.();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Neznámá chyba");
+      toast.error(err instanceof Error ? err.message : "Neznámá chyba");
     } finally {
       setSaving(false);
     }
@@ -197,8 +196,6 @@ export function KnowledgeItemDialog({
               onChange={(e) => setContent(e.target.value)}
             />
           </div>
-
-          {error && <p className="text-destructive text-sm">{error}</p>}
 
           <DialogFooter>
             <Button

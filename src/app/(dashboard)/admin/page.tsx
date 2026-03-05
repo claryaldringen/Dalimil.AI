@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -93,6 +94,9 @@ export default function AdminPage() {
         setUsers((prev) =>
           prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)),
         );
+        toast.success("Role změněna");
+      } else {
+        toast.error("Nepodařilo se změnit roli");
       }
     } finally {
       setChangingRole(null);
@@ -113,6 +117,9 @@ export default function AdminPage() {
       });
       if (res.ok) {
         setUsers((prev) => prev.filter((u) => u.id !== userId));
+        toast.success("Uživatel odebrán");
+      } else {
+        toast.error("Nepodařilo se odebrat uživatele");
       }
     } finally {
       setDeleting(null);

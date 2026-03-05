@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Loader2, Sparkles } from "lucide-react";
 import type { ChronicleWizardData } from "../chronicle-wizard";
@@ -13,11 +14,9 @@ interface GenerateStepProps {
 
 export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
   const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const handleGenerate = async () => {
     setGenerating(true);
-    setError(null);
 
     try {
       const res = await fetch("/api/chronicle/generate", {
@@ -41,7 +40,7 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
       const result = await res.json();
       onGenerated(result.content, result.entryId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Neznámá chyba");
+      toast.error(err instanceof Error ? err.message : "Generování selhalo");
     } finally {
       setGenerating(false);
     }
@@ -80,8 +79,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             </Button>
           </div>
         )}
-
-        {error && <p className="text-destructive mt-4 text-sm">{error}</p>}
       </div>
 
       <div className="flex justify-between">

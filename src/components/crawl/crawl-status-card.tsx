@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   Card,
   CardContent,
@@ -90,8 +91,8 @@ export function CrawlStatusCard() {
       if (data.crawlJob) {
         setJob(data.crawlJob);
       }
-    } catch (err) {
-      console.error("Failed to start crawl:", err);
+    } catch {
+      toast.error("Nepodařilo se spustit skenování");
     } finally {
       setStarting(false);
     }

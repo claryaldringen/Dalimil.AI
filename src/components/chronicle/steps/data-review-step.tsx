@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,13 +34,11 @@ export function DataReviewStep({ year, onConfirm }: DataReviewStepProps) {
   const [selectedYear, setSelectedYear] = useState(year);
   const [items, setItems] = useState<KnowledgeItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [instructions, setInstructions] = useState("");
 
   const fetchItems = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const res = await fetch(`/api/knowledge-items?year=${selectedYear}`);
       if (!res.ok) {
@@ -54,8 +53,7 @@ export function DataReviewStep({ year, onConfirm }: DataReviewStepProps) {
       setItems(fetched);
       setSelectedIds(new Set(fetched.map((i: KnowledgeItem) => i.id)));
     } catch (err) {
-      console.error("Failed to fetch knowledge items for review:", err);
-      setError(
+      toast.error(
         err instanceof Error ? err.message : "Nepodařilo se načíst data",
       );
     } finally {
@@ -92,16 +90,6 @@ export function DataReviewStep({ year, onConfirm }: DataReviewStepProps) {
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-6 w-6 animate-spin" />
         <span className="ml-2">Načítám data...</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="space-y-6">
-        <div className="rounded-lg border border-dashed p-8 text-center">
-          <p className="text-destructive">{error}</p>
-        </div>
       </div>
     );
   }
