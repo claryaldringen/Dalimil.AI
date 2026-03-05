@@ -14,6 +14,7 @@ import {
   Plus,
   FileText,
   ArrowRight,
+  AlertTriangle,
 } from "lucide-react";
 
 interface DashboardStats {
@@ -38,14 +39,21 @@ const STATUS_LABELS: Record<string, string> = {
 export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [aiMissing, setAiMissing] = useState(false);
 
   const fetchStats = useCallback(async () => {
     try {
-      const [itemsRes, entriesRes, crawlRes] = await Promise.all([
+      const [itemsRes, entriesRes, crawlRes, aiRes] = await Promise.all([
         fetch("/api/knowledge-items?limit=0"),
         fetch("/api/chronicle/entries"),
         fetch("/api/crawl/status"),
+        fetch("/api/ai/status"),
       ]);
+
+      if (aiRes.ok) {
+        const aiData = await aiRes.json();
+        setAiMissing(!aiData.configured);
+      }
 
       const itemsData = itemsRes.ok ? await itemsRes.json() : { items: [] };
       const entriesData = entriesRes.ok
@@ -84,6 +92,22 @@ export default function DashboardPage() {
         description="Rychlý přehled vaší kroniky a znalostní báze"
       />
       <div className="space-y-6 p-6">
+        {/* AI key warning */}
+        {aiMissing && (
+          <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
+            <div>
+              <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+                Chybí API klíč pro AI
+              </p>
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                Pro generování kronik nastavte ANTHROPIC_API_KEY nebo
+                OPENAI_API_KEY v proměnných prostředí.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Stats cards */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {/* Knowledge items */}
