@@ -37,14 +37,32 @@ const CONTENT_CLASSES =
 const SKIP_CLASSES =
   /menu|nav|header|footer|sidebar|cookie|banner|breadcrumb|pagination|search|login|social/i;
 
+// Generic/navigation titles that are never useful as knowledge items
+const JUNK_TITLES =
+  /^(mapa webu|e-podatelna|exporty? do rss|východ a západ.*|úřední hodiny|kontakt.*|napište nám|fotogalerie|vyhledávání|přihlášení|hlavní stránka|úvod|home|sitemap|rss|tisk|hledej|přístupnost|gdpr|cookies?|obec$|město$|úřad$|kalendář akcí$|odstávky.*|rychlé odkazy|důležité odkazy|aktuality|o obci.*|kemp.*|tábořiště.*|hospoda.*|restaurace.*|ubytování.*|penzion.*|úřední deska$|pro občany|verze bez stylů|přílohy|prodejní doba.*|slovníček pojmů|lhůty|termíny|postup.*|způsob.*|přehled.*předpisů.*|sazebník.*|vzory.*smluv.*|výhradní licence|\d+\.\d+\s+\w+|předchozí stránk.*|další stránk.*|poslední stránk.*|první stránk.*|fulltextové hledání|změna vzhledu|obchodní rejstřík|živnostenský rejstřík|katastr nemovitostí|rejstřík trestů|czech ?point.*|formuláře|povinné informace|česká pošta|smlouvy|zde k nahlédnutí.*)$/i;
+
+// URL paths/params that contain only static/administrative content (not chronicle-worthy)
+const SKIP_URL_PATHS =
+  /\/(gdpr|povinne-informace|e-podatelna|pristupnost|prohlaseni-o-pristupnosti|rss|cookies?|kontakt\/kontakt)\b/i;
+const SKIP_URL_PARAMS = /[?&](mapa-webu|hledej|zmena-vzhledu|tisk)=/i;
+
 export class ContentExtractorServiceImpl implements ContentExtractorService {
   extractItems(html: string, pageUrl: string): ExtractedItem[] {
+    // Skip pages that are purely administrative/legal boilerplate
+    if (
+      SKIP_URL_PATHS.test(new URL(pageUrl).pathname) ||
+      SKIP_URL_PARAMS.test(pageUrl)
+    ) {
+      return [];
+    }
+
     const items: ExtractedItem[] = [];
     const seenTitles = new Set<string>();
 
     const addItem = (item: ExtractedItem) => {
       const key = item.title.toLowerCase().trim();
       if (key.length <= 3 || seenTitles.has(key)) return;
+      if (JUNK_TITLES.test(item.title.trim())) return;
       seenTitles.add(key);
       items.push(item);
     };
@@ -60,7 +78,7 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
       this.extractFromPageContent(html, pageUrl, addItem);
     }
 
-    return items.slice(0, 50);
+    return items.slice(0, 20);
   }
 
   parseCzechDate(text: string): Date | null {
@@ -145,13 +163,14 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
     const headingRegex =
       /<h[2-4][^>]*(?:class="[^"]*")?[^>]*>([\s\S]*?)<\/h[2-4]>/gi;
     let match;
+    let count = 0;
 
-    while ((match = headingRegex.exec(html)) !== null) {
+    while ((match = headingRegex.exec(html)) !== null && count < 10) {
       const title = this.stripTags(match[1]).trim();
-      if (title.length <= 3) continue;
+      if (title.length <= 5) continue;
 
       // Check if parent context is a content area (look at surrounding HTML)
-      const contextStart = Math.max(0, match.index - 200);
+      const contextStart = Math.max(0, match.index - 500);
       const contextEnd = Math.min(
         html.length,
         match.index + match[0].length + 1000,
@@ -161,12 +180,18 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
       // Skip headings inside navigation/menus
       if (SKIP_CLASSES.test(context.slice(0, 200))) continue;
 
+      // Require the heading to be within a content-like area
+      if (!CONTENT_CLASSES.test(context.slice(0, 500))) continue;
+
       // Get the text after this heading
       const afterHeading = html.slice(
         match.index + match[0].length,
         match.index + match[0].length + 2000,
       );
       const description = this.extractTextContent(afterHeading, 500);
+
+      // Skip headings without meaningful description
+      if (!description || description.length < 20) continue;
 
       addItem({
         title,
@@ -175,6 +200,7 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
         sourceUrl: pageUrl,
         type: this.classifyType(pageUrl, title + " " + (description ?? "")),
       });
+      count++;
     }
   }
 
@@ -223,10 +249,20 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
     pageUrl: string,
     addItem: (item: ExtractedItem) => void,
   ): void {
+    // Only extract from tables inside content areas (uredni deska, usneseni, etc.)
+    const urlPath = new URL(pageUrl).pathname.toLowerCase();
+    if (
+      !/uredni.?desk|usnesen|vyhlask|zapisy?|dokument/i.test(urlPath) &&
+      !CONTENT_CLASSES.test(html.slice(0, 2000))
+    ) {
+      return;
+    }
+
     const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
     let match;
     let isFirstRow = true;
-    while ((match = rowRegex.exec(html)) !== null) {
+    let count = 0;
+    while ((match = rowRegex.exec(html)) !== null && count < 10) {
       // Skip header rows
       if (isFirstRow) {
         isFirstRow = false;
@@ -249,6 +285,9 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
       if (sorted.length === 0) continue;
 
       const title = sorted[0].slice(0, 200);
+      // Skip rows where title is too short (pricing tables, etc.)
+      if (title.length < 15) continue;
+
       const description = sorted.length > 1 ? sorted[1].slice(0, 500) : null;
       const dateText = cells.join(" ");
 
@@ -259,6 +298,7 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
         sourceUrl: pageUrl,
         type: this.classifyType(pageUrl, match[1]),
       });
+      count++;
     }
   }
 
@@ -360,7 +400,10 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
       .replace(/&lt;/gi, "<")
       .replace(/&gt;/gi, ">")
       .replace(/&quot;/gi, '"')
+      .replace(/&middot;/gi, "·")
+      .replace(/&ndash;/gi, "–")
       .replace(/&#\d+;/g, "")
+      .replace(/Slunce (vychází|zapadá).*$/i, "")
       .replace(/\s+/g, " ")
       .trim();
   }

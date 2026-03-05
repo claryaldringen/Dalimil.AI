@@ -129,12 +129,16 @@ export async function executeCrawl(
       await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_MS));
     }
 
-    // Deduplicate against existing knowledge items
+    // Deduplicate within this crawl + against existing DB items
+    const seenHashes = new Set<string>();
     const newItems: ExtractedItem[] = [];
     for (const item of allExtracted) {
       const hash = deps.crawlerService.computeHash(
-        `${item.title}|${item.description ?? ""}`,
+        item.title.toLowerCase().trim(),
       );
+      if (seenHashes.has(hash)) continue;
+      seenHashes.add(hash);
+
       const existing = await deps.knowledgeItemRepository.findByContentHash(
         job.municipalityId,
         hash,
@@ -195,9 +199,9 @@ export async function executeCrawl(
       sourceId: crawlJobId,
       sourceUrl: item.sourceUrl,
       contentHash: deps.crawlerService.computeHash(
-        `${item.title}|${item.description ?? ""}`,
+        item.title.toLowerCase().trim(),
       ),
-      date: item.date ?? new Date(),
+      date: item.date ?? null,
       dateEnd: null,
       confidence: 0.7,
       verified: false,
