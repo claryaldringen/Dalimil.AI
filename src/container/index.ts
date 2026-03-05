@@ -15,6 +15,7 @@ import { CrawlerServiceImpl } from "@/infrastructure/scraping/crawler-service-im
 import { ContentExtractorServiceImpl } from "@/infrastructure/scraping/content-extractor-service-impl";
 import { CategorizerServiceImpl } from "@/infrastructure/ai/categorizer-service-impl";
 import { UploadRepositoryImpl } from "@/infrastructure/database/repositories/upload-repository-impl";
+import { InviteRepositoryImpl } from "@/infrastructure/database/repositories/invite-repository-impl";
 import { LocalFileStorageService } from "@/infrastructure/storage/local-file-storage-service";
 import { DocumentExtractorServiceImpl } from "@/infrastructure/document/document-extractor-service-impl";
 import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-processor-service-impl";
@@ -28,6 +29,7 @@ import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-r
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { UploadRepository } from "@/domain/repositories/upload-repository";
+import type { InviteRepository } from "@/domain/repositories/invite-repository";
 import type {
   AiService,
   AresService,
@@ -51,6 +53,7 @@ export interface Container {
   knowledgeItemRepository: KnowledgeItemRepository;
   municipalitySourceRepository: MunicipalitySourceRepository;
   uploadRepository: UploadRepository;
+  inviteRepository: InviteRepository;
   aiService: AiService;
   aresService: AresService;
   websiteDiscoveryService: WebsiteDiscoveryService;
@@ -77,6 +80,7 @@ export function getContainer(): Container {
       knowledgeItemRepository: new KnowledgeItemRepositoryImpl(db),
       municipalitySourceRepository: new MunicipalitySourceRepositoryImpl(db),
       uploadRepository: new UploadRepositoryImpl(db),
+      inviteRepository: new InviteRepositoryImpl(db),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
       websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),

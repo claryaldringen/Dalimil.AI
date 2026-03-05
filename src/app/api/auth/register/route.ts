@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/infrastructure/database/client";
 import { users, municipalities } from "@/infrastructure/database/schema";
 import { registerSchema } from "@/application/validators";
+import { getContainer } from "@/container";
 import { eq } from "drizzle-orm";
 
 export async function POST(request: Request) {
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
     }
 
     const { name, email, password } = parsed.data;
+    const inviteToken = (body as { inviteToken?: string }).inviteToken;
 
     const [existingUser] = await db
       .select()
@@ -41,7 +43,37 @@ export async function POST(request: Request) {
       );
     }
 
-    // For MVP: create a default municipality if none exists
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const container = getContainer();
+
+    // Invite-based registration
+    if (inviteToken) {
+      const invite = await container.inviteRepository.findByToken(inviteToken);
+
+      if (!invite || invite.usedAt || invite.expiresAt < new Date()) {
+        return NextResponse.json(
+          { error: "Neplatná nebo vypršená pozvánka" },
+          { status: 400 },
+        );
+      }
+
+      const [newUser] = await db
+        .insert(users)
+        .values({
+          name,
+          email,
+          hashedPassword,
+          role: invite.role,
+          municipalityId: invite.municipalityId,
+        })
+        .returning();
+
+      await container.inviteRepository.markUsed(invite.id, newUser.id);
+
+      return NextResponse.json({ success: true }, { status: 201 });
+    }
+
+    // Open registration (no invite) — original flow
     let [municipality] = await db.select().from(municipalities).limit(1);
     if (!municipality) {
       [municipality] = await db
@@ -49,8 +81,6 @@ export async function POST(request: Request) {
         .values({ name: "Výchozí obec" })
         .returning();
     }
-
-    const hashedPassword = await bcrypt.hash(password, 12);
 
     // First user for a municipality becomes mayor, subsequent users are readers
     const [existingMunicipalityUser] = await db

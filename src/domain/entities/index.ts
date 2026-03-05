@@ -12,3 +12,4 @@ export type {
 } from "./knowledge-item";
 export type { MunicipalitySource } from "./municipality-source";
 export type { Upload, UploadStatus } from "./upload";
+export type { Invite } from "./invite";
