@@ -19,6 +19,12 @@ import { InviteRepositoryImpl } from "@/infrastructure/database/repositories/inv
 import { LocalFileStorageService } from "@/infrastructure/storage/local-file-storage-service";
 import { DocumentExtractorServiceImpl } from "@/infrastructure/document/document-extractor-service-impl";
 import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-processor-service-impl";
+import { StyleProfileServiceImpl } from "@/infrastructure/ai/style-profile-service-impl";
+import { CouncilExtractorServiceImpl } from "@/infrastructure/ai/council-extractor-service-impl";
+import { RssProvider } from "@/infrastructure/news/rss-provider";
+import { NewsFilterServiceImpl } from "@/infrastructure/ai/news-filter-service-impl";
+import { ContextDiscoveryServiceImpl } from "@/infrastructure/ai/context-discovery-service-impl";
+import { ChmuApiServiceImpl } from "@/infrastructure/chmu/chmu-api-service";
 import type { UserRepository } from "@/domain/repositories/user-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
@@ -40,6 +46,12 @@ import type {
   FileStorageService,
   DocumentExtractorService,
   DocumentProcessorService,
+  StyleProfileService,
+  CouncilExtractorService,
+  NewsProvider,
+  NewsFilterService,
+  ContextDiscoveryService,
+  ChmuService,
 } from "@/domain/services";
 
 export interface Container {
@@ -63,6 +75,12 @@ export interface Container {
   fileStorageService: FileStorageService;
   documentExtractorService: DocumentExtractorService;
   documentProcessorService: DocumentProcessorService;
+  styleProfileService: StyleProfileService;
+  councilExtractorService: CouncilExtractorService;
+  newsProvider: NewsProvider;
+  newsFilterService: NewsFilterService;
+  contextDiscoveryService: ContextDiscoveryService;
+  chmuService: ChmuService;
 }
 
 let container: Container | null = null;
@@ -90,6 +108,12 @@ export function getContainer(): Container {
       fileStorageService: new LocalFileStorageService(),
       documentExtractorService: new DocumentExtractorServiceImpl(),
       documentProcessorService: new DocumentProcessorServiceImpl(),
+      styleProfileService: new StyleProfileServiceImpl(),
+      councilExtractorService: new CouncilExtractorServiceImpl(),
+      newsProvider: new RssProvider(),
+      newsFilterService: new NewsFilterServiceImpl(),
+      contextDiscoveryService: new ContextDiscoveryServiceImpl(),
+      chmuService: new ChmuApiServiceImpl(),
     };
   }
   return container;
