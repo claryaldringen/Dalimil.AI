@@ -8,3 +8,7 @@ export { getCrawlStatus } from "./get-crawl-status";
 export { initiateUpload } from "./initiate-upload";
 export { processUpload } from "./process-upload";
 export { getUploads } from "./get-uploads";
+export { fetchNews } from "./fetch-news";
+export { fetchWeather } from "./fetch-weather";
+export { fetchHydro } from "./fetch-hydro";
+export { discoverMunicipalityContext } from "./discover-municipality-context";
