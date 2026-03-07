@@ -22,3 +22,29 @@ export type {
   DocumentProcessorService,
   DocumentProcessorResult,
 } from "./document-processor-service";
+export type {
+  StyleProfileService,
+  StyleProfileExtractProgress,
+} from "./style-profile-service";
+export type {
+  CouncilExtractorService,
+  CouncilMember,
+  CouncilExtractionResult,
+} from "./council-extractor-service";
+export type { NewsProvider, RawNewsArticle } from "./news-provider";
+export type {
+  NewsFilterService,
+  FilteredNewsItem,
+  NewsLevel,
+} from "./news-filter-service";
+export type {
+  ContextDiscoveryService,
+  ContextDiscoveryProgress,
+} from "./context-discovery-service";
+export type {
+  ChmuService,
+  MeteoStation,
+  HydroStation,
+  WeatherObservation,
+  HydroObservation,
+} from "./chmu-service";
