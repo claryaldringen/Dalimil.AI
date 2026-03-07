@@ -1,0 +1,360 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ChmuApiServiceImpl } from "./chmu-api-service";
+
+// Mock global fetch
+const mockFetch = vi.fn();
+vi.stubGlobal("fetch", mockFetch);
+
+describe("ChmuApiServiceImpl", () => {
+  let service: ChmuApiServiceImpl;
+
+  beforeEach(() => {
+    service = new ChmuApiServiceImpl();
+    mockFetch.mockReset();
+  });
+
+  describe("parseMeteoStations", () => {
+    it("parses CHMU meteo station metadata format", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            type: "DataCollection",
+            data: {
+              header: "WSI,GH_ID,FULL_NAME,GEOGR1,GEOGR2,ELEVATION,BEGIN_DATE",
+              values: [
+                [
+                  "0-20000-0-11406",
+                  "L3CHEB01",
+                  "Cheb",
+                  12.391389,
+                  50.068333,
+                  483.0,
+                  "1863-10-01T00:00:00Z",
+                ],
+              ],
+            },
+          },
+        }),
+      });
+
+      const stations = await service.fetchMeteoStations();
+      expect(stations).toHaveLength(1);
+      expect(stations[0]).toEqual({
+        id: "0-20000-0-11406",
+        code: "L3CHEB01",
+        name: "Cheb",
+        lon: 12.391389,
+        lat: 50.068333,
+        elevation: 483.0,
+        beginDate: "1863-10-01T00:00:00Z",
+      });
+    });
+  });
+
+  describe("parseHydroStations", () => {
+    it("parses CHMU hydro station metadata format", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            type: "DataCollection",
+            data: {
+              header:
+                "objID,DBC,STATION_NAME,STREAM_NAME,GEOGR1,GEOGR2,SPA_TYP,SPAH_DS,SPAH_UNIT,DRYH,SPA1H,SPA2H,SPA3H,SPA4H,SPAQ_DS,SPAQ_UNIT,DRYQ,SPA1Q,SPA2Q,SPA3Q,SPA4Q,ISFORECAST",
+              values: [
+                [
+                  "0-203-1-001000",
+                  "001000",
+                  "Spindleruv Mlyn",
+                  "Labe",
+                  50.7231692,
+                  15.5980379,
+                  "H",
+                  "vodni stav",
+                  "CM",
+                  88,
+                  165,
+                  200,
+                  220,
+                  297,
+                  "prutok",
+                  "M3_S",
+                  0.419,
+                  19.3,
+                  39.4,
+                  54.5,
+                  137,
+                  0,
+                ],
+              ],
+            },
+          },
+        }),
+      });
+
+      const stations = await service.fetchHydroStations();
+      expect(stations).toHaveLength(1);
+      expect(stations[0]).toEqual({
+        id: "0-203-1-001000",
+        code: "001000",
+        name: "Spindleruv Mlyn",
+        streamName: "Labe",
+        lon: 15.5980379,
+        lat: 50.7231692,
+        spa1h: 165,
+        spa2h: 200,
+        spa3h: 220,
+      });
+    });
+  });
+
+  describe("parseDailyWeather", () => {
+    it("parses CHMU daily weather observations", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            data: {
+              header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+              values: [
+                [
+                  "0-20000-0-11406",
+                  "T",
+                  "AVG",
+                  "2025-01-01T06:00:00Z",
+                  -2.3,
+                  "",
+                  0.0,
+                ],
+                [
+                  "0-20000-0-11406",
+                  "TMA",
+                  "MAX",
+                  "2025-01-01T00:00:00Z",
+                  1.5,
+                  "",
+                  0.0,
+                ],
+                [
+                  "0-20000-0-11406",
+                  "SRA",
+                  "SUM",
+                  "2025-01-01T06:00:00Z",
+                  3.2,
+                  "",
+                  0.0,
+                ],
+              ],
+            },
+          },
+        }),
+      });
+
+      const obs = await service.fetchDailyWeather("0-20000-0-11406", 2025, 1);
+      expect(obs).toHaveLength(3);
+      expect(obs[0]).toEqual({
+        date: "2025-01-01",
+        element: "T",
+        value: -2.3,
+        quality: 0.0,
+      });
+    });
+  });
+
+  describe("parseDailyHydro", () => {
+    it("parses CHMU daily hydro observations", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          objID: "0-203-1-001000",
+          tsList: [
+            {
+              tsConID: "HD",
+              unit: "CM",
+              tsData: {
+                type: "DataCollection",
+                data: {
+                  header: "DT,VAL",
+                  values: [
+                    ["2025-01-01T00:00:00Z", 114],
+                    ["2025-01-02T00:00:00Z", 112],
+                  ],
+                },
+              },
+            },
+            {
+              tsConID: "QD",
+              unit: "M3_S",
+              tsData: {
+                type: "DataCollection",
+                data: {
+                  header: "DT,VAL",
+                  values: [
+                    ["2025-01-01T00:00:00Z", 1.58],
+                    ["2025-01-02T00:00:00Z", 1.42],
+                  ],
+                },
+              },
+            },
+          ],
+        }),
+      });
+
+      const obs = await service.fetchDailyHydro("0-203-1-001000", 2025, 1);
+      expect(obs).toHaveLength(2);
+      expect(obs[0]).toEqual({
+        date: "2025-01-01",
+        level: 114,
+        discharge: 1.58,
+      });
+      expect(obs[1]).toEqual({
+        date: "2025-01-02",
+        level: 112,
+        discharge: 1.42,
+      });
+    });
+  });
+
+  describe("findMeteoStations", () => {
+    it("matches station name by query substring", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            data: {
+              header: "WSI,GH_ID,FULL_NAME,GEOGR1,GEOGR2,ELEVATION,BEGIN_DATE",
+              values: [
+                [
+                  "0-20000-0-11406",
+                  "L3CHEB01",
+                  "Cheb",
+                  12.39,
+                  50.07,
+                  483,
+                  "1863-10-01T00:00:00Z",
+                ],
+                [
+                  "0-20000-0-11414",
+                  "L3KVAL01",
+                  "Karlovy Vary",
+                  12.91,
+                  50.2,
+                  603,
+                  "1950-06-01T00:00:00Z",
+                ],
+                [
+                  "0-20000-0-11520",
+                  "P1PRUZ01",
+                  "Praha-Ruzyne",
+                  14.26,
+                  50.1,
+                  364,
+                  "1920-01-01T00:00:00Z",
+                ],
+              ],
+            },
+          },
+        }),
+      });
+
+      const results = await service.findMeteoStations("Cheb");
+      expect(results).toHaveLength(1);
+      expect(results[0].name).toBe("Cheb");
+    });
+  });
+
+  describe("findHydroStations", () => {
+    it("matches by water body name", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            data: {
+              header:
+                "objID,DBC,STATION_NAME,STREAM_NAME,GEOGR1,GEOGR2,SPA_TYP,SPAH_DS,SPAH_UNIT,DRYH,SPA1H,SPA2H,SPA3H,SPA4H,SPAQ_DS,SPAQ_UNIT,DRYQ,SPA1Q,SPA2Q,SPA3Q,SPA4Q,ISFORECAST",
+              values: [
+                [
+                  "0-203-1-001000",
+                  "001000",
+                  "Spindleruv Mlyn",
+                  "Labe",
+                  50.72,
+                  15.6,
+                  "H",
+                  "vodni stav",
+                  "CM",
+                  88,
+                  165,
+                  200,
+                  220,
+                  297,
+                  "prutok",
+                  "M3_S",
+                  0.419,
+                  19.3,
+                  39.4,
+                  54.5,
+                  137,
+                  0,
+                ],
+                [
+                  "0-203-1-050000",
+                  "050000",
+                  "Brandys nad Labem",
+                  "Labe",
+                  50.19,
+                  14.67,
+                  "H",
+                  "vodni stav",
+                  "CM",
+                  100,
+                  200,
+                  300,
+                  400,
+                  500,
+                  "prutok",
+                  "M3_S",
+                  10,
+                  100,
+                  200,
+                  300,
+                  500,
+                  0,
+                ],
+                [
+                  "0-203-1-200000",
+                  "200000",
+                  "Plzen",
+                  "Berounka",
+                  49.75,
+                  13.38,
+                  "H",
+                  "vodni stav",
+                  "CM",
+                  100,
+                  200,
+                  300,
+                  400,
+                  500,
+                  "prutok",
+                  "M3_S",
+                  10,
+                  100,
+                  200,
+                  300,
+                  500,
+                  0,
+                ],
+              ],
+            },
+          },
+        }),
+      });
+
+      const results = await service.findHydroStations("", ["Labe"]);
+      expect(results).toHaveLength(2);
+      expect(results.every((s) => s.streamName === "Labe")).toBe(true);
+    });
+  });
+});
