@@ -175,9 +175,6 @@ export async function discoverMunicipalityContext(
           municipality.name,
           municipality.district,
         );
-        console.log(
-          `[discoverMunicipalityContext] lookup result: ${JSON.stringify(codes)}`,
-        );
         if (codes) {
           await deps.municipalityRepository.update(municipalityId, {
             cisObce: codes.cisObce,
