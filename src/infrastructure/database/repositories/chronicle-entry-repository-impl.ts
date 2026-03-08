@@ -12,13 +12,21 @@ import {
 export class ChronicleEntryRepositoryImpl implements ChronicleEntryRepository {
   constructor(private db: Database) {}
 
+  private toEntity(row: typeof chronicleEntries.$inferSelect): ChronicleEntry {
+    return {
+      ...row,
+      generatingStatus:
+        row.generatingStatus as ChronicleEntry["generatingStatus"],
+    };
+  }
+
   async findById(id: string): Promise<ChronicleEntry | null> {
-    const [entry] = await this.db
+    const [row] = await this.db
       .select()
       .from(chronicleEntries)
       .where(eq(chronicleEntries.id, id))
       .limit(1);
-    return entry ?? null;
+    return row ? this.toEntity(row) : null;
   }
 
   async findByMunicipality(
@@ -30,32 +38,33 @@ export class ChronicleEntryRepositoryImpl implements ChronicleEntryRepository {
     if (filters?.status)
       conditions.push(eq(chronicleEntries.status, filters.status));
 
-    return this.db
+    const rows = await this.db
       .select()
       .from(chronicleEntries)
       .where(and(...conditions));
+    return rows.map((row) => this.toEntity(row));
   }
 
   async create(
     data: Omit<ChronicleEntry, "id" | "createdAt" | "updatedAt">,
   ): Promise<ChronicleEntry> {
-    const [entry] = await this.db
+    const [row] = await this.db
       .insert(chronicleEntries)
       .values(data)
       .returning();
-    return entry;
+    return this.toEntity(row);
   }
 
   async update(
     id: string,
     data: Partial<ChronicleEntry>,
   ): Promise<ChronicleEntry> {
-    const [entry] = await this.db
+    const [row] = await this.db
       .update(chronicleEntries)
       .set(data)
       .where(eq(chronicleEntries.id, id))
       .returning();
-    return entry;
+    return this.toEntity(row);
   }
 
   async delete(id: string): Promise<void> {

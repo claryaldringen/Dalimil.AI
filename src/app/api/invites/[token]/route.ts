@@ -36,7 +36,6 @@ export async function GET(
   return NextResponse.json({
     valid: true,
     municipalityName: municipality?.name ?? "Neznámá obec",
-    role: invite.role,
   });
 }
 
@@ -48,9 +47,11 @@ export async function DELETE(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (session.user.role !== "mayor") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   const { token } = await params;

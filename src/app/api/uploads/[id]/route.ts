@@ -10,6 +10,12 @@ export async function GET(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
+  }
 
   const { id } = await params;
   const container = getContainer();

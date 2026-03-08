@@ -39,6 +39,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
+  // OAuth users without a password cannot change password
+  if (!user.hashedPassword) {
+    return NextResponse.json(
+      { error: "Změna hesla není dostupná pro účty přihlášené přes OAuth" },
+      { status: 400 },
+    );
+  }
+
   const passwordMatch = await bcrypt.compare(
     parsed.data.currentPassword,
     user.hashedPassword,

@@ -1,0 +1,112 @@
+# Dalimil.AI
+
+Webová aplikace pro psaní obecních kronik s pomocí AI.
+
+## Komunikace
+
+Komunikuj se mnou vždy v češtině a tykej mi, jako kdybych byl tvůj kolega. Já jsem Martin.
+
+## Přehled projektu
+
+Dalimil.AI pomáhá českým obcím vytvářet a udržovat obecní kroniky pomocí umělé inteligence. Název odkazuje na Dalimilovu kroniku, první česky psanou kroniku ze 14. století.
+
+- **Cíloví uživatelé**: Obecní kronikáři, starostové a pracovníci obecních úřadů (netechničtí uživatelé)
+- **Cílový trh**: Česká republika
+- **Doména**: dalimilai.cz
+- **Jazyk**: České UI, generování obsahu v češtině
+
+## Tech stack
+
+- **Runtime**: Node.js 24, yarn 4, TypeScript 5 (strict mode)
+- **Framework**: Next.js 16 (App Router, RSC, Server Actions, Turbopack)
+- **UI**: Tailwind CSS 4, shadcn/ui, React Hook Form + Zod, Lucide React
+- **Database**: PostgreSQL 17, Drizzle ORM + drizzle-kit
+- **Auth**: Auth.js v5 (NextAuth beta), Credentials provider, JWT sessions, bcryptjs
+- **AI**: Vercel AI SDK (`ai`), @ai-sdk/anthropic, @ai-sdk/openai, provider registry pattern
+- **Testing**: Vitest, Testing Library, Playwright (E2E)
+- **DX**: ESLint 9, Prettier, Husky, lint-staged, @t3-oss/env-nextjs
+
+## Vývoj
+
+```bash
+# Install dependencies
+yarn install
+
+# Start dev server (Turbopack)
+yarn dev
+
+# Run tests
+yarn test
+
+# Lint
+yarn lint
+
+# Format
+yarn format
+
+# Database
+yarn db:push      # Push schema to DB
+yarn db:generate  # Generate migrations
+yarn db:studio    # Open Drizzle Studio
+
+# Type check
+npx tsc --noEmit
+```
+
+### Environment variables
+
+Copy `.env.example` to `.env.local` and fill in values:
+
+- `DATABASE_URL` — PostgreSQL connection string
+- `AUTH_SECRET` — Random string (min 32 chars)
+- `ANTHROPIC_API_KEY` — Optional, for Claude models
+- `OPENAI_API_KEY` — Optional, for GPT models
+- `PORT` — Dev server port (default: 3007)
+
+## Struktura projektu — Clean Architecture
+
+```
+src/
+├── app/                    # Prezentační vrstva (Next.js App Router)
+│   ├── (auth)/             # Login, registrace
+│   ├── (dashboard)/        # Autentizovaná část (kronika, události, obec, admin)
+│   └── api/                # Route handlers (auth)
+├── domain/                 # Doménová vrstva (čistý TS, NULA závislostí)
+│   ├── entities/           # User, Municipality, ChronicleEntry, SourceEvent, AiGeneration
+│   ├── repositories/       # Rozhraní repozitářů (porty)
+│   ├── services/           # AiService interface
+│   ├── value-objects/      # EntryStatus, DateRange
+│   └── errors/             # DomainError, NotFoundError, etc.
+├── application/            # Aplikační vrstva (use cases)
+│   ├── use-cases/          # create-entry, generate-draft, approve-entry
+│   └── validators/         # Zod schémata (auth, chronicle-entry, source-event)
+├── infrastructure/         # Infrastrukturní vrstva (implementace)
+│   ├── database/           # Drizzle schema, repository impls, client
+│   ├── ai/                 # Provider registry, AiServiceImpl, prompts
+│   └── auth/               # Auth.js config, type augmentation
+├── components/             # UI komponenty
+│   ├── ui/                 # shadcn/ui (button, card, input, label, form, separator)
+│   └── layout/             # Sidebar, Header
+├── container/              # DI container (factory pattern)
+├── hooks/                  # React hooks
+└── lib/                    # Utils, env config
+```
+
+### Pravidla závislostí
+
+```
+app → application → domain ← infrastructure
+```
+
+- `domain/` nemá ŽÁDNÉ importy z jiných vrstev
+- `application/` importuje pouze z `domain/`
+- `infrastructure/` implementuje rozhraní z `domain/`
+- `app/` skládá vše dohromady přes DI container
+
+## Konvence
+
+- Veškerý text pro uživatele je v češtině
+- Kód, komentáře, commit messages a dokumentace jsou v angličtině
+- Pojmenování větví: `feature/`, `fix/`, `chore/`
+- All authenticated users have full access (no role-based restrictions)
+- AI model se konfiguruje per obec v DB (string `"anthropic:claude-sonnet-4-20250514"`)

@@ -11,8 +11,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.user.role !== "mayor" && session.user.role !== "chronicler") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   let body;
@@ -57,6 +60,7 @@ export async function POST(request: Request) {
           crawlerService: container.crawlerService,
           contentExtractorService: container.contentExtractorService,
           categorizerService: container.categorizerService,
+          councilExtractorService: container.councilExtractorService,
         },
         job.id,
       );

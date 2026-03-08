@@ -11,6 +11,12 @@ export async function GET(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
+  }
 
   const { id } = await params;
   const container = getContainer();
@@ -31,9 +37,11 @@ export async function PATCH(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (session.user.role === "reader") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   const { id } = await params;
@@ -65,4 +73,30 @@ export async function PATCH(
     parsed.data,
   );
   return NextResponse.json({ entry });
+}
+
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
+  }
+
+  const { id } = await params;
+  const container = getContainer();
+  const existing = await container.chronicleEntryRepository.findById(id);
+  if (!existing || existing.municipalityId !== session.user.municipalityId) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  await container.chronicleEntryRepository.delete(id);
+  return NextResponse.json({ success: true });
 }

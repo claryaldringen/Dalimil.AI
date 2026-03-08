@@ -42,6 +42,7 @@ export async function GET(request: Request) {
             crawlerService: container.crawlerService,
             contentExtractorService: container.contentExtractorService,
             categorizerService: container.categorizerService,
+            councilExtractorService: container.councilExtractorService,
           },
           job.id,
         );

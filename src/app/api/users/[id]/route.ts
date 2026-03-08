@@ -2,10 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { ROLES } from "@/domain/value-objects/role";
 
 const updateUserSchema = z.object({
-  role: z.enum(ROLES).optional(),
   name: z.string().min(1).max(100).optional(),
 });
 
@@ -17,9 +15,11 @@ export async function PATCH(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (session.user.role !== "mayor") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   const { id } = await params;
@@ -48,13 +48,6 @@ export async function PATCH(
     );
   }
 
-  if (result.data.role && id === session.user.id) {
-    return NextResponse.json(
-      { error: "Cannot change own role" },
-      { status: 400 },
-    );
-  }
-
   const updated = await container.userRepository.update(id, result.data);
   const { hashedPassword: _hashedPassword, ...user } = updated;
 
@@ -69,9 +62,11 @@ export async function DELETE(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (session.user.role !== "mayor") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   const { id } = await params;

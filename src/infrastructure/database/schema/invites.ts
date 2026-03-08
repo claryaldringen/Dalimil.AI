@@ -8,9 +8,6 @@ export const invites = pgTable("invites", {
   municipalityId: text("municipality_id")
     .notNull()
     .references(() => municipalities.id),
-  role: text("role", { enum: ["reader", "chronicler", "mayor"] })
-    .notNull()
-    .default("reader"),
   token: text("token").notNull().unique(),
   createdBy: text("created_by")
     .notNull()

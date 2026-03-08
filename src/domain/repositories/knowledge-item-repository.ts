@@ -7,6 +7,7 @@ export interface KnowledgeItemRepository {
     municipalityId: string,
     filters?: {
       dateRange?: DateRange;
+      includeUndated?: boolean;
       category?: string;
       type?: KnowledgeItemType;
       sourceType?: string;

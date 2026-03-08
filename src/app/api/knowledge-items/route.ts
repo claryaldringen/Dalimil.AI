@@ -9,12 +9,19 @@ export async function GET(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
+  }
 
   const { searchParams } = new URL(request.url);
   const year = searchParams.get("year");
   const type = searchParams.get("type");
   const sourceType = searchParams.get("sourceType");
   const category = searchParams.get("category");
+  const includeUndated = searchParams.get("includeUndated") === "true";
 
   const container = getContainer();
   const items = await container.knowledgeItemRepository.findByMunicipality(
@@ -23,6 +30,7 @@ export async function GET(request: Request) {
       type: (type as KnowledgeItemType) ?? undefined,
       sourceType: sourceType ?? undefined,
       category: category ?? undefined,
+      includeUndated,
       dateRange: year
         ? {
             from: new Date(`${year}-01-01`),
@@ -40,9 +48,11 @@ export async function POST(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (session.user.role === "reader") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   let body;

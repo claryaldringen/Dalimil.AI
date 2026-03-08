@@ -11,5 +11,5 @@ export type {
   KnowledgeSourceType,
 } from "./knowledge-item";
 export type { MunicipalitySource } from "./municipality-source";
-export type { Upload, UploadStatus } from "./upload";
+export type { Upload, UploadStatus, UploadProcessingStep } from "./upload";
 export type { Invite } from "./invite";

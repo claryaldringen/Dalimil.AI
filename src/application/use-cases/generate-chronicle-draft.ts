@@ -105,6 +105,7 @@ export async function generateChronicleDraft(
       status: "draft",
       createdBy: input.userId,
       approvedBy: null,
+      generatingStatus: null,
     });
     entryId = entry.id;
   }

@@ -63,7 +63,6 @@ export async function POST(request: Request) {
           name,
           email,
           hashedPassword,
-          role: invite.role,
           municipalityId: invite.municipalityId,
         })
         .returning();
@@ -82,19 +81,10 @@ export async function POST(request: Request) {
         .returning();
     }
 
-    // First user for a municipality becomes mayor, subsequent users are readers
-    const [existingMunicipalityUser] = await db
-      .select()
-      .from(users)
-      .where(eq(users.municipalityId, municipality.id))
-      .limit(1);
-    const role = existingMunicipalityUser ? "reader" : "mayor";
-
     await db.insert(users).values({
       name,
       email,
       hashedPassword,
-      role,
       municipalityId: municipality.id,
     });
 

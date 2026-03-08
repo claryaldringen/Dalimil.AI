@@ -1,4 +1,4 @@
-import { eq, and, gte, lte, isNotNull } from "drizzle-orm";
+import { eq, and, or, gte, lte, isNull, isNotNull } from "drizzle-orm";
 import type { KnowledgeItem, KnowledgeItemType } from "@/domain/entities";
 import type { KnowledgeItemRepository } from "@/domain/repositories";
 import type { DateRange } from "@/domain/value-objects";
@@ -21,6 +21,7 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
     municipalityId: string,
     filters?: {
       dateRange?: DateRange;
+      includeUndated?: boolean;
       category?: string;
       type?: KnowledgeItemType;
       sourceType?: string;
@@ -29,8 +30,15 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
   ): Promise<KnowledgeItem[]> {
     const conditions = [eq(knowledgeItems.municipalityId, municipalityId)];
     if (filters?.dateRange) {
-      conditions.push(gte(knowledgeItems.date, filters.dateRange.from));
-      conditions.push(lte(knowledgeItems.date, filters.dateRange.to));
+      const dateCondition = and(
+        gte(knowledgeItems.date, filters.dateRange.from),
+        lte(knowledgeItems.date, filters.dateRange.to),
+      )!;
+      if (filters.includeUndated) {
+        conditions.push(or(dateCondition, isNull(knowledgeItems.date))!);
+      } else {
+        conditions.push(dateCondition);
+      }
     }
     if (filters?.category) {
       conditions.push(eq(knowledgeItems.category, filters.category));

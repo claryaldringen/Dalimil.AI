@@ -8,19 +8,58 @@ import type {
 import type { KnowledgeItem } from "@/domain/entities";
 import { buildDocumentProcessingPrompt } from "./prompts/process-document";
 
+const CHUNK_SIZE = 12000;
+
 const documentProcessingSchema = z.object({
   documentType: z.string(),
   items: z.array(
     z.object({
       title: z.string().max(200),
       content: z.string(),
-      type: z.enum(["event", "fact", "statistic", "document_excerpt"]),
+      type: z.enum([
+        "event",
+        "fact",
+        "statistic",
+        "document_excerpt",
+        "weather",
+        "transport",
+      ]),
       category: z.string(),
       date: z.string().nullable(),
       confidence: z.number().min(0).max(1),
     }),
   ),
 });
+
+function splitIntoChunks(text: string): string[] {
+  if (text.length <= CHUNK_SIZE) return [text];
+
+  const chunks: string[] = [];
+  let remaining = text;
+
+  while (remaining.length > 0) {
+    if (remaining.length <= CHUNK_SIZE) {
+      chunks.push(remaining);
+      break;
+    }
+
+    // Find a paragraph break near the chunk boundary
+    let splitAt = remaining.lastIndexOf("\n\n", CHUNK_SIZE);
+    if (splitAt < CHUNK_SIZE * 0.5) {
+      // No good paragraph break — try single newline
+      splitAt = remaining.lastIndexOf("\n", CHUNK_SIZE);
+    }
+    if (splitAt < CHUNK_SIZE * 0.5) {
+      // No good newline — hard split
+      splitAt = CHUNK_SIZE;
+    }
+
+    chunks.push(remaining.slice(0, splitAt));
+    remaining = remaining.slice(splitAt).trimStart();
+  }
+
+  return chunks;
+}
 
 export class DocumentProcessorServiceImpl implements DocumentProcessorService {
   async processDocument(
@@ -30,20 +69,39 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
     municipalityId: string,
     uploadId: string,
     uploadedBy: string,
+    onProgress?: (current: number, total: number) => void,
   ): Promise<DocumentProcessorResult> {
-    const { object } = await generateObject({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      model: registry.languageModel(modelId as any),
-      prompt: buildDocumentProcessingPrompt(text, fileName),
-      schema: documentProcessingSchema,
-    });
+    const chunks = splitIntoChunks(text);
+    const totalChunks = chunks.length;
 
-    const items: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[] =
-      object.items.map((item) => ({
+    let documentType = "";
+    const allItems: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[] =
+      [];
+
+    for (let i = 0; i < totalChunks; i++) {
+      onProgress?.(i + 1, totalChunks);
+
+      const { object } = await generateObject({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        model: registry.languageModel(modelId as any),
+        prompt: buildDocumentProcessingPrompt(
+          chunks[i],
+          fileName,
+          i + 1,
+          totalChunks,
+        ),
+        schema: documentProcessingSchema,
+      });
+
+      if (i === 0) {
+        documentType = object.documentType;
+      }
+
+      const items = object.items.map((item) => ({
         municipalityId,
         title: item.title,
         content: item.content,
-        type: item.type,
+        type: item.type as KnowledgeItem["type"],
         category: item.category,
         sourceType: "upload" as const,
         sourceId: uploadId,
@@ -59,9 +117,9 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
         createdBy: uploadedBy,
       }));
 
-    return {
-      documentType: object.documentType,
-      items,
-    };
+      allItems.push(...items);
+    }
+
+    return { documentType, items: allItems };
   }
 }

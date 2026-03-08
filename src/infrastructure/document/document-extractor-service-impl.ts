@@ -56,7 +56,8 @@ export class DocumentExtractorServiceImpl implements DocumentExtractorService {
       // Scanned PDF — too little text, needs OCR
       // Vision model fallback — placeholder for later
       return { text: result.text, method: "vision" };
-    } catch {
+    } catch (err) {
+      console.error("PDF parse error:", err);
       return { text: "", method: "vision" };
     } finally {
       await parser.destroy();

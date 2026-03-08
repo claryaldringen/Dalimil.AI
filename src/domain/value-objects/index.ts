@@ -1,4 +1,3 @@
-export { ROLES, type Role } from "./role";
 export { ENTRY_STATUSES, type EntryStatus } from "./entry-status";
 export type { DateRange } from "./date-range";
 export {
@@ -12,3 +11,10 @@ export {
   KNOWLEDGE_ITEM_TYPE_LABELS,
   KNOWLEDGE_SOURCE_TYPE_LABELS,
 } from "./knowledge-item-type";
+export type {
+  MunicipalityContext,
+  TransportRoute,
+  WaterBody,
+  NatureArea,
+  Landmark,
+} from "./municipality-context";

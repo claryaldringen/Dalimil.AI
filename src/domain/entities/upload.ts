@@ -1,4 +1,5 @@
 export type UploadStatus = "processing" | "completed" | "failed";
+export type UploadProcessingStep = "extracting" | "analyzing" | "saving";
 
 export interface Upload {
   id: string;
@@ -11,6 +12,8 @@ export interface Upload {
   documentType: string | null;
   extractedText: string | null;
   itemsCreated: number;
+  processingStep: UploadProcessingStep | null;
+  processingDetail: string | null;
   errorMessage: string | null;
   uploadedBy: string;
   createdAt: Date;

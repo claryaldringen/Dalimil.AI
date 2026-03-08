@@ -13,5 +13,6 @@ export interface DocumentProcessorService {
     municipalityId: string,
     uploadId: string,
     uploadedBy: string,
+    onProgress?: (current: number, total: number) => void,
   ): Promise<DocumentProcessorResult>;
 }

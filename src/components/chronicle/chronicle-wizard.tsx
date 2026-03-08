@@ -4,7 +4,7 @@ import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { DataReviewStep } from "./steps/data-review-step";
-import { GenerateStep } from "./steps/generate-step";
+import { GenerateStep, GENERATION_SESSION_KEY } from "./steps/generate-step";
 import { EditStep } from "./steps/edit-step";
 
 export type WizardStep = "data" | "generate" | "edit";
@@ -17,23 +17,35 @@ const STEP_LABELS: Record<WizardStep, string> = {
   edit: "Úpravy",
 };
 
+export type UvodSubsection = "world" | "national" | "regional" | "elections";
+
 export interface ChronicleWizardData {
   year: number;
   selectedItemIds: string[];
   instructions: string;
   generatedContent: string | null;
   entryId: string | null;
+  availableUvodSubsections: UvodSubsection[];
 }
 
 export function ChronicleWizard() {
   const router = useRouter();
-  const [currentStep, setCurrentStep] = useState<WizardStep>("data");
+  const [currentStep, setCurrentStep] = useState<WizardStep>(() => {
+    if (
+      typeof window !== "undefined" &&
+      sessionStorage.getItem(GENERATION_SESSION_KEY)
+    ) {
+      return "generate";
+    }
+    return "data";
+  });
   const [data, setData] = useState<ChronicleWizardData>({
     year: new Date().getFullYear() - 1,
     selectedItemIds: [],
     instructions: "",
     generatedContent: null,
     entryId: null,
+    availableUvodSubsections: [],
   });
 
   const currentIndex = STEPS.indexOf(currentStep);
@@ -53,8 +65,19 @@ export function ChronicleWizard() {
   }, [currentIndex]);
 
   const handleDataConfirm = useCallback(
-    (selectedItemIds: string[], instructions: string, year: number) => {
-      setData((prev) => ({ ...prev, selectedItemIds, instructions, year }));
+    (
+      selectedItemIds: string[],
+      instructions: string,
+      year: number,
+      availableUvodSubsections: UvodSubsection[],
+    ) => {
+      setData((prev) => ({
+        ...prev,
+        selectedItemIds,
+        instructions,
+        year,
+        availableUvodSubsections,
+      }));
       goNext();
     },
     [goNext],

@@ -1,6 +1,7 @@
 export type {
   AiService,
   GenerateDraftInput,
+  GenerateSectionInput,
   GenerateDraftResult,
 } from "./ai-service";
 export type { AresService, AresSearchResult } from "./ares-service";

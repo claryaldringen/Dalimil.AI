@@ -6,76 +6,37 @@ import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Trash2,
-  Users,
-  ShieldAlert,
-  KeyRound,
-  Link2,
-  Copy,
-  Plus,
-} from "lucide-react";
-
-type Role = "reader" | "chronicler" | "mayor";
+import { Trash2, Users, KeyRound, Link2, Copy, Plus } from "lucide-react";
 
 interface UserItem {
   id: string;
   name: string | null;
   email: string;
-  role: Role;
 }
 
 interface InviteItem {
   id: string;
-  role: Role;
   token: string;
   expiresAt: string;
   usedAt: string | null;
   createdAt: string;
 }
 
-const ROLE_LABELS: Record<Role, string> = {
-  reader: "Čtenář",
-  chronicler: "Kronikář",
-  mayor: "Starosta",
-};
-
-const ROLE_VARIANTS: Record<Role, "default" | "secondary" | "outline"> = {
-  reader: "outline",
-  chronicler: "secondary",
-  mayor: "default",
-};
-
 export default function AdminPage() {
   const [users, setUsers] = useState<UserItem[]>([]);
   const [invites, setInvites] = useState<InviteItem[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [forbidden, setForbidden] = useState(false);
-  const [changingRole, setChangingRole] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [resettingPassword, setResettingPassword] = useState<string | null>(
     null,
   );
   const [creatingInvite, setCreatingInvite] = useState(false);
-  const [inviteRole, setInviteRole] = useState<Role>("reader");
 
   const fetchUsers = useCallback(async () => {
     try {
       const res = await fetch("/api/users");
-      if (res.status === 403) {
-        setForbidden(true);
-        setLoading(false);
-        return;
-      }
       if (!res.ok) throw new Error("Failed to fetch users");
       const data = (await res.json()) as { users: UserItem[] };
       setUsers(data.users);
@@ -117,27 +78,6 @@ export default function AdminPage() {
     void fetchUsers();
     void fetchInvites();
   }, [fetchSession, fetchUsers, fetchInvites]);
-
-  async function handleRoleChange(userId: string, newRole: Role) {
-    setChangingRole(userId);
-    try {
-      const res = await fetch(`/api/users/${userId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: newRole }),
-      });
-      if (res.ok) {
-        setUsers((prev) =>
-          prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)),
-        );
-        toast.success("Role změněna");
-      } else {
-        toast.error("Nepodařilo se změnit roli");
-      }
-    } finally {
-      setChangingRole(null);
-    }
-  }
 
   async function handleDelete(userId: string, userName: string | null) {
     const displayName = userName || "Bez jména";
@@ -192,8 +132,6 @@ export default function AdminPage() {
     try {
       const res = await fetch("/api/invites", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: inviteRole }),
       });
       if (res.ok) {
         const data = (await res.json()) as { invite: InviteItem };
@@ -233,27 +171,6 @@ export default function AdminPage() {
     }
   }
 
-  if (forbidden) {
-    return (
-      <div>
-        <Header
-          title="Správa"
-          description="Správa uživatelů a nastavení systému"
-        />
-        <div className="p-6">
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-              <ShieldAlert className="text-muted-foreground mb-4 h-12 w-12" />
-              <p className="text-lg font-medium">
-                Tato stránka je přístupná pouze starostovi.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div>
       <Header
@@ -283,7 +200,7 @@ export default function AdminPage() {
                     <Skeleton className="h-4 w-32" />
                     <Skeleton className="h-3 w-48" />
                   </div>
-                  <Skeleton className="h-9 w-28" />
+                  <Skeleton className="h-9 w-9" />
                   <Skeleton className="h-9 w-9" />
                 </CardContent>
               </Card>
@@ -305,42 +222,13 @@ export default function AdminPage() {
                   <CardContent className="flex items-center gap-4">
                     {/* Left: name and email */}
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">
-                          {user.name || "Bez jména"}
-                        </span>
-                        <Badge variant={ROLE_VARIANTS[user.role]}>
-                          {ROLE_LABELS[user.role]}
-                        </Badge>
-                      </div>
+                      <span className="truncate font-medium">
+                        {user.name || "Bez jména"}
+                      </span>
                       <p className="text-muted-foreground truncate text-sm">
                         {user.email}
                       </p>
                     </div>
-
-                    {/* Middle: role select */}
-                    <Select
-                      value={user.role}
-                      onValueChange={(value: string) =>
-                        handleRoleChange(user.id, value as Role)
-                      }
-                      disabled={isCurrentUser || changingRole === user.id}
-                    >
-                      <SelectTrigger className="w-32">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="reader">
-                          {ROLE_LABELS.reader}
-                        </SelectItem>
-                        <SelectItem value="chronicler">
-                          {ROLE_LABELS.chronicler}
-                        </SelectItem>
-                        <SelectItem value="mayor">
-                          {ROLE_LABELS.mayor}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
 
                     {/* Right: actions */}
                     <Button
@@ -377,26 +265,10 @@ export default function AdminPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex items-center gap-3">
-              <Select
-                value={inviteRole}
-                onValueChange={(v) => setInviteRole(v as Role)}
-              >
-                <SelectTrigger className="w-36">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="reader">{ROLE_LABELS.reader}</SelectItem>
-                  <SelectItem value="chronicler">
-                    {ROLE_LABELS.chronicler}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <Button onClick={handleCreateInvite} disabled={creatingInvite}>
-                <Plus className="mr-2 h-4 w-4" />
-                {creatingInvite ? "Vytvářím..." : "Vytvořit pozvánku"}
-              </Button>
-            </div>
+            <Button onClick={handleCreateInvite} disabled={creatingInvite}>
+              <Plus className="mr-2 h-4 w-4" />
+              {creatingInvite ? "Vytvářím..." : "Vytvořit pozvánku"}
+            </Button>
 
             {invites.length > 0 && (
               <div className="space-y-2">
@@ -409,9 +281,6 @@ export default function AdminPage() {
                       key={invite.id}
                       className="flex items-center gap-3 rounded-lg border p-3 text-sm"
                     >
-                      <Badge variant={ROLE_VARIANTS[invite.role]}>
-                        {ROLE_LABELS[invite.role]}
-                      </Badge>
                       <span className="text-muted-foreground flex-1 truncate font-mono text-xs">
                         {invite.token.slice(0, 8)}...
                       </span>

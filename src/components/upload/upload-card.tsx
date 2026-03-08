@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ProgressBar } from "@/components/ui/progress-bar";
+import { useAnimatedProgress } from "@/hooks/use-animated-progress";
 import { Upload, FileText, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 
 interface UploadItem {
@@ -18,18 +20,86 @@ interface UploadItem {
   fileName: string;
   fileSize: number;
   status: "processing" | "completed" | "failed";
+  processingStep: "extracting" | "analyzing" | "saving" | null;
+  processingDetail: string | null;
   documentType: string | null;
   itemsCreated: number;
   errorMessage: string | null;
   createdAt: string;
 }
 
+const STEP_LABELS: Record<string, string> = {
+  extracting: "Extrahuji text",
+  analyzing: "Analyzuji obsah",
+  saving: "Ukládám položky",
+};
+
+function getStepLabel(upload: UploadItem): string | null {
+  if (!upload.processingStep) return null;
+  const base = STEP_LABELS[upload.processingStep] ?? upload.processingStep;
+  if (upload.processingStep === "analyzing" && upload.processingDetail) {
+    const [current, total] = upload.processingDetail.split("/");
+    if (total && Number(total) > 1) {
+      return `${base} (část ${current} z ${total})`;
+    }
+  }
+  return base;
+}
+
+/**
+ * Compute a target progress percentage based on the processing step.
+ * extracting: 0–10%, analyzing: 10–90% (split by chunks), saving: 90–97%
+ */
+function getTargetProgress(upload: UploadItem): number {
+  if (upload.status === "completed") return 100;
+  if (upload.status === "failed") return 100;
+  if (!upload.processingStep) return 2;
+
+  switch (upload.processingStep) {
+    case "extracting":
+      return 8;
+    case "analyzing": {
+      if (!upload.processingDetail) return 15;
+      const [cur, tot] = upload.processingDetail.split("/").map(Number);
+      if (!tot || tot < 1) return 15;
+      const sliceSize = 80 / tot;
+      return Math.round(10 + (cur - 1) * sliceSize + sliceSize * 0.1);
+    }
+    case "saving":
+      return 93;
+    default:
+      return 5;
+  }
+}
+
+function ProcessingUploadRow({ upload }: { upload: UploadItem }) {
+  const target = getTargetProgress(upload);
+  const pct = useAnimatedProgress(target, upload.status === "processing");
+  const stepLabel = getStepLabel(upload);
+
+  return (
+    <div className="rounded-md border p-3">
+      <div className="mb-2 flex items-center gap-3">
+        <FileText className="text-muted-foreground h-4 w-4" />
+        <div>
+          <p className="text-sm font-medium">{upload.fileName}</p>
+          <p className="text-muted-foreground text-xs">
+            {formatSize(upload.fileSize)}
+          </p>
+        </div>
+      </div>
+      <ProgressBar value={pct} label={stepLabel ?? "Zpracovává se…"} active />
+    </div>
+  );
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 const STATUS_CONFIG = {
-  processing: {
-    label: "Zpracovává se",
-    variant: "default" as const,
-    icon: Loader2,
-  },
   completed: {
     label: "Dokončeno",
     variant: "outline" as const,
@@ -100,12 +170,6 @@ export function UploadCard() {
     if (file) handleUpload(file);
   };
 
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  };
-
   return (
     <Card>
       <CardHeader>
@@ -162,6 +226,10 @@ export function UploadCard() {
         {uploads.length > 0 && (
           <div className="space-y-2">
             {uploads.map((upload) => {
+              if (upload.status === "processing") {
+                return <ProcessingUploadRow key={upload.id} upload={upload} />;
+              }
+
               const config = STATUS_CONFIG[upload.status];
               const StatusIcon = config.icon;
               return (
@@ -181,9 +249,7 @@ export function UploadCard() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <StatusIcon
-                      className={`h-4 w-4 ${upload.status === "processing" ? "animate-spin" : ""}`}
-                    />
+                    <StatusIcon className="h-4 w-4" />
                     <Badge variant={config.variant}>{config.label}</Badge>
                   </div>
                 </div>

@@ -14,6 +14,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ProgressBar } from "@/components/ui/progress-bar";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Building2,
@@ -139,12 +141,16 @@ interface MunicipalityData {
   region: string | null;
   district: string | null;
   ico: string | null;
+  cisObce: string | null;
+  nutsOkres: string | null;
   websiteUrl: string | null;
   aiModelId: string;
   aiConfig: Record<string, unknown> | null;
   chronicleStyleText: string | null;
   styleProcessingStep: string | null;
   styleProcessingDetail: string | null;
+  contextDiscoveryStep: string | null;
+  contextDiscoveryDetail: string | null;
 }
 
 export default function MunicipalityPage() {
@@ -158,6 +164,10 @@ export default function MunicipalityPage() {
   const [region, setRegion] = useState<string | null>(null);
   const [district, setDistrict] = useState<string | null>(null);
   const [ico, setIco] = useState<string | null>(null);
+  const [cisObce, setCisObce] = useState("");
+  const [nutsOkres, setNutsOkres] = useState("");
+  const [contextStep, setContextStep] = useState<string | null>(null);
+  const [contextDetail, setContextDetail] = useState<string | null>(null);
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [aiModelId, setAiModelId] = useState(DEFAULT_AI_MODEL_ID);
   const [hasStyleReference, setHasStyleReference] = useState(false);
@@ -208,6 +218,30 @@ export default function MunicipalityPage() {
   const animatedProgress = useCreepingProgress(styleTarget, isStyleProcessing);
   const stepLabel = getStyleStepLabel(styleStep, styleDetail);
 
+  const isContextDiscovering = !!contextStep && contextStep !== "error";
+  const contextTarget =
+    contextStep === "fetching"
+      ? 30
+      : contextStep === "analyzing"
+        ? 65
+        : contextStep === "saving"
+          ? 90
+          : 0;
+  const contextAnimatedProgress = useCreepingProgress(
+    contextTarget,
+    isContextDiscovering,
+  );
+  const contextStepLabel =
+    contextStep === "fetching"
+      ? `Stahuji data z Wikipedie${contextDetail ? ` — ${contextDetail}` : ""}`
+      : contextStep === "analyzing"
+        ? `Analyzuji kontext${contextDetail ? ` — ${contextDetail}` : ""}`
+        : contextStep === "saving"
+          ? "Ukládám výsledky…"
+          : contextStep === "error"
+            ? `Chyba: ${contextDetail ?? "Neznámá chyba"}`
+            : "Připravuji…";
+
   const fetchMunicipality = useCallback(async () => {
     try {
       const res = await fetch("/api/municipality");
@@ -221,6 +255,10 @@ export default function MunicipalityPage() {
       setRegion(municipality.region);
       setDistrict(municipality.district);
       setIco(municipality.ico);
+      setCisObce(municipality.cisObce ?? "");
+      setNutsOkres(municipality.nutsOkres ?? "");
+      setContextStep(municipality.contextDiscoveryStep);
+      setContextDetail(municipality.contextDiscoveryDetail);
       setWebsiteUrl(municipality.websiteUrl ?? "");
       setAiModelId(municipality.aiModelId ?? DEFAULT_AI_MODEL_ID);
       setHasStyleReference(!!municipality.chronicleStyleText);
@@ -280,6 +318,31 @@ export default function MunicipalityPage() {
     return () => clearInterval(interval);
   }, [isStyleProcessing, fetchMunicipality]);
 
+  // Poll while context discovery is active
+  useEffect(() => {
+    if (!isContextDiscovering) return;
+    const interval = setInterval(fetchMunicipality, 3000);
+    return () => clearInterval(interval);
+  }, [isContextDiscovering, fetchMunicipality]);
+
+  // When context discovery finishes, show success
+  const prevContextStepRef = useRef(contextStep);
+  useEffect(() => {
+    if (
+      prevContextStepRef.current &&
+      prevContextStepRef.current !== "error" &&
+      !contextStep
+    ) {
+      toast.success("Kontext obce úspěšně dohledán");
+    }
+    if (contextStep === "error") {
+      toast.error(
+        `Hledání kontextu selhalo: ${contextDetail ?? "Neznámá chyba"}`,
+      );
+    }
+    prevContextStepRef.current = contextStep;
+  }, [contextStep, contextDetail]);
+
   // When processing finishes (step goes from active to null), show success
   const prevStepRef = useRef(styleStep);
   useEffect(() => {
@@ -322,7 +385,13 @@ export default function MunicipalityPage() {
       const res = await fetch("/api/municipality", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, websiteUrl, aiModelId }),
+        body: JSON.stringify({
+          name,
+          websiteUrl,
+          aiModelId,
+          cisObce,
+          nutsOkres,
+        }),
       });
       if (!res.ok) {
         const errorData = await res.json().catch(() => null);
@@ -596,6 +665,50 @@ export default function MunicipalityPage() {
           </div>
         ) : (
           <div className="space-y-6">
+            {/* Context discovery */}
+            {isContextDiscovering ? (
+              <div className="rounded-lg border p-4">
+                <ProgressBar
+                  value={contextAnimatedProgress}
+                  label={contextStepLabel}
+                  active
+                />
+              </div>
+            ) : (
+              (!cisObce || !nutsOkres || !meteoStation) && (
+                <div className="flex items-center justify-between rounded-lg border border-dashed p-4">
+                  <div>
+                    <p className="text-sm font-medium">
+                      Doplnit údaje automaticky
+                    </p>
+                    <p className="text-muted-foreground text-xs">
+                      Dohledá kontext obce z Wikipedie a kódy z ČSÚ číselníků.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(
+                          "/api/municipality/discover-context",
+                          {
+                            method: "POST",
+                          },
+                        );
+                        if (!res.ok) throw new Error("Selhalo");
+                        await fetchMunicipality();
+                      } catch {
+                        toast.error("Nepodařilo se spustit hledání kontextu");
+                      }
+                    }}
+                  >
+                    <Search className="mr-2 h-4 w-4" />
+                    Dohledat kontext
+                  </Button>
+                </div>
+              )
+            )}
+
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -626,6 +739,38 @@ export default function MunicipalityPage() {
                 <div className="space-y-2">
                   <Label className="text-muted-foreground text-sm">IČO</Label>
                   <p className="text-sm">{ico ?? "Neuvedeno"}</p>
+                </div>
+                <Separator />
+                <div className="space-y-4">
+                  <Label className="text-sm font-medium">
+                    Identifikátory ČSÚ (volby.cz)
+                  </Label>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="cisObce">Kód obce (CIS_OBEC)</Label>
+                      <Input
+                        id="cisObce"
+                        value={cisObce}
+                        onChange={(e) => setCisObce(e.target.value)}
+                        placeholder="např. 539571"
+                        maxLength={6}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="nutsOkres">Kód okresu (NUTS)</Label>
+                      <Input
+                        id="nutsOkres"
+                        value={nutsOkres}
+                        onChange={(e) => setNutsOkres(e.target.value)}
+                        placeholder="např. CZ0642"
+                        maxLength={6}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-muted-foreground text-xs">
+                    Potřebné pro stahování volebních výsledků z ČSÚ. Kódy
+                    najdete na volby.cz.
+                  </p>
                 </div>
               </CardContent>
             </Card>

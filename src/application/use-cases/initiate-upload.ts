@@ -30,6 +30,8 @@ export async function initiateUpload(
     documentType: null,
     extractedText: null,
     itemsCreated: 0,
+    processingStep: null,
+    processingDetail: null,
     errorMessage: null,
     uploadedBy: userId,
   });

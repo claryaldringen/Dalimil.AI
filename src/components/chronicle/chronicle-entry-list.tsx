@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { BookOpen } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { BookOpen, Trash2 } from "lucide-react";
 
 interface ChronicleEntry {
   id: string;
@@ -54,6 +55,23 @@ export function ChronicleEntryList() {
     fetchEntries();
   }, [fetchEntries]);
 
+  const handleDelete = async (e: React.MouseEvent, entry: ChronicleEntry) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!confirm(`Opravdu smazat "${entry.title}"?`)) return;
+
+    try {
+      const res = await fetch(`/api/chronicle/entries/${entry.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Failed to delete");
+      toast.success("Záznam smazán");
+      setEntries((prev) => prev.filter((item) => item.id !== entry.id));
+    } catch {
+      toast.error("Nepodařilo se smazat záznam");
+    }
+  };
+
   if (loading) return null;
 
   if (entries.length === 0) {
@@ -90,9 +108,21 @@ export function ChronicleEntryList() {
                   {new Date(entry.createdAt).toLocaleDateString("cs-CZ")}
                 </p>
               </div>
-              <Badge variant={STATUS_VARIANTS[entry.status] ?? "secondary"}>
-                {STATUS_LABELS[entry.status] ?? entry.status}
-              </Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant={STATUS_VARIANTS[entry.status] ?? "secondary"}>
+                  {STATUS_LABELS[entry.status] ?? entry.status}
+                </Badge>
+                {entry.status === "draft" && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-destructive h-8 w-8"
+                    onClick={(e) => handleDelete(e, entry)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
         </Link>

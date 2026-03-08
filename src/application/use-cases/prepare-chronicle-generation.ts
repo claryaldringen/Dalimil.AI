@@ -26,6 +26,7 @@ export interface PreparedGeneration {
   entryId: string;
   municipalityName: string;
   knowledgeItemIds: string[];
+  municipalityContext: string | null;
 }
 
 /**
@@ -75,6 +76,7 @@ export async function prepareChronicleGeneration(
       year: input.year,
       period: input.period ?? null,
       status: "draft",
+      generatingStatus: null,
       createdBy: input.userId,
       approvedBy: null,
     });
@@ -91,7 +93,9 @@ export async function prepareChronicleGeneration(
       type: item.type,
       date: item.date,
       category: item.category,
+      tags: item.tags,
     })),
+    styleReference: municipality.chronicleStyleText ?? undefined,
     existingContent,
     instructions: input.instructions,
   };
@@ -102,5 +106,6 @@ export async function prepareChronicleGeneration(
     entryId,
     municipalityName: municipality.name,
     knowledgeItemIds: input.knowledgeItemIds,
+    municipalityContext: municipality.context?.summary ?? null,
   };
 }

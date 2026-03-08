@@ -5,6 +5,7 @@ import { completeOnboardingSchema } from "@/application/validators/onboarding";
 import { completeOnboarding } from "@/application/use-cases/complete-onboarding";
 import { startCrawl } from "@/application/use-cases/start-crawl";
 import { executeCrawl } from "@/application/use-cases/execute-crawl";
+import { discoverMunicipalityContext } from "@/application/use-cases/discover-municipality-context";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   }
 
   const container = getContainer();
-  await completeOnboarding(
+  const municipalityId = await completeOnboarding(
     {
       municipalityRepository: container.municipalityRepository,
       userRepository: container.userRepository,
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
         municipalityRepository: container.municipalityRepository,
         crawlJobRepository: container.crawlJobRepository,
       },
-      session.user.municipalityId,
+      municipalityId,
       session.user.id,
       "onboarding",
       { maxDepth: 3, maxPages: 200 },
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
           crawlerService: container.crawlerService,
           contentExtractorService: container.contentExtractorService,
           categorizerService: container.categorizerService,
+          councilExtractorService: container.councilExtractorService,
         },
         job.id,
       );
@@ -72,6 +74,24 @@ export async function POST(request: Request) {
   } catch {
     // Crawl failure shouldn't block onboarding completion
   }
+
+  // Discover municipality context from Wikipedia in the background
+  const userId = session.user.id;
+  after(async () => {
+    try {
+      await discoverMunicipalityContext(
+        {
+          municipalityRepository: container.municipalityRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          contextDiscoveryService: container.contextDiscoveryService,
+        },
+        municipalityId,
+        userId,
+      );
+    } catch {
+      // Context discovery failure shouldn't block onboarding
+    }
+  });
 
   return NextResponse.json({ success: true });
 }

@@ -8,8 +8,28 @@ export interface GenerateDraftInput {
     type: string;
     date: Date | null;
     category: string | null;
+    tags?: string[];
   }[];
+  styleReference?: string;
   existingContent?: string;
+  instructions?: string;
+}
+
+export interface GenerateSectionInput {
+  municipalityName: string;
+  year: number;
+  period: string | null;
+  sectionName: string;
+  sectionDescription: string;
+  items: {
+    title: string;
+    content: string | null;
+    type: string;
+    date: Date | string | null;
+    category: string | null;
+  }[];
+  municipalityContext?: string | null;
+  styleReference?: string;
   instructions?: string;
 }
 
@@ -39,6 +59,14 @@ export interface AiService {
   streamDraftWithUsage(
     modelId: string,
     input: GenerateDraftInput,
+  ): {
+    textStream: AsyncIterable<string>;
+    finalResult: Promise<GenerateDraftResult>;
+  };
+
+  streamSectionDraft(
+    modelId: string,
+    input: GenerateSectionInput,
   ): {
     textStream: AsyncIterable<string>;
     finalResult: Promise<GenerateDraftResult>;

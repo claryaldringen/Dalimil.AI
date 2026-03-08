@@ -10,7 +10,7 @@ import type { WizardData } from "../onboarding-wizard";
 
 interface SummaryStepProps {
   data: WizardData;
-  onComplete: () => void;
+  onComplete: () => void | Promise<void>;
   onBack: () => void;
 }
 
@@ -64,7 +64,7 @@ export function SummaryStep({ data, onComplete, onBack }: SummaryStepProps) {
         return;
       }
 
-      onComplete();
+      await onComplete();
     } catch {
       toast.error("Chyba při dokončení nastavení");
     } finally {

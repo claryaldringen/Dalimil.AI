@@ -20,6 +20,10 @@ export const uploads = pgTable("uploads", {
   documentType: text("document_type"),
   extractedText: text("extracted_text"),
   itemsCreated: integer("items_created").notNull().default(0),
+  processingStep: text("processing_step", {
+    enum: ["extracting", "analyzing", "saving"],
+  }),
+  processingDetail: text("processing_detail"),
   errorMessage: text("error_message"),
   uploadedBy: text("uploaded_by")
     .notNull()

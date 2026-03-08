@@ -6,9 +6,11 @@ import type { UserRepository } from "@/domain/repositories/user-repository";
 import type { CrawlerService } from "@/domain/services/crawler-service";
 import type { ContentExtractorService } from "@/domain/services/content-extractor-service";
 import type { CategorizerService } from "@/domain/services/categorizer-service";
+import type { CouncilExtractorService } from "@/domain/services/council-extractor-service";
 import type { ExtractedItem } from "@/domain/services/content-extractor-service";
 import type { KnowledgeItem } from "@/domain/entities";
 import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
+import { isCouncilPage } from "@/infrastructure/scraping/council-page-detector";
 
 interface ExecuteCrawlDeps {
   crawlJobRepository: CrawlJobRepository;
@@ -19,6 +21,7 @@ interface ExecuteCrawlDeps {
   crawlerService: CrawlerService;
   contentExtractorService: ContentExtractorService;
   categorizerService: CategorizerService;
+  councilExtractorService: CouncilExtractorService;
 }
 
 const RATE_LIMIT_MS = 500;
@@ -50,11 +53,35 @@ export async function executeCrawl(
 
   try {
     const baseUrl = municipality.websiteUrl;
+    const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
+
+    // Determine createdBy: use initiatedBy or first municipality user
+    let createdBy = job.initiatedBy;
+    if (!createdBy) {
+      const users = await deps.userRepository.findByMunicipality(
+        job.municipalityId,
+      );
+      createdBy = users[0]?.id;
+    }
+
+    if (!createdBy) {
+      await deps.crawlJobRepository.update(crawlJobId, {
+        status: "failed",
+        errorMessage: "No user found to attribute events to",
+        completedAt: new Date(),
+      });
+      return;
+    }
+
     const visited = new Set<string>();
     const queue: { url: string; depth: number }[] = [
       { url: baseUrl, depth: 0 },
     ];
     const allExtracted: ExtractedItem[] = [];
+    const councilItems: Omit<
+      KnowledgeItem,
+      "id" | "createdAt" | "updatedAt"
+    >[] = [];
 
     while (queue.length > 0 && visited.size < job.maxPages) {
       const { url, depth } = queue.shift()!;
@@ -104,6 +131,60 @@ export async function executeCrawl(
 
       // Extract items only from changed pages
       if (contentChanged) {
+        // Council page extraction (additional, runs before generic)
+        if (isCouncilPage(url, result.title)) {
+          try {
+            const councilResult =
+              await deps.councilExtractorService.extractCouncil(
+                modelId,
+                result.html,
+                url,
+              );
+            if (councilResult.members.length > 0) {
+              const councilHash = deps.crawlerService.computeHash(
+                "council:" + new URL(url).pathname.toLowerCase(),
+              );
+              const existing =
+                await deps.knowledgeItemRepository.findByContentHash(
+                  job.municipalityId,
+                  councilHash,
+                );
+              if (existing) {
+                await deps.knowledgeItemRepository.update(existing.id, {
+                  content: councilResult.rawText,
+                  metadata: {
+                    members: councilResult.members,
+                    sourceUrl: url,
+                  },
+                });
+              } else {
+                councilItems.push({
+                  municipalityId: job.municipalityId,
+                  title: "Složení zastupitelstva obce",
+                  content: councilResult.rawText,
+                  type: "fact",
+                  category: "zastupitelstvo",
+                  sourceType: "crawl",
+                  sourceId: crawlJobId,
+                  sourceUrl: url,
+                  contentHash: councilHash,
+                  date: null,
+                  dateEnd: null,
+                  confidence: 0.9,
+                  verified: false,
+                  relevance: 0.8,
+                  tags: ["zastupitelstvo"],
+                  metadata: { members: councilResult.members },
+                  createdBy,
+                });
+              }
+            }
+          } catch {
+            // Fall through to generic extraction
+          }
+        }
+
+        // Generic extraction
         const items = deps.contentExtractorService.extractItems(
           result.html,
           url,
@@ -149,7 +230,6 @@ export async function executeCrawl(
     }
 
     // AI categorize in batches
-    const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
     const categories: string[] = [];
 
     for (let i = 0; i < newItems.length; i += CATEGORIZE_BATCH_SIZE) {
@@ -164,25 +244,6 @@ export async function executeCrawl(
         // If categorization fails, fall back to "ostatni"
         categories.push(...batch.map(() => "ostatni"));
       }
-    }
-
-    // Determine createdBy: use initiatedBy or find a mayor user
-    let createdBy = job.initiatedBy;
-    if (!createdBy) {
-      const users = await deps.userRepository.findByMunicipality(
-        job.municipalityId,
-      );
-      const mayor = users.find((u) => u.role === "mayor");
-      createdBy = mayor?.id ?? users[0]?.id;
-    }
-
-    if (!createdBy) {
-      await deps.crawlJobRepository.update(crawlJobId, {
-        status: "failed",
-        errorMessage: "No user found to attribute events to",
-        completedAt: new Date(),
-      });
-      return;
     }
 
     // Create knowledge items
@@ -215,9 +276,14 @@ export async function executeCrawl(
       await deps.knowledgeItemRepository.createMany(itemsToCreate);
     }
 
+    // Batch insert council items
+    if (councilItems.length > 0) {
+      await deps.knowledgeItemRepository.createMany(councilItems);
+    }
+
     await deps.crawlJobRepository.update(crawlJobId, {
       status: "completed",
-      itemsExtracted: itemsToCreate.length,
+      itemsExtracted: itemsToCreate.length + councilItems.length,
       completedAt: new Date(),
     });
   } catch (error) {

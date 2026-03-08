@@ -37,5 +37,9 @@ export const generateDraftSchema = z.object({
   period: z.string().max(100).optional(),
   knowledgeItemIds: z.array(z.string()).min(1, "Vyberte alespoň jednu položku"),
   instructions: z.string().max(1000).optional(),
+  sectionIds: z.array(z.string()).optional(),
+  uvodSubsections: z
+    .array(z.enum(["world", "national", "regional", "elections"]))
+    .optional(),
 });
 export type GenerateDraftInput = z.infer<typeof generateDraftSchema>;

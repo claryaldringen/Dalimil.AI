@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { signIn, getProviders } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,27 +24,20 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 
-interface InviteInfo {
-  valid: boolean;
-  municipalityName: string;
-  role: string;
-}
-
-const ROLE_LABELS: Record<string, string> = {
-  reader: "Čtenář",
-  chronicler: "Kronikář",
-  mayor: "Starosta",
+const PROVIDER_LABELS: Record<string, string> = {
+  google: "Registrovat přes Google",
+  bankid: "Registrovat přes BankID",
+  eidentita: "Registrovat přes eIdentitu",
 };
 
 export default function RegisterPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const inviteToken = searchParams.get("invite");
   const [error, setError] = useState<string | null>(null);
-  const [inviteInfo, setInviteInfo] = useState<InviteInfo | null>(null);
-  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [oauthProviders, setOauthProviders] = useState<
+    { id: string; name: string }[]
+  >([]);
 
   const form = useForm<RegisterInput>({
     resolver: zodResolver(registerSchema),
@@ -51,37 +45,20 @@ export default function RegisterPage() {
   });
 
   useEffect(() => {
-    if (!inviteToken) return;
-
-    async function validateInvite() {
-      try {
-        const res = await fetch(`/api/invites/${inviteToken}`);
-        if (res.ok) {
-          const data = (await res.json()) as InviteInfo;
-          setInviteInfo(data);
-        } else {
-          const data = await res.json().catch(() => null);
-          setInviteError(
-            (data as { error?: string } | null)?.error ?? "Neplatná pozvánka",
-          );
-        }
-      } catch {
-        setInviteError("Nepodařilo se ověřit pozvánku");
-      }
-    }
-
-    void validateInvite();
-  }, [inviteToken]);
+    void getProviders().then((providers) => {
+      if (!providers) return;
+      setOauthProviders(
+        Object.values(providers).filter((p) => p.id !== "credentials"),
+      );
+    });
+  }, []);
 
   async function onSubmit(data: RegisterInput) {
     setError(null);
     const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...data,
-        ...(inviteToken ? { inviteToken } : {}),
-      }),
+      body: JSON.stringify(data),
     });
 
     if (!res.ok) {
@@ -97,28 +74,9 @@ export default function RegisterPage() {
     <Card>
       <CardHeader className="text-center">
         <CardTitle className="text-2xl">Registrace</CardTitle>
-        <CardDescription>
-          {inviteInfo
-            ? `Pozvánka do obce ${inviteInfo.municipalityName}`
-            : "Vytvořte si účet v Dalimil.AI"}
-        </CardDescription>
+        <CardDescription>Vytvořte si účet v Dalimil.AI</CardDescription>
       </CardHeader>
       <CardContent>
-        {inviteError && (
-          <p className="text-destructive mb-4 text-center text-sm">
-            {inviteError}
-          </p>
-        )}
-
-        {inviteInfo && (
-          <div className="bg-muted mb-4 rounded-lg p-3 text-center text-sm">
-            Obec: <strong>{inviteInfo.municipalityName}</strong>
-            <Badge variant="secondary" className="ml-2">
-              {ROLE_LABELS[inviteInfo.role] ?? inviteInfo.role}
-            </Badge>
-          </div>
-        )}
-
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             {error && (
@@ -179,7 +137,7 @@ export default function RegisterPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={form.formState.isSubmitting || !!inviteError}
+              disabled={form.formState.isSubmitting}
             >
               {form.formState.isSubmitting
                 ? "Registrace..."
@@ -187,6 +145,33 @@ export default function RegisterPage() {
             </Button>
           </form>
         </Form>
+
+        {oauthProviders.length > 0 && (
+          <>
+            <div className="relative my-4">
+              <Separator />
+              <span className="bg-card text-muted-foreground absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-2 text-xs">
+                nebo
+              </span>
+            </div>
+            <div className="space-y-2">
+              {oauthProviders.map((provider) => (
+                <Button
+                  key={provider.id}
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    signIn(provider.id, { callbackUrl: "/chronicle" })
+                  }
+                >
+                  {PROVIDER_LABELS[provider.id] ??
+                    `Registrovat přes ${provider.name}`}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
+
         <p className="text-muted-foreground mt-4 text-center text-sm">
           Máte účet?{" "}
           <Link href="/login" className="text-primary underline">
