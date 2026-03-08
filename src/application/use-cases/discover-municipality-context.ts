@@ -171,8 +171,12 @@ export async function discoverMunicipalityContext(
       });
       try {
         const codes = await lookupMunicipalityCode(
+          municipality.ico,
           municipality.name,
           municipality.district,
+        );
+        console.log(
+          `[discoverMunicipalityContext] lookup result: ${JSON.stringify(codes)}`,
         );
         if (codes) {
           await deps.municipalityRepository.update(municipalityId, {

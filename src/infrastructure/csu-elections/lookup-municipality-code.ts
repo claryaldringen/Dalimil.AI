@@ -1,91 +1,106 @@
-import { XMLParser } from "fast-xml-parser";
-
 const TIMEOUT_MS = 10_000;
 
-const parser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: "",
-  isArray: (name) => ["OBEC", "OKRES"].includes(name),
-});
+interface AresResponse {
+  sidlo?: {
+    kodOkresu?: number;
+    kodObce?: number;
+    nazevOkresu?: string;
+  };
+}
 
 /**
- * Lookup municipality cisObce and nutsOkres from ČSÚ codebook.
- * Uses the most recent parliamentary election codebook (widely available).
+ * Lookup municipality cisObce (kodObce) and nutsOkres from ARES API using ICO.
+ * Falls back to volby.cz codebook if ICO is not available.
  */
 export async function lookupMunicipalityCode(
+  ico: string | null,
   name: string,
   district: string | null,
 ): Promise<{ cisObce: string; nutsOkres: string } | null> {
-  const codebookYears = [2025, 2024, 2022, 2021];
-  const prefixes = ["ps", "kz", "kv"];
+  // Primary: lookup via ARES using ICO
+  if (ico) {
+    const result = await lookupViaAres(ico);
+    if (result) return result;
+  }
 
-  for (const year of codebookYears) {
-    for (const prefix of prefixes) {
-      try {
-        const url = `https://www.volby.cz/appdata/${prefix}${year}/odata/cisob.xml`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
-        let text: string;
-        try {
-          const res = await fetch(url, { signal: controller.signal });
-          if (!res.ok) continue;
-          text = await res.text();
-        } finally {
-          clearTimeout(timeout);
+  // Fallback: search volby.cz codebook by name
+  return lookupViaVolbyCz(name, district);
+}
+
+async function lookupViaAres(
+  ico: string,
+): Promise<{ cisObce: string; nutsOkres: string } | null> {
+  try {
+    const url = `https://ares.gov.cz/ekonomicke-subjekty-v-be/rest/ekonomicke-subjekty/${ico}`;
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as AresResponse;
+    const kodObce = data?.sidlo?.kodObce;
+    const kodOkresu = data?.sidlo?.kodOkresu;
+
+    if (!kodObce || !kodOkresu) return null;
+
+    return {
+      cisObce: String(kodObce),
+      nutsOkres: String(kodOkresu),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function lookupViaVolbyCz(
+  name: string,
+  district: string | null,
+): Promise<{ cisObce: string; nutsOkres: string } | null> {
+  // Strip common ARES prefixes ("Obec Račice" → "Račice")
+  const cleanName = name
+    .replace(/^(Obec|Město|Městys|Statutární město)\s+/i, "")
+    .toLowerCase()
+    .trim();
+
+  // Try to find the municipality in volby.cz codebook
+  const urls = [
+    "https://volby.cz/opendata/kz2024/xml/cisob.xml",
+    "https://volby.cz/opendata/ep2024/xml/cisob.xml",
+    "https://volby.cz/opendata/ps2021/xml/cisob.xml",
+  ];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!res.ok) continue;
+
+      const text = await res.text();
+
+      // Parse simple XML structure: <CISOB_ROW><OBEC_PREZ>...</OBEC_PREZ><NAZEVOBCE>...</NAZEVOBCE></CISOB_ROW>
+      const matches: string[] = [];
+      const regex =
+        /<CISOB_ROW>\s*<OBEC_PREZ>(\d+)<\/OBEC_PREZ>\s*<NAZEVOBCE>([^<]+)<\/NAZEVOBCE>\s*<\/CISOB_ROW>/g;
+      let match;
+      while ((match = regex.exec(text)) !== null) {
+        if (match[2].toLowerCase().trim() === cleanName) {
+          matches.push(match[1]);
         }
-
-        const data = parser.parse(text);
-        const okresy = data?.CISOB?.OKRES ?? data?.OKRES ?? [];
-        const okresList = Array.isArray(okresy) ? okresy : [okresy];
-
-        // Strip common ARES prefixes ("Obec Račice" → "Račice")
-        const nameLower = name
-          .replace(/^(Obec|Město|Městys|Statutární město)\s+/i, "")
-          .toLowerCase()
-          .trim();
-        const matches: {
-          cisObce: string;
-          nutsOkres: string;
-          okresName: string;
-        }[] = [];
-
-        for (const okres of okresList) {
-          const obce = okres?.OBEC ?? [];
-          const obceList = Array.isArray(obce) ? obce : [obce];
-          for (const obec of obceList) {
-            const obecName = String(obec?.NAZ_OBEC ?? "")
-              .toLowerCase()
-              .trim();
-            if (obecName === nameLower) {
-              matches.push({
-                cisObce: String(obec.CIS_OBEC),
-                nutsOkres: String(okres.NUTS_OKRES ?? okres.NUTS),
-                okresName: String(okres.NAZ_OKRES ?? ""),
-              });
-            }
-          }
-        }
-
-        if (matches.length === 0) continue;
-        if (matches.length === 1) return matches[0];
-
-        // Multiple matches — try to disambiguate by district
-        if (district) {
-          const districtLower = district.toLowerCase();
-          const match = matches.find((m) =>
-            m.okresName.toLowerCase().includes(districtLower),
-          );
-          if (match) return match;
-        }
-
-        // Can't disambiguate
-        console.log(
-          `[lookupMunicipalityCode] Ambiguous: ${matches.length} matches for "${name}"`,
-        );
-        return null;
-      } catch {
-        continue;
       }
+
+      if (matches.length === 1) {
+        return { cisObce: matches[0], nutsOkres: "" };
+      }
+
+      // Multiple matches — can't disambiguate without district info in this format
+      if (matches.length > 1 && district) {
+        console.log(
+          `[lookupMunicipalityCode] ${matches.length} matches for "${name}" in volby.cz, can't disambiguate`,
+        );
+      }
+    } catch {
+      continue;
     }
   }
 
