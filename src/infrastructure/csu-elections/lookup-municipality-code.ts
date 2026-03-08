@@ -38,7 +38,11 @@ export async function lookupMunicipalityCode(
         const okresy = data?.CISOB?.OKRES ?? data?.OKRES ?? [];
         const okresList = Array.isArray(okresy) ? okresy : [okresy];
 
-        const nameLower = name.toLowerCase().trim();
+        // Strip common ARES prefixes ("Obec Račice" → "Račice")
+        const nameLower = name
+          .replace(/^(Obec|Město|Městys|Statutární město)\s+/i, "")
+          .toLowerCase()
+          .trim();
         const matches: {
           cisObce: string;
           nutsOkres: string;
