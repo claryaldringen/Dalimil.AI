@@ -12,22 +12,52 @@ interface CompleteOnboardingDeps {
 export async function completeOnboarding(
   deps: CompleteOnboardingDeps,
   userId: string,
-  municipalityId: string,
+  municipalityId: string | null,
   input: CompleteOnboardingInput,
-) {
-  // Update municipality with ARES data and website
-  await deps.municipalityRepository.update(municipalityId, {
-    name: input.municipality.name,
-    ico: input.municipality.ico,
-    region: input.municipality.region,
-    district: input.municipality.district,
-    websiteUrl: input.websiteUrl,
-  });
+): Promise<string> {
+  let resolvedMunicipalityId = municipalityId;
+
+  if (!resolvedMunicipalityId) {
+    // OAuth user without a municipality — create one from onboarding data
+    const municipality = await deps.municipalityRepository.create({
+      name: input.municipality.name,
+      ico: input.municipality.ico,
+      cisObce: null,
+      nutsOkres: null,
+      region: input.municipality.region ?? null,
+      district: input.municipality.district ?? null,
+      websiteUrl: input.websiteUrl,
+      aiModelId: null,
+      aiConfig: null,
+      chronicleStyleText: null,
+      styleProcessingStep: null,
+      styleProcessingDetail: null,
+      context: null,
+      contextDiscoveryStep: null,
+      contextDiscoveryDetail: null,
+    });
+
+    resolvedMunicipalityId = municipality.id;
+
+    // Assign the municipality to the user
+    await deps.userRepository.update(userId, {
+      municipalityId: resolvedMunicipalityId,
+    });
+  } else {
+    // Existing municipality — update with ARES data and website
+    await deps.municipalityRepository.update(resolvedMunicipalityId, {
+      name: input.municipality.name,
+      ico: input.municipality.ico,
+      region: input.municipality.region,
+      district: input.municipality.district,
+      websiteUrl: input.websiteUrl,
+    });
+  }
 
   // Create knowledge items from selected news
   for (const newsItem of input.selectedNews) {
     await deps.knowledgeItemRepository.create({
-      municipalityId,
+      municipalityId: resolvedMunicipalityId,
       title: newsItem.title,
       content: newsItem.description,
       type: "event",
@@ -51,4 +81,6 @@ export async function completeOnboarding(
   await deps.userRepository.update(userId, {
     onboardingCompleted: true,
   });
+
+  return resolvedMunicipalityId;
 }

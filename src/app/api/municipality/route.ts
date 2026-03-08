@@ -5,6 +5,16 @@ import { getContainer } from "@/container";
 
 const updateMunicipalitySchema = z.object({
   name: z.string().min(1).max(200).optional(),
+  cisObce: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional()
+    .or(z.literal("")),
+  nutsOkres: z
+    .string()
+    .regex(/^CZ\d{4}$/)
+    .optional()
+    .or(z.literal("")),
   websiteUrl: z.string().url().max(500).optional().or(z.literal("")),
   aiModelId: z.string().max(100).optional().or(z.literal("")),
 });
@@ -13,6 +23,12 @@ export async function GET() {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   const container = getContainer();
@@ -35,9 +51,11 @@ export async function PATCH(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (session.user.role !== "mayor") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!session.user.municipalityId) {
+    return NextResponse.json(
+      { error: "No municipality assigned" },
+      { status: 403 },
+    );
   }
 
   let body;
