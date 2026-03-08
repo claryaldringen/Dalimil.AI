@@ -26,15 +26,28 @@ export async function POST() {
   // Run in background
   const userId = session.user.id;
   after(async () => {
-    await discoverMunicipalityContext(
-      {
-        municipalityRepository: container.municipalityRepository,
-        knowledgeItemRepository: container.knowledgeItemRepository,
-        contextDiscoveryService: container.contextDiscoveryService,
-      },
-      municipalityId,
-      userId,
-    );
+    try {
+      console.log("[discover-context] after() started");
+      await discoverMunicipalityContext(
+        {
+          municipalityRepository: container.municipalityRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          municipalitySourceRepository: container.municipalitySourceRepository,
+          contextDiscoveryService: container.contextDiscoveryService,
+          chmuService: container.chmuService,
+        },
+        municipalityId,
+        userId,
+      );
+      console.log("[discover-context] after() completed");
+    } catch (e) {
+      console.error("[discover-context] after() failed:", e);
+      await container.municipalityRepository.update(municipalityId, {
+        contextDiscoveryStep: "error",
+        contextDiscoveryDetail:
+          e instanceof Error ? e.message : "Neznámá chyba",
+      });
+    }
   });
 
   return NextResponse.json({ success: true });

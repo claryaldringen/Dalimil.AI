@@ -41,6 +41,15 @@ export interface ChmuService {
     query: string,
     waterBodies?: string[],
   ): Promise<HydroStation[]>;
+  findNearestMeteoStation(
+    lat: number,
+    lon: number,
+  ): Promise<MeteoStation | null>;
+  findNearestHydroStations(
+    lat: number,
+    lon: number,
+    waterBodies: string[],
+  ): Promise<HydroStation[]>;
   fetchDailyWeather(
     stationId: string,
     year: number,

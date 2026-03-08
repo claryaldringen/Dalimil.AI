@@ -83,7 +83,9 @@ export async function POST(request: Request) {
         {
           municipalityRepository: container.municipalityRepository,
           knowledgeItemRepository: container.knowledgeItemRepository,
+          municipalitySourceRepository: container.municipalitySourceRepository,
           contextDiscoveryService: container.contextDiscoveryService,
+          chmuService: container.chmuService,
         },
         municipalityId,
         userId,

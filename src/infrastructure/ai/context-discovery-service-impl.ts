@@ -62,6 +62,8 @@ const municipalityContextSchema = z.object({
 function emptyContext(): MunicipalityContext {
   return {
     sourceUrl: null,
+    lat: null,
+    lon: null,
     summary: null,
     elevation: null,
     geomorphologicalUnits: [],
@@ -141,6 +143,8 @@ export class ContextDiscoveryServiceImpl implements ContextDiscoveryService {
 
     return {
       sourceUrl: article.url,
+      lat: article.lat,
+      lon: article.lon,
       summary: object.summary,
       elevation: object.elevation,
       geomorphologicalUnits: object.geomorphologicalUnits,

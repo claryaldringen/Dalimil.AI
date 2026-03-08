@@ -35,6 +35,8 @@ export interface Landmark {
 
 export interface MunicipalityContext {
   sourceUrl: string | null;
+  lat: number | null;
+  lon: number | null;
   summary: string | null;
   elevation: string | null;
   geomorphologicalUnits: string[];

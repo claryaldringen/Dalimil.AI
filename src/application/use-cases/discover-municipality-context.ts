@@ -1,6 +1,8 @@
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
+import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { ContextDiscoveryService } from "@/domain/services/context-discovery-service";
+import type { ChmuService } from "@/domain/services/chmu-service";
 import type { MunicipalityContext } from "@/domain/value-objects/municipality-context";
 import type { KnowledgeItem } from "@/domain/entities/knowledge-item";
 import { lookupMunicipalityCode } from "@/infrastructure/csu-elections/lookup-municipality-code";
@@ -9,7 +11,9 @@ import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
 interface Dependencies {
   municipalityRepository: MunicipalityRepository;
   knowledgeItemRepository: KnowledgeItemRepository;
+  municipalitySourceRepository: MunicipalitySourceRepository;
   contextDiscoveryService: ContextDiscoveryService;
+  chmuService: ChmuService;
 }
 
 type NewKnowledgeItem = Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">;
@@ -195,6 +199,97 @@ export async function discoverMunicipalityContext(
         contextDiscoveryDetail: `Ukládám ${items.length} znalostí`,
       });
       await deps.knowledgeItemRepository.createMany(items);
+    }
+
+    // Auto-assign CHMU stations if coordinates available
+    if (context.lat && context.lon) {
+      await deps.municipalityRepository.update(municipalityId, {
+        contextDiscoveryStep: "saving",
+        contextDiscoveryDetail: "Hledám nejbližší meteorologickou stanici",
+      });
+      try {
+        const nearestMeteo = await deps.chmuService.findNearestMeteoStation(
+          context.lat,
+          context.lon,
+        );
+        if (nearestMeteo) {
+          const existing =
+            await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
+              municipalityId,
+              "chmu_weather",
+            );
+          if (!existing) {
+            await deps.municipalitySourceRepository.create({
+              municipalityId,
+              adapterId: "chmu_weather",
+              enabled: true,
+              config: {
+                stationId: nearestMeteo.id,
+                stationName: nearestMeteo.name,
+              },
+              schedule: null,
+              lastFetchAt: null,
+              lastError: null,
+            });
+            console.log(
+              `[discoverMunicipalityContext] Auto-set meteo station: ${nearestMeteo.name} (${nearestMeteo.id})`,
+            );
+          }
+        }
+      } catch (e) {
+        console.error(
+          "[discoverMunicipalityContext] meteo station lookup failed:",
+          e,
+        );
+      }
+
+      // Hydro: match by water bodies from context, pick nearest per stream
+      const waterBodies = context.waterBodies.map((w) => w.name);
+      if (waterBodies.length > 0) {
+        await deps.municipalityRepository.update(municipalityId, {
+          contextDiscoveryStep: "saving",
+          contextDiscoveryDetail: "Hledám nejbližší hydrologické stanice",
+        });
+        try {
+          const nearestHydro = await deps.chmuService.findNearestHydroStations(
+            context.lat,
+            context.lon,
+            waterBodies,
+          );
+          if (nearestHydro.length > 0) {
+            const existing =
+              await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
+                municipalityId,
+                "chmu_hydro",
+              );
+            if (!existing) {
+              await deps.municipalitySourceRepository.create({
+                municipalityId,
+                adapterId: "chmu_hydro",
+                enabled: true,
+                config: {
+                  stations: nearestHydro.map((s) => ({
+                    stationId: s.id,
+                    stationName: s.name,
+                    streamName: s.streamName,
+                  })),
+                },
+                schedule: null,
+                lastFetchAt: null,
+                lastError: null,
+              });
+              console.log(
+                `[discoverMunicipalityContext] Auto-set hydro stations: ${nearestHydro.map((s) => `${s.name} (${s.streamName})`).join(", ")}`,
+              );
+            }
+          }
+        } catch (e) {
+          console.error(
+            "[discoverMunicipalityContext] hydro station lookup failed:",
+            e,
+          );
+        }
+      }
     }
 
     // Done

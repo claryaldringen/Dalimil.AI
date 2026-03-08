@@ -9,6 +9,24 @@ import type {
 const BASE_URL = "https://opendata.chmi.cz";
 const TIMEOUT_MS = 15_000;
 
+/** Approximate distance in km between two WGS-84 points. */
+function haversineKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 // CHMU JSON wrapper structure
 interface ChmuResponse {
   data: {
@@ -119,6 +137,57 @@ export class ChmuApiServiceImpl implements ChmuService {
       }
       return false;
     });
+  }
+
+  async findNearestMeteoStation(
+    lat: number,
+    lon: number,
+  ): Promise<MeteoStation | null> {
+    const stations = await this.fetchMeteoStations();
+    if (stations.length === 0) return null;
+
+    let best: MeteoStation | null = null;
+    let bestDist = Infinity;
+    for (const s of stations) {
+      const d = haversineKm(lat, lon, s.lat, s.lon);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  async findNearestHydroStations(
+    lat: number,
+    lon: number,
+    waterBodies: string[],
+  ): Promise<HydroStation[]> {
+    const stations = await this.fetchHydroStations();
+    if (waterBodies.length === 0) return [];
+
+    const wbLower = waterBodies.map((wb) => wb.toLowerCase());
+
+    // Filter to stations on matching streams
+    const matching = stations.filter((s) =>
+      wbLower.some((wb) => s.streamName.toLowerCase() === wb),
+    );
+
+    if (matching.length === 0) return [];
+
+    // For each unique stream, pick the nearest station
+    const byStream = new Map<string, HydroStation>();
+    const byStreamDist = new Map<string, number>();
+    for (const s of matching) {
+      const key = s.streamName.toLowerCase();
+      const d = haversineKm(lat, lon, s.lat, s.lon);
+      if (!byStream.has(key) || d < byStreamDist.get(key)!) {
+        byStream.set(key, s);
+        byStreamDist.set(key, d);
+      }
+    }
+
+    return Array.from(byStream.values());
   }
 
   async fetchDailyWeather(

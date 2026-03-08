@@ -2,6 +2,8 @@ export interface WikipediaArticle {
   title: string;
   extract: string;
   url: string;
+  lat: number | null;
+  lon: number | null;
 }
 
 const BASE_URL = "https://cs.wikipedia.org/w/api.php";
@@ -44,7 +46,7 @@ export async function fetchByTitle(
   const params = new URLSearchParams({
     action: "query",
     titles: title,
-    prop: "extracts",
+    prop: "extracts|coordinates",
     explaintext: "true",
     format: "json",
     redirects: "1",
@@ -54,7 +56,12 @@ export async function fetchByTitle(
     query?: {
       pages?: Record<
         string,
-        { pageid?: number; title?: string; extract?: string }
+        {
+          pageid?: number;
+          title?: string;
+          extract?: string;
+          coordinates?: { lat: number; lon: number }[];
+        }
       >;
     };
   } | null;
@@ -68,10 +75,14 @@ export async function fetchByTitle(
   // Skip disambiguation pages
   if (isDisambiguation(page.extract)) return null;
 
+  const coords = page.coordinates?.[0] ?? null;
+
   return {
     title: page.title ?? title,
     extract: page.extract,
     url: `https://cs.wikipedia.org/wiki/${encodeURIComponent((page.title ?? title).replace(/ /g, "_"))}`,
+    lat: coords?.lat ?? null,
+    lon: coords?.lon ?? null,
   };
 }
 
