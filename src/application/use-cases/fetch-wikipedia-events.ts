@@ -107,6 +107,9 @@ export async function fetchWikipediaEvents(
       event.category === "national"
         ? ["wikipedie", "republika"]
         : ["wikipedie", "svet"];
+    if (event.isElection) {
+      tags.push("volby");
+    }
 
     itemsToCreate.push({
       municipalityId,
