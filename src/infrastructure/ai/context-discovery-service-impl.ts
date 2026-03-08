@@ -139,8 +139,6 @@ export class ContextDiscoveryServiceImpl implements ContextDiscoveryService {
 
     const object = await extractWithStructuredOutput(model, prompt);
 
-    onProgress?.({ step: "saving", detail: "Ukládání výsledků" });
-
     return {
       sourceUrl: article.url,
       summary: object.summary,

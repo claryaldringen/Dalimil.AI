@@ -152,14 +152,19 @@ export async function discoverMunicipalityContext(
       },
     );
 
+    // Save discovered context
     await deps.municipalityRepository.update(municipalityId, {
       context,
-      contextDiscoveryStep: null,
-      contextDiscoveryDetail: null,
+      contextDiscoveryStep: "saving",
+      contextDiscoveryDetail: "Ukládám kontext obce",
     });
 
     // Auto-lookup cisObce if not set
     if (!municipality.cisObce) {
+      await deps.municipalityRepository.update(municipalityId, {
+        contextDiscoveryStep: "saving",
+        contextDiscoveryDetail: "Hledám identifikátor ČSÚ",
+      });
       try {
         const codes = await lookupMunicipalityCode(
           municipality.name,
@@ -185,8 +190,18 @@ export async function discoverMunicipalityContext(
     // Create knowledge items from discovered context
     const items = buildKnowledgeItems(context, municipalityId, createdBy);
     if (items.length > 0) {
+      await deps.municipalityRepository.update(municipalityId, {
+        contextDiscoveryStep: "saving",
+        contextDiscoveryDetail: `Ukládám ${items.length} znalostí`,
+      });
       await deps.knowledgeItemRepository.createMany(items);
     }
+
+    // Done
+    await deps.municipalityRepository.update(municipalityId, {
+      contextDiscoveryStep: null,
+      contextDiscoveryDetail: null,
+    });
   } catch (error) {
     await deps.municipalityRepository.update(municipalityId, {
       contextDiscoveryStep: "error",
