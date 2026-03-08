@@ -139,6 +139,56 @@ export async function POST(request: Request) {
       }
     }
 
+    // Fallback: if wiki items mention elections but no election data exists, fetch it
+    const hasElectionMention = prepared.aiInput.knowledgeItems.some(
+      (item) =>
+        item.category === "national" &&
+        item.content &&
+        /\bvolb[yáě]\b|\bzvolen[aáíý]?\b/i.test(item.content),
+    );
+    const hasElectionData = prepared.aiInput.knowledgeItems.some(
+      (item) => item.category === "volby",
+    );
+    if (hasElectionMention && !hasElectionData) {
+      try {
+        const { fetchElectionResults } =
+          await import("@/application/use-cases/fetch-election-results");
+        const electionResult = await fetchElectionResults(
+          {
+            knowledgeItemRepository: container.knowledgeItemRepository,
+            municipalityRepository: container.municipalityRepository,
+            municipalitySourceRepository:
+              container.municipalitySourceRepository,
+            userRepository: container.userRepository,
+          },
+          municipalityId,
+          parsed.data.year,
+        );
+        if (electionResult.totalCreated > 0) {
+          const electionItems =
+            await container.knowledgeItemRepository.findByMunicipality(
+              municipalityId,
+            );
+          const newElectionItems = electionItems.filter(
+            (item) => item.category === "volby",
+          );
+          for (const item of newElectionItems) {
+            prepared.aiInput.knowledgeItems.push({
+              title: item.title,
+              content: item.content,
+              type: item.type,
+              date: item.date,
+              category: item.category,
+              tags: item.tags,
+            });
+            prepared.knowledgeItemIds.push(item.id);
+          }
+        }
+      } catch (e) {
+        console.error("[generate] Fallback election fetch failed:", e);
+      }
+    }
+
     // Resolve sections and optionally filter by requested IDs
     const allSections = resolveSections(prepared.aiInput.styleReference);
     const sections = parsed.data.sectionIds?.length
