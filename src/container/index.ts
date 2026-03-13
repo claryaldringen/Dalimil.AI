@@ -8,6 +8,7 @@ import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/c
 import { CrawledPageRepositoryImpl } from "@/infrastructure/database/repositories/crawled-page-repository-impl";
 import { KnowledgeItemRepositoryImpl } from "@/infrastructure/database/repositories/knowledge-item-repository-impl";
 import { MunicipalitySourceRepositoryImpl } from "@/infrastructure/database/repositories/municipality-source-repository-impl";
+import { ChroniclePreparationRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-preparation-repository-impl";
 import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
 import { AresServiceImpl } from "@/infrastructure/ares/ares-service-impl";
 import { WebsiteDiscoveryServiceImpl } from "@/infrastructure/scraping/website-discovery-service-impl";
@@ -36,6 +37,7 @@ import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-it
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { UploadRepository } from "@/domain/repositories/upload-repository";
 import type { InviteRepository } from "@/domain/repositories/invite-repository";
+import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type {
   AiService,
   AresService,
@@ -66,6 +68,7 @@ export interface Container {
   municipalitySourceRepository: MunicipalitySourceRepository;
   uploadRepository: UploadRepository;
   inviteRepository: InviteRepository;
+  chroniclePreparationRepository: ChroniclePreparationRepository;
   aiService: AiService;
   aresService: AresService;
   websiteDiscoveryService: WebsiteDiscoveryService;
@@ -99,6 +102,9 @@ export function getContainer(): Container {
       municipalitySourceRepository: new MunicipalitySourceRepositoryImpl(db),
       uploadRepository: new UploadRepositoryImpl(db),
       inviteRepository: new InviteRepositoryImpl(db),
+      chroniclePreparationRepository: new ChroniclePreparationRepositoryImpl(
+        db,
+      ),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
       websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),
