@@ -7,22 +7,27 @@ import {
 import { fetchWikipediaEvents } from "@/application/use-cases/fetch-wikipedia-events";
 import { fetchWeather } from "@/application/use-cases/fetch-weather";
 import { fetchElectionResults } from "@/application/use-cases/fetch-election-results";
+import { fetchPopulation } from "@/application/use-cases/fetch-population";
+import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
 
 /**
- * SSE endpoint that runs all Phase 1 data-fetching tools server-side,
- * streaming progress events to the client.
+ * Step-based auto-fetch endpoint.
  *
- * This avoids the need for AI model tool-calling support.
+ * The client calls this endpoint multiple times with different `step` values.
+ * This avoids streaming/buffering issues and gives the client full control
+ * over progress display.
  *
- * Events:
- *   { step: string, status: "running" | "done" | "error", message?: string }
- *   { type: "coverage", sections: CoverageSection[] }
- *   { type: "complete", preparationId: string }
+ * Steps:
+ *   "init"     — check what data exists, return list of missing fetchers
+ *   "wikipedia" / "weather" / "elections" / "budget" / "population" — fetch one data source
+ *   "finalize" — recompute section coverage, return result
  */
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user?.municipalityId) {
-    return new Response("Unauthorized", { status: 401 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const container = getContainer();
@@ -31,263 +36,321 @@ export async function POST(request: Request) {
   const municipality =
     await container.municipalityRepository.findById(municipalityId);
   if (!municipality) {
-    return new Response("Municipality not found", { status: 404 });
+    return NextResponse.json(
+      { error: "Municipality not found" },
+      { status: 404 },
+    );
   }
 
   let body;
   try {
     body = await request.json();
   } catch {
-    return new Response("Invalid request body", { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid request body" },
+      { status: 400 },
+    );
   }
-  const { year } = body as { year: number };
 
-  // Create preparation record
-  const prep = await container.chroniclePreparationRepository.create({
-    municipalityId,
-    year,
-    userId: session.user.id,
-    sectionCoverage: null,
-    chatHistory: null,
-    status: "in_progress",
-  });
+  const { year, step, preparationId } = body as {
+    year: number;
+    step: string;
+    preparationId?: string;
+  };
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      const send = (data: Record<string, unknown>) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
-      };
+  // ── INIT: check existing data, create preparation ───────────────────
+  if (step === "init") {
+    const allItems =
+      await container.knowledgeItemRepository.findByMunicipality(
+        municipalityId,
+      );
+    const yearItems = allItems.filter((i) => {
+      if (!i.date) return true;
+      return Math.abs(i.date.getFullYear() - year) <= 2;
+    });
 
-      // --- fetchWikipediaEvents ---
-      send({ step: "fetchWikipediaEvents", status: "running" });
-      try {
-        const result = await fetchWikipediaEvents(
-          {
-            municipalitySourceRepository:
-              container.municipalitySourceRepository,
-            knowledgeItemRepository: container.knowledgeItemRepository,
-            userRepository: container.userRepository,
-            municipalityRepository: container.municipalityRepository,
-          },
-          municipalityId,
-          year,
+    // Check data completeness — items must exist AND have meaningful content
+    const hasWeather = yearItems.some(
+      (i) =>
+        (i.category === "pocasi" || i.tags?.includes("pocasi")) &&
+        (i.content?.length ?? 0) > 20,
+    );
+
+    const budgetItems = yearItems.filter(
+      (i) => i.category === "finance" || i.tags?.includes("rozpocet"),
+    );
+    const hasBudget =
+      budgetItems.length > 0 &&
+      budgetItems.some((i) => {
+        // Check metadata has non-zero values, or content is non-trivial
+        const meta = i.metadata as Record<string, unknown> | null;
+        if (meta?.totalRevenue && Number(meta.totalRevenue) > 0) return true;
+        return (i.content?.length ?? 0) > 50;
+      });
+
+    const hasElections = yearItems.some(
+      (i) =>
+        (i.category === "volby" || i.tags?.includes("volby")) &&
+        (i.content?.length ?? 0) > 20,
+    );
+
+    const hasWikipedia = yearItems.some(
+      (i) => i.tags?.includes("wikipedia") && (i.content?.length ?? 0) > 20,
+    );
+
+    const hasPopulation = yearItems.some(
+      (i) => i.category === "population" && (i.content?.length ?? 0) > 20,
+    );
+
+    // Delete stale/empty items that would block re-fetch
+    const staleIds = budgetItems
+      .filter((i) => {
+        const meta = i.metadata as Record<string, unknown> | null;
+        return (
+          !meta?.totalRevenue ||
+          Number(meta.totalRevenue) === 0 ||
+          (i.content?.length ?? 0) < 50
         );
-        send({
-          step: "fetchWikipediaEvents",
-          status: "done",
-          created: result.totalCreated,
-        });
-      } catch (e) {
-        send({
-          step: "fetchWikipediaEvents",
-          status: "error",
-          message: e instanceof Error ? e.message : String(e),
-        });
+      })
+      .map((i) => i.id);
+
+    for (const id of staleIds) {
+      await container.knowledgeItemRepository.delete(id);
+    }
+
+    const missing: string[] = [];
+    if (!hasWikipedia) missing.push("wikipedia");
+    if (!hasWeather) missing.push("weather");
+    if (!hasElections) missing.push("elections");
+    if (!hasBudget && municipality.ico) missing.push("budget");
+    if (!hasPopulation && municipality.cisObce) missing.push("population");
+
+    const prep = await container.chroniclePreparationRepository.create({
+      municipalityId,
+      year,
+      userId: session.user.id,
+      sectionCoverage: null,
+      chatHistory: null,
+      status: "in_progress",
+    });
+
+    console.log("[auto-fetch init]", {
+      ico: municipality.ico,
+      hasBudget,
+      hasWeather,
+      hasElections,
+      hasWikipedia,
+      hasPopulation,
+      staleDeleted: staleIds.length,
+      missing,
+    });
+    return NextResponse.json({ preparationId: prep.id, missing });
+  }
+
+  // ── FETCH STEPS ─────────────────────────────────────────────────────
+
+  if (step === "wikipedia") {
+    try {
+      const result = await fetchWikipediaEvents(
+        {
+          municipalitySourceRepository: container.municipalitySourceRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          userRepository: container.userRepository,
+          municipalityRepository: container.municipalityRepository,
+        },
+        municipalityId,
+        year,
+      );
+      return NextResponse.json({ ok: true, created: result.totalCreated });
+    } catch (e) {
+      return NextResponse.json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  if (step === "weather") {
+    try {
+      const result = await fetchWeather(
+        {
+          municipalityRepository: container.municipalityRepository,
+          municipalitySourceRepository: container.municipalitySourceRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          userRepository: container.userRepository,
+          chmuService: container.chmuService,
+        },
+        municipalityId,
+        year,
+      );
+      return NextResponse.json({ ok: true, created: result.created });
+    } catch (e) {
+      return NextResponse.json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  if (step === "elections") {
+    try {
+      const result = await fetchElectionResults(
+        {
+          municipalitySourceRepository: container.municipalitySourceRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          userRepository: container.userRepository,
+          municipalityRepository: container.municipalityRepository,
+        },
+        municipalityId,
+        year,
+      );
+      return NextResponse.json({ ok: true, created: result.totalCreated });
+    } catch (e) {
+      return NextResponse.json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  if (step === "budget") {
+    try {
+      if (!municipality.ico) {
+        return NextResponse.json({ ok: true, skipped: true });
       }
 
-      // --- fetchWeather ---
-      send({ step: "fetchWeather", status: "running" });
-      try {
-        const result = await fetchWeather(
-          {
-            municipalityRepository: container.municipalityRepository,
-            municipalitySourceRepository:
-              container.municipalitySourceRepository,
-            knowledgeItemRepository: container.knowledgeItemRepository,
-            userRepository: container.userRepository,
-            chmuService: container.chmuService,
-          },
+      const budget = await container.budgetService.fetchMunicipalityBudget(
+        municipality.ico,
+        year,
+      );
+
+      const fmt = (n: number) =>
+        new Intl.NumberFormat("cs-CZ", {
+          maximumFractionDigits: 0,
+        }).format(n);
+
+      const users =
+        await container.userRepository.findByMunicipality(municipalityId);
+      const createdBy = users[0]?.id ?? session.user.id;
+
+      await container.knowledgeItemRepository.createMany([
+        {
           municipalityId,
-          year,
-        );
-        send({
-          step: "fetchWeather",
-          status: "done",
-          created: result.created,
-        });
-      } catch (e) {
-        send({
-          step: "fetchWeather",
-          status: "error",
-          message: e instanceof Error ? e.message : String(e),
-        });
-      }
-
-      // --- fetchElectionResults ---
-      send({ step: "fetchElectionResults", status: "running" });
-      try {
-        const result = await fetchElectionResults(
-          {
-            municipalitySourceRepository:
-              container.municipalitySourceRepository,
-            knowledgeItemRepository: container.knowledgeItemRepository,
-            userRepository: container.userRepository,
-            municipalityRepository: container.municipalityRepository,
-          },
-          municipalityId,
-          year,
-        );
-        send({
-          step: "fetchElectionResults",
-          status: "done",
-          created: result.totalCreated,
-        });
-      } catch (e) {
-        send({
-          step: "fetchElectionResults",
-          status: "error",
-          message: e instanceof Error ? e.message : String(e),
-        });
-      }
-
-      // --- fetchBudget ---
-      send({ step: "fetchBudget", status: "running" });
-      try {
-        const budget = municipality.ico
-          ? await container.budgetService.fetchMunicipalityBudget(
-              municipality.ico,
-              year,
-            )
-          : null;
-
-        if (budget) {
-          const fmt = (n: number) =>
-            new Intl.NumberFormat("cs-CZ", {
-              maximumFractionDigits: 0,
-            }).format(n);
-
-          const users =
-            await container.userRepository.findByMunicipality(municipalityId);
-          const createdBy = users[0]?.id ?? session.user.id;
-
-          await container.knowledgeItemRepository.createMany([
-            {
-              municipalityId,
-              title: `Rozpočet obce ${year} — souhrn`,
-              content: [
-                `Celkové příjmy: ${fmt(budget.totalRevenue)} Kč`,
-                `Celkové výdaje: ${fmt(budget.totalExpenditure)} Kč`,
-                `Saldo: ${fmt(budget.balance)} Kč`,
-                "",
-                "Hlavní příjmy:",
-                ...budget.revenue
-                  .filter((r) => r.skutecnost !== 0)
-                  .sort(
-                    (a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost),
-                  )
-                  .slice(0, 10)
-                  .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
-                "",
-                "Hlavní výdaje:",
-                ...budget.expenditure
-                  .filter((r) => r.skutecnost !== 0)
-                  .sort(
-                    (a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost),
-                  )
-                  .slice(0, 10)
-                  .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
-              ].join("\n"),
-              type: "statistic" as const,
-              category: "finance",
-              sourceType: "api" as const,
-              sourceId: null,
-              sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${municipality.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
-              contentHash: null,
-              date: new Date(`${year}-12-31`),
-              dateEnd: null,
-              confidence: 1.0,
-              verified: true,
-              relevance: 0.9,
-              tags: ["rozpocet", "monitor-sp"],
-              metadata: {
-                totalRevenue: budget.totalRevenue,
-                totalExpenditure: budget.totalExpenditure,
-                balance: budget.balance,
-              },
-              createdBy,
-            },
-          ]);
-
-          send({
-            step: "fetchBudget",
-            status: "done",
+          title: `Rozpočet obce ${year} — souhrn`,
+          content: [
+            `Celkové příjmy: ${fmt(budget.totalRevenue)} Kč`,
+            `Celkové výdaje: ${fmt(budget.totalExpenditure)} Kč`,
+            `Saldo: ${fmt(budget.balance)} Kč`,
+            "",
+            "Hlavní příjmy:",
+            ...budget.revenue
+              .filter((r) => r.skutecnost !== 0)
+              .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
+              .slice(0, 10)
+              .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
+            "",
+            "Hlavní výdaje:",
+            ...budget.expenditure
+              .filter((r) => r.skutecnost !== 0)
+              .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
+              .slice(0, 10)
+              .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
+          ].join("\n"),
+          type: "statistic" as const,
+          category: "finance",
+          sourceType: "api" as const,
+          sourceId: null,
+          sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${municipality.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
+          contentHash: null,
+          date: new Date(`${year}-12-31`),
+          dateEnd: null,
+          confidence: 1.0,
+          verified: true,
+          relevance: 0.9,
+          tags: ["rozpocet", "monitor-sp"],
+          metadata: {
             totalRevenue: budget.totalRevenue,
             totalExpenditure: budget.totalExpenditure,
-          });
-        } else {
-          send({
-            step: "fetchBudget",
-            status: "done",
-            message: "IČO not configured",
-          });
+            balance: budget.balance,
+          },
+          createdBy,
+        },
+      ]);
+
+      return NextResponse.json({ ok: true });
+    } catch (e) {
+      return NextResponse.json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  if (step === "population") {
+    try {
+      if (!municipality.cisObce) {
+        return NextResponse.json({ ok: true, skipped: true });
+      }
+
+      const result = await fetchPopulation(
+        {
+          municipalityRepository: container.municipalityRepository,
+          municipalitySourceRepository: container.municipalitySourceRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          userRepository: container.userRepository,
+          populationService: container.populationService,
+        },
+        municipalityId,
+        year,
+      );
+      return NextResponse.json({ ok: true, created: result.totalCreated });
+    } catch (e) {
+      return NextResponse.json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  // ── FINALIZE: recompute coverage ────────────────────────────────────
+
+  if (step === "finalize") {
+    const allItems =
+      await container.knowledgeItemRepository.findByMunicipality(
+        municipalityId,
+      );
+    const yearItems = allItems.filter((i) => {
+      if (!i.date) return true;
+      return Math.abs(i.date.getFullYear() - year) <= 2;
+    });
+
+    const styleReference = municipality.chronicleStyleText ?? undefined;
+    const sections = resolveSections(styleReference);
+    const sectionMap = mapItemsToSections(yearItems, sections);
+
+    const coverageSections = sections.map((s) => {
+      // Count items in section + all its children
+      let itemCount = (sectionMap.get(s.id) ?? []).length;
+      if (s.children?.length) {
+        for (const child of s.children) {
+          itemCount += (sectionMap.get(child.id) ?? []).length;
         }
-      } catch (e) {
-        send({
-          step: "fetchBudget",
-          status: "error",
-          message: e instanceof Error ? e.message : String(e),
-        });
       }
+      let status: "complete" | "partial" | "empty";
+      if (itemCount > 3) status = "complete";
+      else if (itemCount >= 1) status = "partial";
+      else status = "empty";
+      return { id: s.id, name: s.name, status, itemCount };
+    });
 
-      // --- analyzeCrawledData (compute coverage) ---
-      send({ step: "analyzeCrawledData", status: "running" });
-      try {
-        const allItems =
-          await container.knowledgeItemRepository.findByMunicipality(
-            municipalityId,
-          );
-        const items = allItems.filter((i) => {
-          if (!i.date) return true;
-          return Math.abs(i.date.getFullYear() - year) <= 2;
-        });
+    if (preparationId) {
+      await container.chroniclePreparationRepository.update(preparationId, {
+        sectionCoverage: { sections: coverageSections },
+      });
+    }
 
-        const styleReference = municipality.chronicleStyleText ?? undefined;
-        const sections = resolveSections(styleReference);
-        const sectionMap = mapItemsToSections(items, sections);
+    return NextResponse.json({ coverage: coverageSections });
+  }
 
-        const coverageSections = sections.map((s) => {
-          const sectionItems = sectionMap.get(s.id) ?? [];
-          const itemCount = sectionItems.length;
-          let status: "complete" | "partial" | "empty";
-          if (itemCount > 3) status = "complete";
-          else if (itemCount >= 1) status = "partial";
-          else status = "empty";
-          return { id: s.id, name: s.name, status, itemCount };
-        });
-
-        await container.chroniclePreparationRepository.update(prep.id, {
-          sectionCoverage: { sections: coverageSections },
-        });
-
-        send({
-          step: "analyzeCrawledData",
-          status: "done",
-        });
-        send({
-          type: "coverage",
-          sections: coverageSections,
-        });
-      } catch (e) {
-        send({
-          step: "analyzeCrawledData",
-          status: "error",
-          message: e instanceof Error ? e.message : String(e),
-        });
-      }
-
-      // --- Complete ---
-      send({ type: "complete", preparationId: prep.id });
-      controller.close();
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "X-Preparation-Id": prep.id,
-    },
-  });
+  return NextResponse.json({ error: "Unknown step" }, { status: 400 });
 }
