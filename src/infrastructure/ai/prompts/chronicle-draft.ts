@@ -2,6 +2,10 @@ import type {
   GenerateDraftInput,
   GenerateSectionInput,
 } from "@/domain/services";
+import type {
+  CuratedSection,
+  CuratedItem,
+} from "@/domain/entities/chronicle-preparation";
 
 interface StyleProfile {
   structure?: {
@@ -456,6 +460,116 @@ ${input.instructions ? `Pokyny: ${input.instructions}\n\n` : ""}PRAVIDLA:
 - Pokud pro nějakou oblast nemáš data, jednoduše ji vynech — NEPŘIDÁVEJ žádné "[Doplnit:]" nebo podobné zástupné texty.
 - Formální kronikářský jazyk, minulý čas, třetí osoba, spisovná čeština.
 - Odrážky pro události, tabulky pro čísla.`;
+}
+
+// ---------------------------------------------------------------------------
+// AI Curator — select & clean items for one section
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a prompt for the AI curator to select and clean items for one section.
+ * The curator sees ALL knowledge items and picks relevant ones.
+ */
+export function buildCuratorPrompt(
+  sectionName: string,
+  sectionDescription: string,
+  items: {
+    id: string;
+    title: string;
+    content: string | null;
+    type: string;
+    category: string | null;
+    tags?: string[];
+    date: Date | string | null;
+  }[],
+  year: number,
+): string {
+  const itemsText = items
+    .map((item) => {
+      const dateStr = item.date
+        ? new Date(item.date).toISOString().slice(0, 10)
+        : "bez data";
+      const content = item.content ? item.content.substring(0, 500) : "";
+      return `[${item.id}] ${dateStr} | ${item.type}/${item.category ?? "?"} | ${item.title}${content ? `\n  ${content}` : ""}${item.tags?.length ? ` | tagy: ${item.tags.join(", ")}` : ""}`;
+    })
+    .join("\n\n");
+
+  return `Jsi kurátor dat pro obecní kroniku. Tvým úkolem je vybrat a připravit podklady pro sekci "${sectionName}".
+
+POPIS SEKCE: ${sectionDescription}
+
+ROK KRONIKY: ${year}
+
+VŠECHNY DOSTUPNÉ POLOŽKY:
+${itemsText}
+
+TVŮJ ÚKOL:
+1. Vyber POUZE položky, které přímo patří do sekce "${sectionName}" za rok ${year}.
+2. U každé vybrané položky vyčisti obsah:
+   - Odstraň patičky webových stránek, copyright, navigaci, "Zde k nahlédnutí" apod.
+   - Odstraň duplicitní informace (pokud titulek = obsah, ponech jen titulek).
+   - Přeformátuj čísla a data do čitelné podoby.
+   - Zachovej všechna fakta, čísla a jména beze změn.
+3. Upozorni na chybějící informace typické pro tuto sekci.
+
+PRAVIDLA VÝBĚRU:
+- Vyber POUZE položky relevantní pro "${sectionName}". Nepatřící položky přeskoč.
+- Položky z jiných let než ${year} ignoruj (kromě kontextových faktů platných pro ${year}).
+- Pokud žádná položka neodpovídá, vrať prázdné pole selectedItems.
+
+Odpověz POUZE validním JSON objektem, žádný markdown, žádný komentář:
+{
+  "selectedItems": [
+    {
+      "itemId": "id-položky",
+      "cleanedContent": "Vyčištěný a naformátovaný obsah položky.",
+      "relevanceNote": "Proč patří do této sekce (1 věta)."
+    }
+  ],
+  "missingDataWarnings": [
+    "Popis chybějící informace typické pro tuto sekci."
+  ]
+}`;
+}
+
+/**
+ * Parse the AI curator's JSON response into a typed CuratedSection.
+ * Handles markdown code blocks and validates field types.
+ */
+export function parseCuratorResponse(
+  text: string,
+  sectionId: string,
+): CuratedSection {
+  let cleaned = text.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
+  }
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      selectedItems?: unknown[];
+      missingDataWarnings?: unknown[];
+    };
+    return {
+      sectionId,
+      selectedItems: Array.isArray(parsed.selectedItems)
+        ? parsed.selectedItems.filter(
+            (item): item is CuratedItem =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof (item as CuratedItem).itemId === "string" &&
+              typeof (item as CuratedItem).cleanedContent === "string" &&
+              typeof (item as CuratedItem).relevanceNote === "string",
+          )
+        : [],
+      missingDataWarnings: Array.isArray(parsed.missingDataWarnings)
+        ? parsed.missingDataWarnings.filter(
+            (w): w is string => typeof w === "string",
+          )
+        : [],
+    };
+  } catch {
+    return { sectionId, selectedItems: [], missingDataWarnings: [] };
+  }
 }
 
 /**
