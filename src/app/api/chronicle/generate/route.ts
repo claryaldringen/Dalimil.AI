@@ -478,8 +478,18 @@ export async function POST(request: Request) {
             }
           }
 
-          if (preparation?.curatedData?.itemsHash === itemsHash) {
-            curatedData = preparation.curatedData;
+          // Determine if curator will run (cache miss)
+          const cacheHit = preparation?.curatedData?.itemsHash === itemsHash;
+          const curatorStepCount = cacheHit ? 0 : sectionsToCurate.length;
+
+          // Send total expected steps BEFORE curator so progress bar works from the start
+          const totalSteps = countExpectedSteps() + curatorStepCount;
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ totalSteps })}\n\n`),
+          );
+
+          if (cacheHit) {
+            curatedData = preparation!.curatedData;
           } else {
             // Run curator per section
             const curatedSections: CuratedSection[] = [];
@@ -537,7 +547,8 @@ export async function POST(request: Request) {
           }
 
           // Send warnings to client
-          const allWarnings = curatedData.sections.flatMap((cs) => {
+          // curatedData is always set at this point (either from cache or from curator run)
+          const allWarnings = curatedData!.sections.flatMap((cs) => {
             const sec =
               sections.find((s) => s.id === cs.sectionId) ??
               sections
@@ -558,15 +569,9 @@ export async function POST(request: Request) {
 
           // Build curated item lookup
           const curatedMap = new Map<string, CuratedSection>();
-          for (const cs of curatedData.sections) {
+          for (const cs of curatedData!.sections) {
             curatedMap.set(cs.sectionId, cs);
           }
-
-          // Send total expected steps so frontend can compute progress
-          const totalSteps = countExpectedSteps();
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ totalSteps })}\n\n`),
-          );
 
           // Helper: stream one AI sub-prompt and append to fullContent
           const streamSubPrompt = async (

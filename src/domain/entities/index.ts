@@ -17,4 +17,7 @@ export type {
   ChroniclePreparation,
   SectionCoverage,
   SectionCoverageItem,
+  CuratedItem,
+  CuratedSection,
+  CuratedData,
 } from "./chronicle-preparation";
