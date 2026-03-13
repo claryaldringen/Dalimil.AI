@@ -74,10 +74,41 @@ export function ChronicleWizard() {
     [goNext],
   );
 
-  const handlePreparationSkip = useCallback(() => {
-    // This will be implemented in Task 10
-    goNext();
-  }, [goNext]);
+  const handlePreparationSkip = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/knowledge-items?year=${data.year}&includeUndated=true`,
+      );
+      const json = await res.json();
+      const items: Array<{
+        id: string;
+        category: string | null;
+        tags: string[];
+      }> = json.items ?? [];
+
+      // Detect available Úvod subsections
+      const available: UvodSubsection[] = ["world", "national"]; // auto-fetched
+      const hasCategory = (cat: string) =>
+        items.some((i) => i.category === cat || i.tags?.includes(cat));
+      if (hasCategory("regional") || hasCategory("kraj")) {
+        available.push("regional");
+      }
+      if (hasCategory("volby")) {
+        available.push("elections");
+      }
+
+      setData((prev) => ({
+        ...prev,
+        selectedItemIds: items.map((i) => i.id),
+        preparationId: null,
+        availableUvodSubsections: available,
+      }));
+      goNext();
+    } catch {
+      // If fetch fails, just go next with empty items
+      goNext();
+    }
+  }, [data.year, goNext]);
 
   const handleGenerated = useCallback(
     (content: string, entryId: string) => {
