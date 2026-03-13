@@ -57,6 +57,8 @@ interface ChmuHydroHistorical {
 export class ChmuApiServiceImpl implements ChmuService {
   private meteoStationsCache: MeteoStation[] | null = null;
   private hydroStationsCache: HydroStation[] | null = null;
+  /** Cache historical weather blobs per station (large files, ~10-15 MB each). */
+  private historicalWeatherCache = new Map<string, ChmuResponse>();
 
   private async fetchJson<T>(url: string): Promise<T> {
     const res = await fetch(url, {
@@ -190,34 +192,16 @@ export class ChmuApiServiceImpl implements ChmuService {
     return Array.from(byStream.values());
   }
 
-  async fetchDailyWeather(
-    stationId: string,
-    year: number,
-    month: number,
-  ): Promise<WeatherObservation[]> {
-    const mm = String(month).padStart(2, "0");
-    const ym = `${year}${mm}`;
-
-    // Try recent data first, then historical
-    const recentUrl = `${BASE_URL}/meteorology/climate/recent/data/daily/${mm}/dly-${stationId}-${ym}.json`;
-
-    let data: ChmuResponse;
-    try {
-      data = await this.fetchJson<ChmuResponse>(recentUrl);
-    } catch {
-      // Fallback: try historical — files per year exist under historical/
-      // For historical we'd need CSV parsing which is more complex.
-      // For now, throw — historical support can be added later.
-      throw new Error(
-        `Weather data not available for station ${stationId}, ${year}-${mm}`,
-      );
-    }
-
+  private parseWeatherRows(
+    data: ChmuResponse,
+    yearMonthPrefix: string,
+  ): WeatherObservation[] {
     // header: STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY
     const observations: WeatherObservation[] = [];
     for (const row of data.data.data.values) {
       const dt = row[3] as string;
-      const dateStr = dt.slice(0, 10); // "2025-01-01"
+      const dateStr = dt.slice(0, 10); // "2025-01-15"
+      if (!dateStr.startsWith(yearMonthPrefix)) continue;
       observations.push({
         date: dateStr,
         element: row[1] as string,
@@ -225,8 +209,52 @@ export class ChmuApiServiceImpl implements ChmuService {
         quality: row[6] as number,
       });
     }
-
     return observations;
+  }
+
+  async fetchDailyWeather(
+    stationId: string,
+    year: number,
+    month: number,
+  ): Promise<WeatherObservation[]> {
+    const mm = String(month).padStart(2, "0");
+    const ym = `${year}${mm}`;
+    const prefix = `${year}-${mm}`;
+
+    // Try recent data first (fast, small files)
+    const recentUrl = `${BASE_URL}/meteorology/climate/recent/data/daily/${mm}/dly-${stationId}-${ym}.json`;
+
+    try {
+      const data = await this.fetchJson<ChmuResponse>(recentUrl);
+      return this.parseWeatherRows(data, prefix);
+    } catch {
+      // Recent not available — fall through to historical
+    }
+
+    // Fallback: historical endpoint (single large file per station, all years)
+    const historicalUrl = `${BASE_URL}/meteorology/climate/historical/data/daily/dly-${stationId}.json`;
+
+    let historicalData = this.historicalWeatherCache.get(stationId);
+    if (!historicalData) {
+      try {
+        // Large file (~10-15 MB), use longer timeout
+        const res = await fetch(historicalUrl, {
+          signal: AbortSignal.timeout(60_000),
+          headers: { "User-Agent": "DalimilAI/1.0 (obecni-kronika)" },
+        });
+        if (!res.ok) {
+          throw new Error(`CHMU historical API error: ${res.status}`);
+        }
+        historicalData = (await res.json()) as ChmuResponse;
+        this.historicalWeatherCache.set(stationId, historicalData);
+      } catch (err) {
+        throw new Error(
+          `Weather data not available for station ${stationId}, ${year}-${mm}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+
+    return this.parseWeatherRows(historicalData, prefix);
   }
 
   async fetchDailyHydro(

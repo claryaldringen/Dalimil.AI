@@ -244,11 +244,13 @@ export async function fetchElectionResults(
     );
 
     // 7. Build KnowledgeItem
-    const topParties = result.parties.slice(0, 5).map((p) => ({
-      name: p.partyName,
-      votes: p.votes,
-      percentage: p.percentage,
-    }));
+    const topParties = result.parties
+      .filter((p) => p.votes > 0)
+      .map((p) => ({
+        name: p.partyName,
+        votes: p.votes,
+        percentage: p.percentage,
+      }));
 
     itemsToCreate.push({
       municipalityId,

@@ -1,0 +1,184 @@
+[
+  {
+    "id": "uvod",
+    "name": "Úvod",
+    "description": "Úvodní sekce zasazující obec do kontextu daného roku — přehled světových, celostátních a krajských událostí po měsících a případně volební výsledky.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "fact", "category": "geography" },
+      { "type": "fact", "category": "other" },
+      { "type": "event", "tag": "svet" },
+      { "type": "event", "tag": "republika" },
+      { "type": "event", "tag": "kraj" },
+      { "type": "fact", "category": "world" },
+      { "type": "fact", "category": "politics" },
+      { "type": "fact", "category": "national" },
+      { "type": "fact", "category": "regional" },
+      { "type": "event", "category": "volby" },
+      { "type": "statistic", "category": "volby" }
+    ],
+    "includeContext": true,
+    "children": [
+      {
+        "id": "uvod-svet",
+        "name": "Hlavní světové události",
+        "description": "Chronologický přehled nejvýznamnějších světových událostí po měsících.",
+        "keyTerms": [],
+        "itemRules": [],
+        "children": []
+      },
+      {
+        "id": "uvod-cr",
+        "name": "Hlavní události v České republice",
+        "description": "Chronologický přehled významných celostátních událostí po měsících.",
+        "keyTerms": [],
+        "itemRules": [],
+        "children": []
+      },
+      {
+        "id": "uvod-kraj",
+        "name": "Hlavní události v kraji",
+        "description": "Přehled krajských událostí relevantních pro obec.",
+        "keyTerms": [],
+        "itemRules": [],
+        "children": []
+      },
+      {
+        "id": "uvod-volby",
+        "name": "Volby",
+        "description": "Přehled voleb konaných v daném roce, volební účast a výsledky na úrovni obce.",
+        "keyTerms": [],
+        "itemRules": [],
+        "children": []
+      }
+    ]
+  },
+  {
+    "id": "obecni-zalezitosti",
+    "name": "Obecní záležitosti",
+    "description": "Správa obce — zastupitelstvo, úřad a zápisy ze zasedání.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "event", "category": "zastupitelstvo" },
+      { "type": "fact", "category": "zastupitelstvo" },
+      { "type": "event", "category": "urad" },
+      { "type": "fact", "category": "urad" }
+    ],
+    "includeContext": true,
+    "children": [
+      {
+        "id": "zastupitelstvo",
+        "name": "Zastupitelstvo obce",
+        "description": "Jmenný seznam členů zastupitelstva s funkcemi, složení výborů.",
+        "keyTerms": [],
+        "itemRules": [{ "type": "fact", "category": "zastupitelstvo" }],
+        "children": []
+      },
+      {
+        "id": "obecni-urad",
+        "name": "Obecní úřad",
+        "description": "Sídlo úřadu, úřední hodiny, zaměstnanci.",
+        "keyTerms": [],
+        "itemRules": [
+          { "type": "event", "category": "urad" },
+          { "type": "fact", "category": "urad" }
+        ],
+        "children": []
+      },
+      {
+        "id": "cinnost-zastupitelstva",
+        "name": "Činnost obecního zastupitelstva",
+        "description": "Detailní zápisy ze zasedání po měsících s datem, programem jednání a přehledem přítomných.",
+        "keyTerms": [],
+        "itemRules": [{ "type": "event", "category": "zastupitelstvo" }],
+        "children": []
+      }
+    ]
+  },
+  {
+    "id": "hospodareni",
+    "name": "Hospodaření obce",
+    "description": "Tabulky příjmů a výdajů rozpočtu, obecní majetek.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "statistic", "category": "finance" },
+      { "type": "statistic", "category": "other" },
+      { "type": "fact", "category": "finance" },
+      { "type": "event", "category": "hospodareni" },
+      { "type": "fact", "category": "hospodareni" },
+      { "type": "statistic", "category": "hospodareni" }
+    ],
+    "children": []
+  },
+  {
+    "id": "prumysl-zemedelstvi",
+    "name": "Průmysl, zemědělství a obchod",
+    "description": "Popis podnikatelských aktivit v obci — obchody, hospody, kempy. Změny v provozu.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "event", "category": "podnikani" },
+      { "type": "fact", "category": "podnikani" },
+      { "type": "fact", "category": "business" }
+    ],
+    "children": []
+  },
+  {
+    "id": "vystavba-doprava",
+    "name": "Výstavba, doprava, spoje",
+    "description": "Dopravní infrastruktura, stavební akce, vodovod a energetická síť.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "event", "category": "stavby" },
+      { "type": "fact", "category": "stavby" },
+      { "type": "transport" },
+      { "type": "fact", "category": "transport" },
+      { "type": "event", "category": "infrastruktura" },
+      { "type": "fact", "category": "infrastruktura" }
+    ],
+    "children": []
+  },
+  {
+    "id": "verejny-zivot",
+    "name": "Veřejný život v obci",
+    "description": "Chronologický přehled společenských a kulturních akcí po měsících. Brigády, festivaly, sportovní události.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "event", "category": "kultura" },
+      { "type": "fact", "category": "kultura" },
+      { "type": "event", "category": "sport" },
+      { "type": "fact", "category": "sport" },
+      { "type": "event", "category": "vzdelavani" },
+      { "type": "event", "category": "socialni" },
+      { "type": "event", "category": "zivotni_prostredi" },
+      { "type": "fact", "category": "culture" }
+    ],
+    "children": []
+  },
+  {
+    "id": "pocasi",
+    "name": "Počasí",
+    "description": "Měsíční přehledy: min/max teploty, srážky, teplotní výkyvy. Roční shrnutí.",
+    "keyTerms": [],
+    "itemRules": [{ "type": "weather" }],
+    "children": []
+  },
+  {
+    "id": "pohyb-obyvatelstva",
+    "name": "Pohyb obyvatelstva",
+    "description": "Měsíční záznamy narozených, zemřelých, přistěhovaných, odstěhovaných. Stav k 31. 12.",
+    "keyTerms": [],
+    "itemRules": [
+      { "type": "fact", "category": "demographics" },
+      { "type": "statistic", "category": "population" }
+    ],
+    "children": []
+  },
+  {
+    "id": "ruzne",
+    "name": "Různé",
+    "description": "Události mimo ostatní sekce — mimořádné příhody, incidenty, zajímavosti.",
+    "keyTerms": [],
+    "itemRules": [{ "type": "event", "category": "ostatni" }],
+    "children": []
+  }
+]

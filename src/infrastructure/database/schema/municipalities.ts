@@ -15,7 +15,7 @@ export const municipalities = pgTable("municipalities", {
   aiConfig: jsonb("ai_config").$type<Record<string, unknown>>(),
   chronicleStyleText: text("chronicle_style_text"),
   styleProcessingStep: text("style_processing_step", {
-    enum: ["extracting", "analyzing", "merging", "saving", "error"],
+    enum: ["extracting", "sections", "analyzing", "merging", "saving", "error"],
   }),
   styleProcessingDetail: text("style_processing_detail"),
   context: jsonb("context").$type<MunicipalityContext>(),

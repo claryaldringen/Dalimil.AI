@@ -110,10 +110,14 @@ export async function executeCrawl(
       }
 
       // Check if content changed since last crawl
-      const previousPage = await deps.crawledPageRepository.findLatestByUrl(
-        job.municipalityId,
-        url,
-      );
+      // Manual/onboarding crawls always re-extract; scheduled crawls are incremental
+      const incremental = job.trigger === "scheduled";
+      const previousPage = incremental
+        ? await deps.crawledPageRepository.findLatestByUrl(
+            job.municipalityId,
+            url,
+          )
+        : null;
       const contentChanged =
         !previousPage || previousPage.contentHash !== result.contentHash;
 
@@ -179,8 +183,11 @@ export async function executeCrawl(
                 });
               }
             }
-          } catch {
-            // Fall through to generic extraction
+          } catch (err) {
+            console.error(
+              `[crawl] Council extraction failed for ${url}:`,
+              err instanceof Error ? err.message : err,
+            );
           }
         }
 
@@ -229,7 +236,7 @@ export async function executeCrawl(
       }
     }
 
-    // AI categorize in batches
+    // AI categorize in batches, with regex-based fallback
     const categories: string[] = [];
 
     for (let i = 0; i < newItems.length; i += CATEGORIZE_BATCH_SIZE) {
@@ -240,9 +247,13 @@ export async function executeCrawl(
           batch,
         );
         categories.push(...batchCategories);
-      } catch {
-        // If categorization fails, fall back to "ostatni"
-        categories.push(...batch.map(() => "ostatni"));
+      } catch (err) {
+        console.error(
+          `[crawl] AI categorization failed for batch ${Math.floor(i / CATEGORIZE_BATCH_SIZE) + 1}, using regex fallback:`,
+          err instanceof Error ? err.message : err,
+        );
+        // Fall back to regex-based type from content extractor
+        categories.push(...batch.map((item) => item.type || "ostatni"));
       }
     }
 
@@ -283,7 +294,6 @@ export async function executeCrawl(
 
     await deps.crawlJobRepository.update(crawlJobId, {
       status: "completed",
-      itemsExtracted: itemsToCreate.length + councilItems.length,
       completedAt: new Date(),
     });
   } catch (error) {

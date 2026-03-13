@@ -12,8 +12,21 @@ Odpověz POUZE platným JSON objektem podle tohoto schématu:
 
 {
   "structure": {
-    "sections": [{ "name": "přesný název sekce z kroniky", "description": "co sekce obsahuje, jak je strukturována, jaké informace zahrnuje" }],
-    "ordering": "popis řazení sekcí a celkové logiky dokumentu"
+    "sectionTree": [
+      {
+        "name": "přesný název hlavní sekce z kroniky",
+        "description": "co sekce obsahuje, jak je strukturována",
+        "keyTerms": ["konkrétní entity z textu — místní jména, čísla tratí, organizace, opakující se témata"],
+        "children": [
+          {
+            "name": "přesný název podsekce",
+            "description": "co podsekce obsahuje",
+            "keyTerms": ["entity specifické pro tuto podsekci"],
+            "children": []
+          }
+        ]
+      }
+    ]
   },
   "style": {
     "tone": "popis tónu textu",
@@ -24,42 +37,34 @@ Odpověz POUZE platným JSON objektem podle tohoto schématu:
     "paragraphStyle": "popis typické struktury odstavců a formátování",
     "voice": "činný rod / trpný rod / kombinace",
     "czechFeatures": "specifické rysy češtiny: přechodníky, knižní výrazy, hovorové prvky, oslovení čtenáře, míra archaismu"
-  },
-  "exemplars": [
-    { "quote": "doslovná citace z kroniky", "purpose": "co citace ilustruje" }
-  ],
-  "typicalPhrases": ["fráze1", "fráze2"],
-  "lengthGuidance": {
-    "overall": "přibližný rozsah celého záznamu",
-    "perSection": "přibližný rozsah jednotlivých sekcí"
   }
 }
 
 PRAVIDLA:
 
-1. **Sekce musí odpovídat skutečným kapitolám/nadpisům v kronice.** Podívej se na nadpisy (#, ##, ###, tučný text na začátku odstavce) a z nich odvoď strukturu. Pokud kronika má sekce "Nejdůležitější události v České republice", "Volby", "Obecní záležitosti", "Hospodaření obce", "Počasí", "Pohyb obyvatelstva" — tak přesně TYTO sekce uveď, ne zobecněné verze.
+1. **sectionTree musí být STROM odpovídající skutečným kapitolám/nadpisům v kronice.** Hlavní sekce jsou top-level uzly, podsekce jsou v "children". Např. pokud kronika má "Úvod" se sekcemi "Světové události" a "Volby", pak "Úvod" je rodičovský uzel a "Světové události" + "Volby" jsou jeho children. NEPOVAŽUJ řádky tabulek, body programu zastupitelstva, názvy akcí ani jiný běžný obsah za sekce — sekce jsou POUZE skutečné kapitoly/nadpisy kroniky.
 
-2. **Sekce popisuj detailně.** Např. u sekce zastupitelstva uveď, že obsahuje body programu, jména zastupitelů, počet hostů. U počasí uveď, že jde o měsíční přehledy s min/max teplotami, srážkami, teplotním výkyvem atd.
+2. **keyTerms** jsou konkrétní entity nalezené v textu dané sekce — místní názvy (Račický potok, trať 174, silnice II/227), organizace (ZŠ a MŠ Křivoklát, Sbor dobrovolných hasičů), opakující se osoby nebo témata. Slouží jako "watchlist" pro detekci chybějících dat v budoucích ročnících. NEVYMÝŠLEJ si — uveď POUZE entity skutečně nalezené v textu.
 
-3. **formality**: 1 = neformální konverzační, 5 = úřední jazyk.
+3. **Sekce popisuj detailně.** Např. u sekce zastupitelstva uveď, že obsahuje body programu, jména zastupitelů, počet hostů. U počasí uveď, že jde o měsíční přehledy s min/max teplotami, srážkami atd.
 
-4. **detailLevel**: 1 = stručné shrnutí, 5 = velmi detailní s přesnými jmény, daty, čísly, programy jednání.
+4. **formality**: 1 = neformální konverzační, 5 = úřední jazyk.
 
-5. **exemplars**: 5-10 DOSLOVNÝCH citací z kroniky pokrývajících různé aspekty (úvod sekce, popis události, číselný údaj, přechod, komentář kronikáře, závěr). Citace musí být přesné kopie textu z kroniky.
+5. **detailLevel**: 1 = stručné shrnutí, 5 = velmi detailní s přesnými jmény, daty, čísly, programy jednání.
 
-6. **typicalPhrases**: 5-10 charakteristických obratů a formulací, které se v kronice opakovaně vyskytují (ne vymyšlené, skutečně nalezené v textu).
+6. **paragraphStyle**: Popiš zda kronika používá odrážky, číslované seznamy, tabulky, plynulý text, nebo kombinaci. Zahrň i formátování (tučné písmo pro data, kurzíva pro názvy akcí apod.).
 
-7. **paragraphStyle**: Popiš zda kronika používá odrážky, číslované seznamy, tabulky, plynulý text, nebo kombinaci. Zahrň i formátování (tučné písmo pro data, kurzíva pro názvy akcí apod.).
+7. **voice**: Urči, zda kronika preferuje činný rod ("Obec opravila cestu"), trpný rod ("Cesta byla opravena"), nebo kombinaci.
 
-8. **voice**: Urči, zda kronika preferuje činný rod ("Obec opravila cestu"), trpný rod ("Cesta byla opravena"), nebo kombinaci.
-
-9. **czechFeatures**: Specifické rysy české kronikářské češtiny:
+8. **czechFeatures**: Specifické rysy české kronikářské češtiny:
    - Používá kronika přechodníky? ("Zahájivše jednání…")
    - Obsahuje knižní/archaické výrazy? ("zdárně", "bylo přikročeno k")
    - Jsou přítomny hovorové prvky nebo je jazyk striktně spisovný?
    - Oslovuje kronikář čtenáře? ("Jak čtenář jistě ví…")
    - Používá kronikář komentáře/hodnocení od sebe? ("Lze jen doufat, že…")
    - Jaká je typická délka souvětí — krátká úsečná, nebo dlouhá rozvitá?
+
+9. **NEUVÁDEJ** exemplars, typicalPhrases ani lengthGuidance — ty se extrahují zvlášť pro každou sekci.
 
 10. Odpověz POUZE platným JSON objektem — žádný další text, žádné komentáře, žádné markdown bloky.`;
 }
@@ -74,12 +79,10 @@ export function buildMergeProfilesPrompt(profiles: string[]): string {
 ${profilesText}
 
 INSTRUKCE PRO SLOUČENÍ:
-1. Sjednoť sekce — vytvoř kompletní seznam sekcí ze všech profilů, odstraň duplicity. Zachovej přesné názvy sekcí z kroniky.
+1. Sjednoť sectionTree — vytvoř kompletní strom sekcí ze všech profilů, odstraň duplicity. Zachovej přesné názvy sekcí z kroniky. Slouč keyTerms z jednotlivých profilů.
 2. Průměruj číselná hodnocení (formality, detailLevel) — zaokrouhli na celé číslo.
 3. Sjednoť textové popisy (tone, person, tense, paragraphStyle) — pokud se liší, zvol nejčastější/nejpřesnější variantu.
-4. Vyber 5-10 nejlepších exemplářů ze všech profilů — pokrývajících různé aspekty stylu.
-5. Slouč typicalPhrases — odstraň duplicity, vyber 5-10 nejcharakterističtějších.
-6. Sjednoť lengthGuidance na základě všech profilů.
+4. NEUVÁDEJ exemplars, typicalPhrases ani lengthGuidance — ty se extrahují zvlášť pro každou sekci.
 
 Odpověz POUZE platným JSON objektem ve stejném schématu jako vstupní profily — žádný další text.`;
 }

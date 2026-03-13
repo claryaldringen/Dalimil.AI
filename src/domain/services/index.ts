@@ -49,3 +49,8 @@ export type {
   WeatherObservation,
   HydroObservation,
 } from "./chmu-service";
+export type {
+  BudgetService,
+  BudgetRow,
+  MunicipalityBudget,
+} from "./budget-service";

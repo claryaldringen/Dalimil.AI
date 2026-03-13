@@ -1,21 +1,19 @@
-import { streamText, stepCountIs } from "ai";
+import { streamText, convertToModelMessages } from "ai";
+import type { UIMessage } from "ai";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { buildDataAgentSystemPrompt } from "@/infrastructure/ai/prompts/data-agent-system";
 import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
-import {
-  createFetchWikipediaEventsTool,
-  createFetchWeatherTool,
-  createFetchElectionResultsTool,
-  createAnalyzeCrawledDataTool,
-  createExtractFromUrlTool,
-  createSaveKnowledgeItemsTool,
-  createGetSectionCoverageTool,
-  type ToolContext,
-} from "@/infrastructure/ai/agent-tools";
 
+/**
+ * Chat endpoint for Phase 2 (interactive data collection).
+ * Phase 1 (auto-fetch) is handled by /api/chronicle/prepare/auto-fetch.
+ *
+ * This endpoint does NOT use AI tool calling — the model only converses.
+ * User-provided data is saved as knowledge items by the onFinish callback.
+ */
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user?.municipalityId) {
@@ -31,28 +29,34 @@ export async function POST(request: Request) {
     return new Response("Municipality not found", { status: 404 });
   }
 
-  const body = await request.json();
-  const { messages, preparationId: existingPrepId, year } = body;
-  const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
-
-  // Find or create preparation record
-  let prepId: string = existingPrepId;
-  if (!prepId) {
-    const prep = await container.chroniclePreparationRepository.create({
-      municipalityId,
-      year,
-      userId: session.user.id,
-      sectionCoverage: null,
-      chatHistory: null,
-      status: "in_progress",
-    });
-    prepId = prep.id;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return new Response("Invalid request body", { status: 400 });
   }
+  const {
+    messages: uiMessages,
+    preparationId: prepId,
+    year,
+    coverageContext,
+  }: {
+    messages: UIMessage[];
+    preparationId: string;
+    year: number;
+    coverageContext?: string;
+  } = body;
+
+  if (!prepId) {
+    return new Response("preparationId is required", { status: 400 });
+  }
+
+  const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
 
   const sections = resolveSections(
     municipality.chronicleStyleText ?? undefined,
   );
-  const systemPrompt = buildDataAgentSystemPrompt({
+  let systemPrompt = buildDataAgentSystemPrompt({
     municipalityName: municipality.name,
     year,
     sections: sections.map((s) => ({
@@ -63,50 +67,27 @@ export async function POST(request: Request) {
     styleProfile: municipality.chronicleStyleText ?? undefined,
   });
 
-  const toolContext: ToolContext = {
-    municipalityId,
-    year,
-    userId: session.user.id,
-    preparationId: prepId,
-    knowledgeItemRepository: container.knowledgeItemRepository,
-    municipalityRepository: container.municipalityRepository,
-    municipalitySourceRepository: container.municipalitySourceRepository,
-    userRepository: container.userRepository,
-    chroniclePreparationRepository: container.chroniclePreparationRepository,
-    crawlerService: container.crawlerService,
-    contentExtractorService: container.contentExtractorService,
-    categorizerService: container.categorizerService,
-    chmuService: container.chmuService,
-    documentExtractorService: container.documentExtractorService,
-    documentProcessorService: container.documentProcessorService,
-    fileStorageService: container.fileStorageService,
-    aiService: container.aiService,
-  };
+  // Append coverage context from auto-fetch phase
+  if (coverageContext) {
+    systemPrompt += `\n\n## Auto-fetch results (Phase 1 already completed)\n\n${coverageContext}`;
+  }
+
+  const modelMessages = await convertToModelMessages(uiMessages);
 
   const result = streamText({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     model: registry.languageModel(modelId as any),
     system: systemPrompt,
-    messages,
-    tools: {
-      fetchWikipediaEvents: createFetchWikipediaEventsTool(toolContext),
-      fetchWeather: createFetchWeatherTool(toolContext),
-      fetchElectionResults: createFetchElectionResultsTool(toolContext),
-      analyzeCrawledData: createAnalyzeCrawledDataTool(toolContext),
-      extractFromUrl: createExtractFromUrlTool(toolContext),
-      saveKnowledgeItems: createSaveKnowledgeItemsTool(toolContext),
-      getSectionCoverage: createGetSectionCoverageTool(toolContext),
-    },
-    stopWhen: stepCountIs(10),
+    messages: modelMessages,
+    maxRetries: 2,
     onFinish: async ({ response }) => {
-      // Save chat history for restoration after refresh
+      // Save chat history
       await container.chroniclePreparationRepository.update(prepId, {
-        chatHistory: [...messages, ...response.messages],
+        chatHistory: [...uiMessages, ...response.messages],
       });
     },
   });
 
-  // toUIMessageStreamResponse provides the stream format expected by useChat
   return result.toUIMessageStreamResponse({
     headers: { "X-Preparation-Id": prepId },
   });

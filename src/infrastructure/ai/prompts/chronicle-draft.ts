@@ -6,7 +6,7 @@ import type {
 interface StyleProfile {
   structure?: {
     sections?: { name: string; description: string }[];
-    ordering?: string;
+    sectionTree?: SectionTreeNode[];
   };
   style?: {
     tone?: string;
@@ -18,36 +18,14 @@ interface StyleProfile {
     voice?: string;
     czechFeatures?: string;
   };
-  exemplars?: { quote: string; purpose: string }[];
-  typicalPhrases?: string[];
-  lengthGuidance?: {
-    overall?: string;
-    perSection?: string;
-  };
 }
 
 function formatStructuredProfile(profile: StyleProfile): string {
   const parts: string[] = [];
 
-  if (profile.structure) {
-    parts.push("STRUKTURA KRONIKY:");
-    if (profile.structure.sections?.length) {
-      parts.push(
-        "Sekce (v tomto pořadí):",
-        ...profile.structure.sections.map(
-          (s) => `  - ${s.name}: ${s.description}`,
-        ),
-      );
-    }
-    if (profile.structure.ordering) {
-      parts.push(`Řazení: ${profile.structure.ordering}`);
-    }
-  }
-
   if (profile.style) {
     const s = profile.style;
     parts.push(
-      "",
       "STYL PSANÍ:",
       ...([
         s.tone && `Tón: ${s.tone}`,
@@ -58,33 +36,6 @@ function formatStructuredProfile(profile: StyleProfile): string {
         s.paragraphStyle && `Odstavce: ${s.paragraphStyle}`,
         s.voice && `Slovesný rod: ${s.voice}`,
         s.czechFeatures && `Rysy češtiny: ${s.czechFeatures}`,
-      ].filter(Boolean) as string[]),
-    );
-  }
-
-  if (profile.exemplars?.length) {
-    parts.push(
-      "",
-      "VZOROVÉ CITACE (napodobuj tento styl):",
-      ...profile.exemplars.map((e) => `  - "${e.quote}" — ${e.purpose}`),
-    );
-  }
-
-  if (profile.typicalPhrases?.length) {
-    parts.push(
-      "",
-      `TYPICKÉ OBRATY (používej podobné): ${profile.typicalPhrases.join("; ")}`,
-    );
-  }
-
-  if (profile.lengthGuidance) {
-    const lg = profile.lengthGuidance;
-    parts.push(
-      "",
-      "ROZSAH:",
-      ...([
-        lg.overall && `Celkově: ${lg.overall}`,
-        lg.perSection && `Na sekci: ${lg.perSection}`,
       ].filter(Boolean) as string[]),
     );
   }
@@ -141,7 +92,7 @@ export function buildChronicleDraftPrompt(input: GenerateDraftInput): string {
   const itemsText = input.knowledgeItems
     .map(
       (item) =>
-        `- ${item.date ? item.date.toLocaleDateString("cs-CZ") : "bez data"}: [${item.type}] ${item.title}${item.content ? ` — ${item.content}` : ""}${item.category ? ` [${item.category}]` : ""}`,
+        `- ${item.date ? item.date.toISOString().slice(0, 10) : "bez data"}: [${item.type}] ${item.title}${item.content ? ` — ${item.content}` : ""}${item.category ? ` [${item.category}]` : ""}`,
     )
     .join("\n");
 
@@ -203,21 +154,15 @@ ${itemsText}
 ${input.existingContent ? `Existující obsah (uprav a rozšiř):\n${input.existingContent}\n` : ""}${input.instructions ? `Další pokyny: ${input.instructions}\n` : ""}
 ZÁKAZ HALUCINACÍ — KRITICKY DŮLEŽITÉ:
 - Použij VÝHRADNĚ informace z "Dostupné informace" výše. ŽÁDNÁ jiná fakta.
-- Pokud pro sekci NEMÁŠ data, napiš POUZE nadpis a placeholder: "[Doplnit: popis toho, co sem patří]"
-- NEVYMÝŠLEJ jména osob, data, částky, události ani žádné jiné údaje.
-- Příklad placeholderu:
-
-# Počasí
-[Doplnit: měsíční přehledy teplot a srážek za rok ${input.year}]
-
-# Pohyb obyvatelstva
-[Doplnit: měsíční záznamy o narozených, zemřelých, přistěhovaných a odstěhovaných]
+- Piš POUZE o událostech z roku ${input.year}. Položky z jiných let zcela ignoruj.
+- NIKDY nevymýšlej konkrétní data, místa, částky ani jména, která nejsou v podkladech.
+- Pokud pro nějakou oblast nemáš data, jednoduše ji vynech — NEPŘIDÁVEJ žádné "[Doplnit:]" nebo podobné zástupné texty.
 
 FORMÁT:
 1. MARKDOWN — nadpisy # pro hlavní sekce, ## pro podsekce.
-2. VŠECHNY sekce ze šablony níže MUSÍ být ve výstupu — i prázdné s placeholderem.
+2. Zahrň sekce ze šablony níže, pro které máš data. Sekce bez dat vynech.
 3. Odrážky (* **datum**: *název*) pro události. Markdown tabulky pro čísla.
-4. Výstup musí být DLOUHÝ a KOMPLETNÍ — zahrň VŠECHNY sekce od Úvodu po Různé.
+4. Výstup musí být KOMPLETNÍ — zahrň VŠECHNY sekce od Úvodu po Různé, ke kterým máš podklady.
 ${sectionTemplate}`;
 }
 
@@ -233,113 +178,26 @@ export interface ChronicleSection {
   itemRules: { type: string; category?: string | null; tag?: string }[];
   /** Whether to include municipality context (wiki summary) */
   includeContext?: boolean;
+  /** Key terms expected in this section (watchlist for missing data) */
+  keyTerms?: string[];
+  /** Per-section style exemplars from source chronicle. */
+  exemplars?: { quote: string; purpose: string }[];
+  /** Characteristic phrases used in this section. */
+  typicalPhrases?: string[];
+  /** Approximate length guidance for this section. */
+  lengthGuidance?: string;
+  /** Subsections */
+  children?: ChronicleSection[];
 }
 
+import defaultSectionsJson from "@/infrastructure/ai/default-sections.json";
+
 /**
- * Default chronicle structure based on the 2024 Račice chronicle.
- * Used as fallback when no style profile exists for the municipality.
+ * Default chronicle structure loaded from JSON.
+ * Used as fallback when no style profile exists or when parsed sections are too few.
  */
-export const DEFAULT_CHRONICLE_SECTIONS: ChronicleSection[] = [
-  {
-    id: "uvod",
-    name: "Úvod",
-    description:
-      "Krátký úvodní odstavec — představení obce (poloha, počet obyvatel, základní charakteristika) a zasazení do kontextu daného roku. Pak podsekce: ## Hlavní světové události, ## Hlavní události v České republice, ## Hlavní události v kraji. Piš POUZE na základě poskytnutých informací. Pokud pro některou podsekci NEMÁŠ data, uveď placeholder '[Doplnit: ...]'.",
-    itemRules: [
-      { type: "fact", category: "geography" },
-      { type: "fact", category: "other" },
-      // RSS news items (type "event", tagged by level)
-      { type: "event", tag: "svet" },
-      { type: "event", tag: "republika" },
-      { type: "event", tag: "kraj" },
-      // Manual entries
-      { type: "fact", category: "world" },
-      { type: "fact", category: "politics" },
-      { type: "fact", category: "national" },
-      { type: "fact", category: "regional" },
-      { type: "event", category: "volby" },
-    ],
-    includeContext: true,
-  },
-  {
-    id: "obecni-zalezitosti",
-    name: "Obecní záležitosti",
-    description:
-      "Podsekce: Zastupitelstvo obce (jmenný seznam zastupitelů a výborů), Obecní úřad (sídlo, úřední hodiny), Činnost obecního zastupitelstva (detailní zápisy ze zasedání po měsících s datem, programem jednání a seznamem přítomných).",
-    itemRules: [
-      { type: "event", category: "zastupitelstvo" },
-      { type: "document_excerpt" },
-      { type: "event", category: "urad" },
-    ],
-  },
-  {
-    id: "hospodareni",
-    name: "Hospodaření obce",
-    description:
-      "Tabulky celkových příjmů a výdajů rozpočtu (rozepsaných po položkách s částkami v Kč). Podsekce Obecní majetek — seznam nemovitého majetku obce.",
-    itemRules: [{ type: "statistic" }, { type: "fact", category: "finance" }],
-  },
-  {
-    id: "prumysl-zemedelstvi",
-    name: "Průmysl, zemědělství a obchod",
-    description:
-      "Popis obchodů, hospod, kempů a dalších podnikatelských aktivit v obci. Změny v provozu, personální změny.",
-    itemRules: [
-      { type: "event", category: "podnikani" },
-      { type: "fact", category: "business" },
-    ],
-  },
-  {
-    id: "vystavba-doprava",
-    name: "Výstavba, doprava, spoje",
-    description:
-      "Podsekce: Doprava (vlaková zastávka, svoz dětí, uzavírky silnic s daty a úseky, opravy cest), Vodovodní a energetická síť (poruchy, odstávky vody s přesnými daty a časy). Stavební akce a rekonstrukce.",
-    itemRules: [
-      { type: "event", category: "stavby" },
-      { type: "transport" },
-      { type: "fact", category: "transport" },
-      { type: "event", category: "infrastruktura" },
-    ],
-  },
-  {
-    id: "verejny-zivot",
-    name: "Veřejný život v obci",
-    description:
-      "Chronologický přehled společenských a kulturních akcí po měsících. U každé akce: datum, název kurzívou, místo konání, čas, popis průběhu, účinkující, ceny vstupného. Brigády, festivaly, bály, dětský den, drakiáda, rozsvícení vánočního stromu, silvestrovský ohňostroj.",
-    itemRules: [
-      { type: "event", category: "kultura" },
-      { type: "event", category: "sport" },
-      { type: "event", category: "vzdelavani" },
-      { type: "event", category: "socialni" },
-      { type: "event", category: "zivotni_prostredi" },
-      { type: "fact", category: "culture" },
-    ],
-  },
-  {
-    id: "pocasi",
-    name: "Počasí",
-    description:
-      "Měsíční přehledy (leden–prosinec): nejnižší teplota (datum, °C), nejvyšší teplota (datum, °C), průměrná teplota, celkový úhrn srážek (mm), největší denní srážky (mm). Na konci roční shrnutí.",
-    itemRules: [{ type: "weather" }],
-  },
-  {
-    id: "pohyb-obyvatelstva",
-    name: "Pohyb obyvatelstva",
-    description:
-      "Měsíční záznamy: měsíc/rok — počet narozených, zemřelých, přistěhovaných, odstěhovaných, celkový počet obyvatel. Na konci stav k 31. 12.",
-    itemRules: [
-      { type: "fact", category: "demographics" },
-      { type: "statistic", category: "population" },
-    ],
-  },
-  {
-    id: "ruzne",
-    name: "Různé",
-    description:
-      "Události, které se nevešly do ostatních sekcí — mimořádné příhody, incidenty, zajímavosti.",
-    itemRules: [{ type: "event", category: "ostatni" }],
-  },
-];
+export const DEFAULT_CHRONICLE_SECTIONS: ChronicleSection[] =
+  defaultSectionsJson as ChronicleSection[];
 
 interface KnowledgeItemForMapping {
   type: string;
@@ -349,6 +207,7 @@ interface KnowledgeItemForMapping {
 
 /**
  * Deterministically assign knowledge items to chronicle sections.
+ * Children with their own itemRules get priority over parents.
  * Items not matching any section fall into "ruzne" (catch-all).
  */
 export function mapItemsToSections<T extends KnowledgeItemForMapping>(
@@ -358,27 +217,48 @@ export function mapItemsToSections<T extends KnowledgeItemForMapping>(
   const result = new Map<string, T[]>();
   for (const s of sections) {
     result.set(s.id, []);
+    // Also initialize children in the result map
+    if (s.children?.length) {
+      for (const child of s.children) {
+        result.set(child.id, []);
+      }
+    }
   }
 
   const assigned = new Set<number>();
 
-  for (const section of sections) {
-    if (section.id === "ruzne") continue; // catch-all handled last
+  const matchItem = (item: T, rule: ChronicleSection["itemRules"][number]) => {
+    const typeMatch =
+      item.type === rule.type || item.type.startsWith(rule.type + "/");
+    const categoryMatch =
+      rule.category === undefined ||
+      rule.category === null ||
+      item.category === rule.category;
+    const tagMatch = !rule.tag || (item.tags?.includes(rule.tag) ?? false);
+    return typeMatch && categoryMatch && tagMatch;
+  };
 
+  // Build processing list: children with own itemRules first, then parents
+  const processingOrder: ChronicleSection[] = [];
+  for (const section of sections) {
+    if (section.id === "ruzne") continue;
+    if (section.children?.length) {
+      for (const child of section.children) {
+        if (child.itemRules.length > 0) {
+          processingOrder.push(child);
+        }
+      }
+    }
+    processingOrder.push(section);
+  }
+
+  for (const section of processingOrder) {
     for (let i = 0; i < items.length; i++) {
       if (assigned.has(i)) continue;
       const item = items[i];
 
       for (const rule of section.itemRules) {
-        const typeMatch =
-          item.type === rule.type || item.type.startsWith(rule.type + "/");
-        const categoryMatch =
-          rule.category === undefined ||
-          rule.category === null ||
-          item.category === rule.category;
-        const tagMatch = !rule.tag || (item.tags?.includes(rule.tag) ?? false);
-
-        if (typeMatch && categoryMatch && tagMatch) {
+        if (matchItem(item, rule)) {
           result.get(section.id)!.push(item);
           assigned.add(i);
           break;
@@ -469,8 +349,10 @@ function formatByMonth(items: GenerateSectionInput["items"]): string {
     const heading = month >= 0 ? MONTH_NAMES[month] : "Bez data";
     parts.push(`${heading}:`);
     for (const item of monthItems) {
-      const day = item.date ? new Date(item.date).getDate() : null;
-      const prefix = day ? `${day}. ` : "";
+      const dateStr = item.date
+        ? new Date(item.date).toISOString().slice(0, 10)
+        : null;
+      const prefix = dateStr ? `${dateStr} ` : "";
       // Use title only (content is same text for wiki events)
       parts.push(`- ${prefix}${item.title}`);
     }
@@ -479,12 +361,34 @@ function formatByMonth(items: GenerateSectionInput["items"]): string {
   return parts.join("\n");
 }
 
+/** Boilerplate patterns that indicate empty/useless content */
+const BOILERPLATE_RE =
+  /^(zde k nahlédnutí|typ: pdf|oficiální stránky|©\s*\d{4}\s*provozovatel|poslední aktualizace)/i;
+
+function isUsefulContent(
+  content: string | null | undefined,
+  title: string,
+): boolean {
+  if (!content || content === title) return false;
+  const trimmed = content.trim();
+  if (trimmed.length < 10) return false;
+  // Check if content is mostly boilerplate
+  const lines = trimmed.split(/\n/).filter((l) => l.trim().length > 0);
+  const usefulLines = lines.filter((l) => !BOILERPLATE_RE.test(l.trim()));
+  return usefulLines.length > 0 && usefulLines.join(" ").length > 15;
+}
+
 function formatFlatItems(items: GenerateSectionInput["items"]): string {
   return items
-    .map(
-      (item) =>
-        `- ${item.date ? new Date(item.date).toLocaleDateString("cs-CZ") : "bez data"}: [${item.type}] ${item.title}${item.content && item.content !== item.title ? ` — ${item.content}` : ""}${item.category ? ` [${item.category}]` : ""}`,
-    )
+    .map((item) => {
+      const dateStr = item.date
+        ? new Date(item.date).toISOString().slice(0, 10)
+        : "bez data";
+      const content = isUsefulContent(item.content, item.title)
+        ? ` — ${item.content}`
+        : "";
+      return `- ${dateStr}: [${item.type}] ${item.title}${content}${item.category ? ` [${item.category}]` : ""}`;
+    })
     .join("\n");
 }
 
@@ -510,20 +414,46 @@ export function buildSectionDraftPrompt(input: GenerateSectionInput): string {
     }
   }
 
+  // Per-section style block (exemplars, phrases, length)
+  let sectionStyleBlock = "";
+  const sectionParts: string[] = [];
+
+  if (input.sectionExemplars?.length) {
+    sectionParts.push(
+      "VZOROVÉ CITACE PRO TUTO SEKCI (napodobuj tento styl):",
+      ...input.sectionExemplars.map((e) => `  - "${e.quote}" — ${e.purpose}`),
+    );
+  }
+
+  if (input.sectionTypicalPhrases?.length) {
+    sectionParts.push(
+      `TYPICKÉ OBRATY PRO TUTO SEKCI: ${input.sectionTypicalPhrases.join("; ")}`,
+    );
+  }
+
+  if (input.sectionLengthGuidance) {
+    sectionParts.push(`ROZSAH TÉTO SEKCE: ${input.sectionLengthGuidance}`);
+  }
+
+  if (sectionParts.length > 0) {
+    sectionStyleBlock = sectionParts.join("\n") + "\n\n";
+  }
+
   return `Jsi obecní kronikář. Napiš sekci "${input.sectionName}" do kroniky obce ${input.municipalityName} za ${input.period ? `období "${input.period}"` : `rok ${input.year}`}.
 
 POPIS SEKCE: ${input.sectionDescription}
 ${contextBlock}
 JAZYK: Piš VÝHRADNĚ česky. České názvy měsíců (leden, únor, březen…). NEPOUŽÍVEJ slovenské názvy.
 
-${styleBlock}Dostupné informace pro tuto sekci:
+${styleBlock}${sectionStyleBlock}Dostupné informace pro tuto sekci:
 ${itemsText}
 
 ${input.instructions ? `Pokyny: ${input.instructions}\n\n` : ""}PRAVIDLA:
 - Piš JEDNU sekci, nic víc. Začni nadpisem "# ${input.sectionName}".
 - Použij VÝHRADNĚ informace z "Dostupné informace" a "KONTEXT O OBCI" výše. ŽÁDNÉ jiné zdroje.
-- NEVYMÝŠLEJ jména osob, data, částky, události ani jiné údaje, které NEJSOU v dostupných informacích.
-- Pokud pro některou část sekce NEMÁŠ data, napiš placeholder: "[Doplnit: popis toho, co sem patří]". NEVYMÝŠLEJ obsah.
+- Piš POUZE o událostech z roku ${input.year}. Položky z jiných let zcela ignoruj.
+- NIKDY nevymýšlej konkrétní data, místa, částky ani jména, která nejsou v podkladech.
+- Pokud pro nějakou oblast nemáš data, jednoduše ji vynech — NEPŘIDÁVEJ žádné "[Doplnit:]" nebo podobné zástupné texty.
 - Formální kronikářský jazyk, minulý čas, třetí osoba, spisovná čeština.
 - Odrážky pro události, tabulky pro čísla.`;
 }
@@ -538,9 +468,118 @@ export function buildSectionPlaceholder(
   return `# ${sectionName}\n\n[Doplnit: údaje pro sekci "${sectionName}" za rok ${year}]`;
 }
 
+/** Minimum number of top-level sections to consider parsed tree valid. */
+const MIN_PARSED_SECTIONS = 4;
+
+/** Flatten a section tree for matching defaults. */
+function flattenDefaults(): ChronicleSection[] {
+  const result: ChronicleSection[] = [];
+  for (const section of DEFAULT_CHRONICLE_SECTIONS) {
+    result.push(section);
+    if (section.children?.length) {
+      for (const child of section.children) {
+        result.push(child);
+      }
+    }
+  }
+  return result;
+}
+
+/** Normalize string for fuzzy matching: lowercase, NFC, strip extra whitespace. */
+function normalizeForMatch(s: string): string {
+  return s.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Fuzzy-match a custom section name against default sections. */
+function findDefaultMatch(
+  name: string,
+  defaults: ChronicleSection[],
+): ChronicleSection | undefined {
+  const norm = normalizeForMatch(name);
+  return defaults.find((def) => {
+    const defNorm = normalizeForMatch(def.name);
+    return norm.includes(defNorm) || defNorm.includes(norm);
+  });
+}
+
+interface SectionTreeNode {
+  name: string;
+  description: string;
+  keyTerms?: string[];
+  exemplars?: { quote: string; purpose: string }[];
+  typicalPhrases?: string[];
+  lengthGuidance?: string;
+  children?: SectionTreeNode[];
+}
+
 /**
- * Resolve sections to use. If a style profile has custom sections,
- * map them onto DEFAULT rules; otherwise use DEFAULT_CHRONICLE_SECTIONS.
+ * Convert a parsed section tree into ChronicleSection[] for generation.
+ * Each top-level node becomes a section; children are preserved.
+ * itemRules come from fuzzy matching against defaults.
+ */
+function treeToSections(tree: SectionTreeNode[]): ChronicleSection[] {
+  const defaults = flattenDefaults();
+  const usedIds = new Set<string>();
+
+  const uniqueId = (baseId: string, parentId?: string): string => {
+    // If ID already taken, prefix with parent to make unique
+    let id = baseId;
+    if (usedIds.has(id) && parentId) {
+      id = `${parentId}-${baseId}`;
+    }
+    // Final dedup with counter if still not unique
+    let final = id;
+    let counter = 2;
+    while (usedIds.has(final)) {
+      final = `${id}-${counter++}`;
+    }
+    usedIds.add(final);
+    return final;
+  };
+
+  const convert = (
+    node: SectionTreeNode,
+    parentMatch?: ChronicleSection,
+    parentId?: string,
+  ): ChronicleSection => {
+    const directMatch = findDefaultMatch(node.name, defaults);
+    const nameId = node.name.toLowerCase().replace(/[\s,]+/g, "-");
+    const id = uniqueId(directMatch?.id ?? nameId, parentId);
+    return {
+      id,
+      name: node.name,
+      description:
+        node.description ||
+        directMatch?.description ||
+        parentMatch?.description ||
+        "",
+      // Children only get own rules from direct match; no parent fallback
+      // (unmatched children fall back to parent items in the generation loop)
+      itemRules:
+        directMatch?.itemRules ??
+        (parentId ? [] : (parentMatch?.itemRules ?? [])),
+      includeContext:
+        directMatch?.includeContext ?? parentMatch?.includeContext,
+      keyTerms: node.keyTerms,
+      exemplars: node.exemplars,
+      typicalPhrases: node.typicalPhrases,
+      lengthGuidance: node.lengthGuidance,
+      children: node.children?.map((c) =>
+        convert(c, directMatch ?? parentMatch, id),
+      ),
+    };
+  };
+
+  return tree.map((node) => convert(node));
+}
+
+/**
+ * Resolve sections to use for chronicle generation.
+ *
+ * Priority:
+ * 1. sectionTree from style profile (if ≥ MIN_PARSED_SECTIONS top-level nodes)
+ * 2. flat sections from style profile (legacy, same threshold)
+ * 3. DEFAULT_CHRONICLE_SECTIONS from JSON
  */
 export function resolveSections(styleReference?: string): ChronicleSection[] {
   if (!styleReference) return DEFAULT_CHRONICLE_SECTIONS;
@@ -550,24 +589,35 @@ export function resolveSections(styleReference?: string): ChronicleSection[] {
 
   try {
     const parsed = JSON.parse(trimmed) as StyleProfile;
-    if (!parsed.structure?.sections?.length) return DEFAULT_CHRONICLE_SECTIONS;
 
-    // Map custom section names onto default rules by fuzzy name match
-    return parsed.structure.sections.map((customSection) => {
-      const match = DEFAULT_CHRONICLE_SECTIONS.find(
-        (def) =>
-          customSection.name.toLowerCase().includes(def.name.toLowerCase()) ||
-          def.name.toLowerCase().includes(customSection.name.toLowerCase()),
-      );
+    // Prefer sectionTree (new tree format)
+    const tree = parsed.structure?.sectionTree as SectionTreeNode[] | undefined;
+    if (tree && tree.length >= MIN_PARSED_SECTIONS) {
+      return treeToSections(tree);
+    }
 
-      return {
-        id: match?.id ?? customSection.name.toLowerCase().replace(/\s+/g, "-"),
-        name: customSection.name,
-        description: customSection.description,
-        itemRules: match?.itemRules ?? [],
-        includeContext: match?.includeContext,
-      };
-    });
+    // Fallback to flat sections (legacy format)
+    if (
+      parsed.structure?.sections?.length &&
+      parsed.structure.sections.length >= MIN_PARSED_SECTIONS
+    ) {
+      const defaults = flattenDefaults();
+      return parsed.structure.sections.map((customSection) => {
+        const match = findDefaultMatch(customSection.name, defaults);
+        return {
+          id:
+            match?.id ??
+            customSection.name.toLowerCase().replace(/[\s,]+/g, "-"),
+          name: customSection.name,
+          description: customSection.description,
+          itemRules: match?.itemRules ?? [],
+          includeContext: match?.includeContext,
+        };
+      });
+    }
+
+    // Too few sections parsed — fall back to defaults
+    return DEFAULT_CHRONICLE_SECTIONS;
   } catch {
     return DEFAULT_CHRONICLE_SECTIONS;
   }
@@ -617,6 +667,7 @@ Odpověz POUZE validním JSON polem. Žádný markdown, žádný komentář, ž�
 Formát: [{"date":"${year}-MM-DD","text":"Kronikářský text."},...]
 
 Pravidla:
+- Uveď POUZE události, které se skutečně staly v měsíci ${monthName} roku ${year}.
 - Český jazyk, formální kronikářský styl, minulý čas.
 - Zachovej všechna fakta, data a jména.
 - Nevymýšlej nic navíc.
@@ -653,19 +704,37 @@ export function parseEventsJson(text: string): ChronicleEvent[] {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Úvod section: unified data model + formatter
+// ---------------------------------------------------------------------------
+
+type MonthEvents = { monthName: string; events: ChronicleEvent[] };
+
+export interface ElectionResult {
+  title: string;
+  participation: string | null;
+  results: { name: string; votes: number; percentage: number }[] | null;
+}
+
+export interface ElectionsData {
+  general: string;
+  elections: ElectionResult[];
+}
+
+/** All structured data for the Úvod section — assembled from small LLM JSON calls + ČSÚ data. */
+export interface UvodData {
+  worldMonths: MonthEvents[];
+  nationalMonths: MonthEvents[];
+  regionalMonths: MonthEvents[];
+  elections: ElectionsData | null;
+}
+
 /**
- * Format collected events into markdown for the Úvod section.
- * Heading hierarchy: ## sub-section, ### month, **date** bold.
+ * Single formatter for the entire Úvod section.
+ * Takes all structured JSON data and outputs ordered markdown.
  */
-export function formatUvodEventsMarkdown(
-  worldMonths: { monthName: string; events: ChronicleEvent[] }[],
-  nationalMonths: { monthName: string; events: ChronicleEvent[] }[],
-  regionalMonths?: { monthName: string; events: ChronicleEvent[] }[],
-): string {
-  const formatCategory = (
-    heading: string,
-    months: { monthName: string; events: ChronicleEvent[] }[],
-  ): string[] => {
+export function formatUvodMarkdown(data: UvodData): string {
+  const formatCategory = (heading: string, months: MonthEvents[]): string[] => {
     if (!months.some((m) => m.events.length > 0)) return [];
     const lines: string[] = [`## ${heading}\n`];
     for (const { monthName, events } of months) {
@@ -684,19 +753,83 @@ export function formatUvodEventsMarkdown(
     return lines;
   };
 
-  const parts: string[] = [];
-  parts.push(...formatCategory("Nejdůležitější světové události", worldMonths));
+  const formatElections = (elections: ElectionsData): string[] => {
+    const lines: string[] = ["## Volby\n"];
+
+    if (elections.general) {
+      lines.push(elections.general);
+      lines.push("");
+    }
+
+    for (const election of elections.elections) {
+      lines.push(`### ${election.title}\n`);
+
+      if (election.participation) {
+        lines.push(election.participation);
+        lines.push("");
+      }
+
+      if (election.results && election.results.length > 0) {
+        lines.push("| Strana | Hlasy | % |");
+        lines.push("|--------|------:|--:|");
+        for (const party of election.results) {
+          lines.push(
+            `| ${party.name} | ${party.votes.toLocaleString("cs-CZ")} | ${party.percentage.toFixed(2)}% |`,
+          );
+        }
+        lines.push("");
+      }
+    }
+
+    return lines;
+  };
+
+  const parts: string[] = ["# Úvod\n"];
+  parts.push(
+    ...formatCategory("Nejdůležitější světové události", data.worldMonths),
+  );
   parts.push(
     ...formatCategory(
       "Nejdůležitější události v České republice",
-      nationalMonths,
+      data.nationalMonths,
     ),
   );
-  if (regionalMonths) {
-    parts.push(
-      ...formatCategory("Nejdůležitější události v kraji", regionalMonths),
-    );
+  parts.push(
+    ...formatCategory("Nejdůležitější události v kraji", data.regionalMonths),
+  );
+  if (data.elections) {
+    parts.push(...formatElections(data.elections));
   }
 
   return parts.join("\n");
+}
+
+/**
+ * Build a prompt for AI to generate only the "general" overview of elections.
+ * Actual results are taken from structured ČSÚ data — not generated by AI.
+ */
+export function buildElectionsGeneralPrompt(
+  municipalityName: string,
+  year: number,
+  wikiMentions: string[],
+  csuResultTitles: string[],
+): string {
+  const mentionsText = wikiMentions.map((t) => `- ${t}`).join("\n");
+  const resultsText =
+    csuResultTitles.length > 0
+      ? `\nDostupné výsledky pro obec:\n${csuResultTitles.map((t) => `- ${t}`).join("\n")}`
+      : "";
+
+  return `Napiš jeden souvislý odstavec shrnující, jaké volby se konaly v České republice v roce ${year} a které z nich se týkaly obce ${municipalityName}.
+
+Zmínky o volbách z Wikipedie:
+${mentionsText}
+${resultsText}
+
+Pravidla:
+- Formální kronikářský jazyk, minulý čas, česky.
+- Uveď přesné termíny konání voleb.
+- Pokud máš dostupné výsledky pro obec, zmíň, kterých voleb se obec účastnila.
+- NEVYMÝŠLEJ žádné výsledky, čísla ani procenta — ty budou doplněny ze strukturovaných dat.
+- Odpověz POUZE textem odstavce, žádné nadpisy, markdown ani JSON.`;
 }

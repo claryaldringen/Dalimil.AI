@@ -26,14 +26,19 @@ export async function POST(request: Request) {
   const container = getContainer();
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  // Extract text synchronously before returning
+  // Extract text and HTML synchronously before returning
   let rawText: string;
+  let html: string | null = null;
   try {
     const result = await container.documentExtractorService.extractText(
       buffer,
       file.type,
     );
     rawText = result.text;
+    html = await container.documentExtractorService.extractHtml(
+      buffer,
+      file.type,
+    );
   } catch {
     return NextResponse.json(
       { error: "Nepodařilo se extrahovat text z dokumentu" },
@@ -59,6 +64,9 @@ export async function POST(request: Request) {
     styleProcessingDetail: null,
   });
 
+  // Pass PDF buffer for outline-based section extraction
+  const pdfBuffer = file.type === "application/pdf" ? buffer : null;
+
   // Process in background
   after(async () => {
     await processStyleReference(
@@ -69,6 +77,8 @@ export async function POST(request: Request) {
       municipalityId,
       rawText,
       modelId,
+      html,
+      pdfBuffer,
     );
   });
 

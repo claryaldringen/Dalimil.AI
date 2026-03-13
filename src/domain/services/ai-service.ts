@@ -9,6 +9,7 @@ export interface GenerateDraftInput {
     date: Date | null;
     category: string | null;
     tags?: string[];
+    metadata?: Record<string, unknown> | null;
   }[];
   styleReference?: string;
   existingContent?: string;
@@ -31,6 +32,12 @@ export interface GenerateSectionInput {
   municipalityContext?: string | null;
   styleReference?: string;
   instructions?: string;
+  /** Per-section exemplars from the source chronicle. */
+  sectionExemplars?: { quote: string; purpose: string }[];
+  /** Characteristic phrases for this section. */
+  sectionTypicalPhrases?: string[];
+  /** Length guidance for this section. */
+  sectionLengthGuidance?: string;
 }
 
 export interface GenerateDraftResult {

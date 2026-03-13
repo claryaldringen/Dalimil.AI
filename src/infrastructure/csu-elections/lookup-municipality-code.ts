@@ -9,6 +9,35 @@ interface AresResponse {
 }
 
 /**
+ * Convert ARES kodOkresu (e.g. 3212) to NUTS LAU1 code (e.g. "CZ020C").
+ * Structure: first 2 digits → NUTS3 region prefix, last 2 digits → hex suffix.
+ */
+const KOD_OKRESU_PREFIX_TO_NUTS3: Record<number, string> = {
+  11: "CZ010", // Praha
+  32: "CZ020", // Středočeský
+  33: "CZ031", // Jihočeský
+  34: "CZ032", // Plzeňský
+  41: "CZ041", // Karlovarský
+  42: "CZ042", // Ústecký
+  51: "CZ051", // Liberecký
+  52: "CZ052", // Královéhradecký
+  53: "CZ053", // Pardubický
+  63: "CZ063", // Vysočina
+  64: "CZ064", // Jihomoravský
+  71: "CZ071", // Olomoucký
+  72: "CZ072", // Zlínský
+  80: "CZ080", // Moravskoslezský
+};
+
+function kodOkresuToNuts(kodOkresu: number): string | null {
+  const prefix = Math.floor(kodOkresu / 100);
+  const suffix = kodOkresu % 100;
+  const nuts3 = KOD_OKRESU_PREFIX_TO_NUTS3[prefix];
+  if (!nuts3) return null;
+  return nuts3 + suffix.toString(16).toUpperCase();
+}
+
+/**
  * Lookup municipality cisObce (kodObce) and nutsOkres from ARES API using ICO.
  * Falls back to volby.cz codebook if ICO is not available.
  */
@@ -43,9 +72,12 @@ async function lookupViaAres(
 
     if (!kodObce || !kodOkresu) return null;
 
+    const nutsOkres = kodOkresuToNuts(kodOkresu);
+    if (!nutsOkres) return null;
+
     return {
       cisObce: String(kodObce),
-      nutsOkres: String(kodOkresu),
+      nutsOkres,
     };
   } catch {
     return null;
@@ -90,6 +122,9 @@ async function lookupViaVolbyCz(
       }
 
       if (matches.length === 1) {
+        console.log(
+          `[lookupMunicipalityCode] Found cisObce=${matches[0]} via volby.cz, but nutsOkres unavailable (ARES lookup needed for election results)`,
+        );
         return { cisObce: matches[0], nutsOkres: "" };
       }
 

@@ -11,6 +11,8 @@ export async function processStyleReference(
   municipalityId: string,
   rawText: string,
   modelId: string,
+  html?: string | null,
+  pdfBuffer?: Buffer | null,
 ): Promise<void> {
   try {
     const styleProfile = await deps.styleProfileService.extractStyleProfile(
@@ -22,6 +24,8 @@ export async function processStyleReference(
           styleProcessingDetail: progress.detail,
         });
       },
+      html,
+      pdfBuffer,
     );
 
     await deps.municipalityRepository.update(municipalityId, {

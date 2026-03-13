@@ -94,6 +94,7 @@ export async function prepareChronicleGeneration(
       date: item.date,
       category: item.category,
       tags: item.tags,
+      metadata: item.metadata,
     })),
     styleReference: municipality.chronicleStyleText ?? undefined,
     existingContent,

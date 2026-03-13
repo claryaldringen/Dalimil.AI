@@ -26,6 +26,7 @@ import { RssProvider } from "@/infrastructure/news/rss-provider";
 import { NewsFilterServiceImpl } from "@/infrastructure/ai/news-filter-service-impl";
 import { ContextDiscoveryServiceImpl } from "@/infrastructure/ai/context-discovery-service-impl";
 import { ChmuApiServiceImpl } from "@/infrastructure/chmu/chmu-api-service";
+import { StatniPokladnaService } from "@/infrastructure/budget/statni-pokladna-service";
 import type { UserRepository } from "@/domain/repositories/user-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
@@ -54,6 +55,7 @@ import type {
   NewsFilterService,
   ContextDiscoveryService,
   ChmuService,
+  BudgetService,
 } from "@/domain/services";
 
 export interface Container {
@@ -84,6 +86,7 @@ export interface Container {
   newsFilterService: NewsFilterService;
   contextDiscoveryService: ContextDiscoveryService;
   chmuService: ChmuService;
+  budgetService: BudgetService;
 }
 
 let container: Container | null = null;
@@ -120,6 +123,7 @@ export function getContainer(): Container {
       newsFilterService: new NewsFilterServiceImpl(),
       contextDiscoveryService: new ContextDiscoveryServiceImpl(),
       chmuService: new ChmuApiServiceImpl(),
+      budgetService: new StatniPokladnaService(),
     };
   }
   return container;

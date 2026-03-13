@@ -3,7 +3,11 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { UserRepository } from "@/domain/repositories/user-repository";
-import type { ChmuService } from "@/domain/services/chmu-service";
+import type {
+  ChmuService,
+  WeatherObservation,
+  MeteoStation,
+} from "@/domain/services/chmu-service";
 import type { KnowledgeItem } from "@/domain/entities";
 
 interface FetchWeatherDeps {
@@ -29,6 +33,11 @@ const MONTH_NAMES = [
   "prosinec",
 ];
 
+/** Temperature elements that distinguish a climate station from precipitation-only. */
+const TEMP_ELEMENTS = new Set(["T", "TMA", "TMI"]);
+/** Max stations to probe when looking for one with temperature data. */
+const MAX_STATION_PROBES = 5;
+
 function computeWeatherHash(
   stationId: string,
   year: number,
@@ -44,6 +53,47 @@ function computeWeatherHash(
 export interface FetchWeatherResult {
   created: number;
   skipped: number;
+}
+
+/**
+ * Find the nearest climate station that has temperature data (T/TMA/TMI).
+ * Probes up to MAX_STATION_PROBES nearby stations by fetching one month
+ * and checking if temperature elements are present.
+ */
+async function findClimateStation(
+  chmuService: ChmuService,
+  baseStation: MeteoStation,
+  year: number,
+  excludeId: string,
+): Promise<{ station: MeteoStation; stationName: string } | null> {
+  const allStations = await chmuService.fetchMeteoStations();
+
+  // Sort by distance from base station (Haversine approximation via lat/lon diff)
+  const candidates = allStations
+    .filter((s) => s.id !== excludeId)
+    .map((s) => ({
+      station: s,
+      dist:
+        Math.abs(s.lat - baseStation.lat) + Math.abs(s.lon - baseStation.lon),
+    }))
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, MAX_STATION_PROBES);
+
+  for (const { station } of candidates) {
+    try {
+      const obs = await chmuService.fetchDailyWeather(station.id, year, 1);
+      const hasTemp = obs.some((o) => TEMP_ELEMENTS.has(o.element));
+      if (hasTemp) {
+        console.log(
+          `[weather] Auto-discovered climate station: ${station.name} (${station.id})`,
+        );
+        return { station, stationName: station.name };
+      }
+    } catch {
+      // Station has no data for this year, skip
+    }
+  }
+  return null;
 }
 
 export async function fetchWeather(
@@ -76,6 +126,10 @@ export async function fetchWeather(
   let created = 0;
   let skipped = 0;
 
+  // Discover supplementary climate station if primary lacks temperature
+  let climateStationId: string | null = null;
+  let climateStationName: string | null = null;
+
   for (const month of monthsToFetch) {
     const hash = computeWeatherHash(config.stationId, year, month);
 
@@ -89,68 +143,90 @@ export async function fetchWeather(
       continue;
     }
 
-    let observations;
+    // Fetch from configured station
+    let observations: WeatherObservation[] = [];
     try {
       observations = await deps.chmuService.fetchDailyWeather(
         config.stationId,
         year,
         month,
       );
-    } catch {
-      continue; // Skip months with no data
+    } catch (err) {
+      console.warn(
+        `[weather] Failed to fetch ${year}-${String(month).padStart(2, "0")} for station ${config.stationId}:`,
+        err instanceof Error ? err.message : err,
+      );
+      continue;
     }
 
     if (observations.length === 0) continue;
 
+    // Auto-discover climate station on first month if primary lacks temperature
+    const hasTemp = observations.some((o) => TEMP_ELEMENTS.has(o.element));
+    if (!hasTemp && climateStationId === undefined) {
+      // This will only run once (for the very first month processed)
+      climateStationId = null; // mark as "tried"
+    }
+    if (!hasTemp && climateStationId === null && month === monthsToFetch[0]) {
+      // Find station metadata for the configured station to get its coordinates
+      const allStations = await deps.chmuService.fetchMeteoStations();
+      const baseStation = allStations.find((s) => s.id === config.stationId);
+      if (baseStation) {
+        const found = await findClimateStation(
+          deps.chmuService,
+          baseStation,
+          year,
+          config.stationId,
+        );
+        if (found) {
+          climateStationId = found.station.id;
+          climateStationName = found.stationName;
+        }
+      }
+    }
+
+    // Merge temperature data from climate station if available
+    if (!hasTemp && climateStationId) {
+      try {
+        const tempObs = await deps.chmuService.fetchDailyWeather(
+          climateStationId,
+          year,
+          month,
+        );
+        // Only merge temperature-related elements
+        const tempData = tempObs.filter((o) => TEMP_ELEMENTS.has(o.element));
+        observations.push(...tempData);
+      } catch {
+        // Climate station failed for this month, continue with precipitation only
+      }
+    }
+
     // Compute monthly summary
-    const temps = observations.filter((o) => o.element === "T");
-    const maxTemps = observations.filter((o) => o.element === "TMA");
-    const minTemps = observations.filter((o) => o.element === "TMI");
-    const precip = observations.filter((o) => o.element === "SRA");
-    const snow = observations.filter((o) => o.element === "SNO");
-    const windGusts = observations.filter((o) => o.element === "Fmax");
-
-    const avg = (arr: number[]) =>
-      arr.length
-        ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10
-        : null;
-    const max = (arr: { value: number; date: string }[]) =>
-      arr.length ? arr.reduce((a, b) => (b.value > a.value ? b : a)) : null;
-    const min = (arr: { value: number; date: string }[]) =>
-      arr.length ? arr.reduce((a, b) => (b.value < a.value ? b : a)) : null;
-
-    const avgTemp = avg(temps.map((o) => o.value));
-    const maxTempEntry = max(
-      maxTemps.map((o) => ({ value: o.value, date: o.date })),
-    );
-    const minTempEntry = min(
-      minTemps.map((o) => ({ value: o.value, date: o.date })),
-    );
-    const totalPrecip = precip.length
-      ? Math.round(precip.reduce((s, o) => s + o.value, 0) * 10) / 10
-      : null;
-    const maxSnow = snow.length ? Math.max(...snow.map((o) => o.value)) : null;
-    const maxGust = max(
-      windGusts.map((o) => ({ value: o.value, date: o.date })),
-    );
+    const summary = computeMonthlySummary(observations);
 
     // Build content text
     const parts: string[] = [];
-    if (avgTemp !== null) {
-      let tempText = `Průměrná teplota ${avgTemp}°C`;
-      if (minTempEntry)
-        tempText += ` (min ${minTempEntry.value}°C dne ${formatCzDate(minTempEntry.date)})`;
-      if (maxTempEntry)
-        tempText += `, max ${maxTempEntry.value}°C dne ${formatCzDate(maxTempEntry.date)}`;
+    if (summary.avgTemp !== null) {
+      let tempText = `Průměrná teplota ${summary.avgTemp}°C`;
+      if (summary.minTempEntry)
+        tempText += ` (min ${summary.minTempEntry.value}°C dne ${formatCzDate(summary.minTempEntry.date)})`;
+      if (summary.maxTempEntry)
+        tempText += `, max ${summary.maxTempEntry.value}°C dne ${formatCzDate(summary.maxTempEntry.date)}`;
       parts.push(tempText + ".");
     }
-    if (totalPrecip !== null) parts.push(`Celkové srážky ${totalPrecip} mm.`);
-    if (maxSnow !== null && maxSnow > 0)
-      parts.push(`Sněhová pokrývka max ${maxSnow} cm.`);
-    if (maxGust) parts.push(`Maximální náraz větru ${maxGust.value} m/s.`);
+    if (summary.totalPrecip !== null)
+      parts.push(`Celkové srážky ${summary.totalPrecip} mm.`);
+    if (summary.maxSnow !== null && summary.maxSnow > 0)
+      parts.push(`Sněhová pokrývka max ${summary.maxSnow} cm.`);
+    if (summary.maxGust)
+      parts.push(`Maximální náraz větru ${summary.maxGust.value} m/s.`);
 
     const mm = String(month).padStart(2, "0");
     const lastDay = new Date(year, month, 0).getDate();
+
+    const stationLabel = climateStationId
+      ? `${config.stationName} + ${climateStationName}`
+      : config.stationName;
 
     const item: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt"> = {
       municipalityId,
@@ -171,18 +247,24 @@ export async function fetchWeather(
       metadata: {
         stationId: config.stationId,
         stationName: config.stationName,
-        ...(avgTemp !== null && { avgTemp }),
-        ...(minTempEntry && {
-          minTemp: minTempEntry.value,
-          minTempDate: minTempEntry.date,
+        ...(climateStationId && {
+          climateStationId,
+          climateStationName,
         }),
-        ...(maxTempEntry && {
-          maxTemp: maxTempEntry.value,
-          maxTempDate: maxTempEntry.date,
+        ...(summary.avgTemp !== null && { avgTemp: summary.avgTemp }),
+        ...(summary.minTempEntry && {
+          minTemp: summary.minTempEntry.value,
+          minTempDate: summary.minTempEntry.date,
         }),
-        ...(totalPrecip !== null && { totalPrecipitation: totalPrecip }),
-        ...(maxSnow !== null && { maxSnowDepth: maxSnow }),
-        ...(maxGust && { maxWindGust: maxGust.value }),
+        ...(summary.maxTempEntry && {
+          maxTemp: summary.maxTempEntry.value,
+          maxTempDate: summary.maxTempEntry.date,
+        }),
+        ...(summary.totalPrecip !== null && {
+          totalPrecipitation: summary.totalPrecip,
+        }),
+        ...(summary.maxSnow !== null && { maxSnowDepth: summary.maxSnow }),
+        ...(summary.maxGust && { maxWindGust: summary.maxGust.value }),
       },
       createdBy,
     };
@@ -198,6 +280,39 @@ export async function fetchWeather(
   });
 
   return { created, skipped };
+}
+
+function computeMonthlySummary(observations: WeatherObservation[]) {
+  const temps = observations.filter((o) => o.element === "T");
+  const maxTemps = observations.filter((o) => o.element === "TMA");
+  const minTemps = observations.filter((o) => o.element === "TMI");
+  const precip = observations.filter((o) => o.element === "SRA");
+  const snow = observations.filter((o) => o.element === "SNO");
+  const windGusts = observations.filter((o) => o.element === "Fmax");
+
+  const avg = (arr: number[]) =>
+    arr.length
+      ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10
+      : null;
+  const findMax = (arr: { value: number; date: string }[]) =>
+    arr.length ? arr.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+  const findMin = (arr: { value: number; date: string }[]) =>
+    arr.length ? arr.reduce((a, b) => (b.value < a.value ? b : a)) : null;
+
+  return {
+    avgTemp: avg(temps.map((o) => o.value)),
+    maxTempEntry: findMax(
+      maxTemps.map((o) => ({ value: o.value, date: o.date })),
+    ),
+    minTempEntry: findMin(
+      minTemps.map((o) => ({ value: o.value, date: o.date })),
+    ),
+    totalPrecip: precip.length
+      ? Math.round(precip.reduce((s, o) => s + o.value, 0) * 10) / 10
+      : null,
+    maxSnow: snow.length ? Math.max(...snow.map((o) => o.value)) : null,
+    maxGust: findMax(windGusts.map((o) => ({ value: o.value, date: o.date }))),
+  };
 }
 
 function formatCzDate(isoDate: string): string {

@@ -10,8 +10,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, Globe, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { Loader2, Globe } from "lucide-react";
+import { ProgressBar } from "@/components/ui/progress-bar";
 
 interface CrawlJob {
   id: string;
@@ -25,29 +25,6 @@ interface CrawlJob {
   completedAt: string | null;
   createdAt: string;
 }
-
-const STATUS_CONFIG = {
-  pending: {
-    label: "Čeká na spuštění",
-    variant: "secondary" as const,
-    icon: Clock,
-  },
-  running: {
-    label: "Probíhá skenování",
-    variant: "default" as const,
-    icon: Loader2,
-  },
-  completed: {
-    label: "Dokončeno",
-    variant: "outline" as const,
-    icon: CheckCircle2,
-  },
-  failed: {
-    label: "Chyba",
-    variant: "destructive" as const,
-    icon: XCircle,
-  },
-};
 
 export function CrawlStatusCard() {
   const [job, setJob] = useState<CrawlJob | null>(null);
@@ -101,9 +78,6 @@ export function CrawlStatusCard() {
   if (loading) return null;
 
   const isRunning = job?.status === "running" || job?.status === "pending";
-  const config = job ? STATUS_CONFIG[job.status] : null;
-  const StatusIcon = config?.icon;
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -134,23 +108,31 @@ export function CrawlStatusCard() {
       <CardContent>
         {job ? (
           <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              {StatusIcon && (
-                <StatusIcon
-                  className={`h-4 w-4 ${job.status === "running" ? "animate-spin" : ""}`}
+            {job.completedAt && (
+              <span className="text-muted-foreground text-xs">
+                {new Date(job.completedAt).toLocaleString("cs-CZ")}
+              </span>
+            )}
+            {job.status === "running" && (
+              <div className="space-y-1">
+                <ProgressBar
+                  value={
+                    job.pagesDiscovered > 0
+                      ? Math.round(
+                          (job.pagesCrawled / job.pagesDiscovered) * 100,
+                        )
+                      : 0
+                  }
+                  label={`Zpracováno ${job.pagesCrawled} stránek`}
+                  sublabel={`Nalezeno ${job.itemsExtracted} událostí`}
+                  active
                 />
-              )}
-              <Badge variant={config?.variant}>{config?.label}</Badge>
-              {job.completedAt && (
-                <span className="text-muted-foreground text-xs">
-                  {new Date(job.completedAt).toLocaleString("cs-CZ")}
-                </span>
-              )}
-            </div>
-            {(job.status === "running" || job.status === "completed") && (
+              </div>
+            )}
+            {job.status === "completed" && (
               <p className="text-muted-foreground text-sm">
-                Zpracováno {job.pagesCrawled}/{job.pagesDiscovered} stránek,
-                nalezeno {job.itemsExtracted} událostí
+                Zpracováno {job.pagesCrawled} stránek, nalezeno{" "}
+                {job.itemsExtracted} událostí
               </p>
             )}
             {job.status === "failed" && job.errorMessage && (

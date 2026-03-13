@@ -84,7 +84,20 @@ interface PartyCodebook {
   [kstrana: number]: string;
 }
 
+function extractPartyName(s: Record<string, unknown>, code: number): string {
+  return (
+    (s.NAZEV_STRANY as string) ??
+    (s.ZKRATKA as string) ??
+    (s.NAZ_STR as string) ??
+    (s.nazev_strany as string) ??
+    (s.zkratka as string) ??
+    (s.naz_str as string) ??
+    `Strana ${code}`
+  );
+}
+
 async function fetchPartyCodebook(resultsUrl: string): Promise<PartyCodebook> {
+  // Try XML codebook at sibling path (works for appdata-based elections)
   const url = siblingUrl(resultsUrl, "kstrana.xml");
   try {
     const xml = await fetchXml(url);
@@ -93,20 +106,117 @@ async function fetchPartyCodebook(resultsUrl: string): Promise<PartyCodebook> {
 
     const strany = findArray(parsed, "STRANA");
     for (const s of strany) {
-      const code = Number(s.KSTRANA ?? s.kstrana);
-      const name =
-        (s.NAZEV_STRANY as string) ??
-        (s.ZKRATKA as string) ??
-        (s.nazev_strany as string) ??
-        (s.zkratka as string) ??
-        `Strana ${code}`;
+      const code = Number(s.KSTRANA ?? s.kstrana ?? s.ESTRANA ?? s.estrana);
+      const name = extractPartyName(s, code);
       if (!isNaN(code)) {
         codebook[code] = name;
       }
     }
+    if (Object.keys(codebook).length > 0) return codebook;
+  } catch {
+    // XML codebook not available — try fallbacks
+  }
+
+  // Fallback: try vysledky.xml (aggregate results contain STRANA with NAZ_STR)
+  // Works for regional elections (kz) where kstrana.xml doesn't exist
+  try {
+    const vysledkyUrl = resultsUrl.replace(
+      /\/okresy\/vysledky_okres_[^/]+\.xml$/,
+      "/vysledky.xml",
+    );
+    if (vysledkyUrl !== resultsUrl) {
+      const xml = await fetchXml(vysledkyUrl);
+      const parsed = xmlParser.parse(xml);
+      const codebook: PartyCodebook = {};
+
+      const strany = findArray(parsed, "STRANA");
+      for (const s of strany) {
+        const code = Number(s.KSTRANA ?? s.kstrana ?? s.ESTRANA ?? s.estrana);
+        const name = extractPartyName(s, code);
+        if (!isNaN(code) && !codebook[code]) {
+          codebook[code] = name;
+        }
+      }
+      if (Object.keys(codebook).length > 0) {
+        console.log(
+          `[csu-elections] Loaded ${Object.keys(codebook).length} party names from vysledky.xml`,
+        );
+        return codebook;
+      }
+    }
+  } catch {
+    // vysledky.xml not available — try HTML fallback
+  }
+
+  // Last resort: parse party names from HTML results page (for EP and PLS-based endpoints)
+  return fetchPartyCodebookFromHtml(resultsUrl);
+}
+
+/**
+ * Parse party names from the volby.cz HTML results page.
+ * Works for EP elections where no XML codebook is available.
+ */
+async function fetchPartyCodebookFromHtml(
+  resultsUrl: string,
+): Promise<PartyCodebook> {
+  try {
+    // Derive the HTML results page URL from the XML endpoint
+    // e.g. /pls/ep2024/vysledky_okres?nuts=CZ020C → /pls/ep2024/ep11?xjazyk=CZ&xkraj=0
+    // e.g. /appdata/kz2024/... → /pls/kz2024/kz11?xjazyk=CZ&xkraj=0
+    const match = resultsUrl.match(/\/(ep|kz|ps|prez)(\d{4})\//);
+    if (!match) return {};
+
+    const [, type, year] = match;
+    const prefix =
+      type === "ep"
+        ? "ep"
+        : type === "kz"
+          ? "kz"
+          : type === "ps"
+            ? "ps"
+            : "prez";
+    const htmlUrl = `https://www.volby.cz/pls/${type}${year}/${prefix}11?xjazyk=CZ&xkraj=0`;
+
+    const res = await fetch(htmlUrl, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { "User-Agent": "DalimilAI/1.0 (obecni-kronika)" },
+    });
+    if (!res.ok) return {};
+
+    const html = await res.text();
+    const codebook: PartyCodebook = {};
+
+    // Parse numbered rows: party number in t1sb1 column, name in t1sb2 column
+    const rowRegex =
+      /<td[^>]*headers="t1sa1 t1sb1"[^>]*>\s*(\d+)\s*<\/td>\s*<td[^>]*headers="t1sa1 t1sb2"[^>]*>([^<]+)<\/td>/g;
+    let m;
+    while ((m = rowRegex.exec(html)) !== null) {
+      const code = Number(m[1]);
+      const name = m[2].trim();
+      if (!isNaN(code) && name) {
+        codebook[code] = name;
+      }
+    }
+
+    // Also parse t2 table (second half of parties on EP/KZ pages)
+    const t2Regex =
+      /<td[^>]*headers="t2sa1 t2sb1"[^>]*>\s*(\d+)\s*<\/td>\s*<td[^>]*headers="t2sa1 t2sb2"[^>]*>([^<]+)<\/td>/g;
+    while ((m = t2Regex.exec(html)) !== null) {
+      const code = Number(m[1]);
+      const name = m[2].trim();
+      if (!isNaN(code) && name) {
+        codebook[code] = name;
+      }
+    }
+
+    if (Object.keys(codebook).length > 0) {
+      console.log(
+        `[csu-elections] Loaded ${Object.keys(codebook).length} party names from HTML`,
+      );
+    }
     return codebook;
   } catch (err) {
-    console.log(`[csu-elections] Party codebook not available: ${err}`);
+    console.log(`[csu-elections] HTML party codebook fallback failed: ${err}`);
     return {};
   }
 }
@@ -328,7 +438,10 @@ function extractMunicipalityResult(
   );
 
   const parties: ElectionPartyResult[] = hlasyStrana.map((hs) => {
-    const kstrana = Number(hs.KSTRANA ?? hs.kstrana ?? 0);
+    // EP elections use ESTRANA, regional/parliamentary use KSTRANA
+    const kstrana = Number(
+      hs.KSTRANA ?? hs.kstrana ?? hs.ESTRANA ?? hs.estrana ?? 0,
+    );
     const votes = Number(
       hs.HLASY ?? hs.hlasy ?? hs.POCHLASU ?? hs.pochlasu ?? 0,
     );

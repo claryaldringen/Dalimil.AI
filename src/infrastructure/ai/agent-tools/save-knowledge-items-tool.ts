@@ -14,12 +14,31 @@ export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
             content: z.string().describe("Podrobný popis / obsah"),
             type: z
               .enum(["event", "fact", "statistic", "document_excerpt"])
-              .optional()
-              .describe("Typ položky (výchozí: event)"),
+              .describe(
+                "Typ položky. event = událost, fact = faktický údaj, statistic = číselný údaj, document_excerpt = výňatek z dokumentu",
+              ),
             category: z
-              .string()
-              .optional()
-              .describe("Kategorie (např. kultura, sport, obec)"),
+              .enum([
+                "zastupitelstvo",
+                "urad",
+                "hospodareni",
+                "finance",
+                "podnikani",
+                "stavby",
+                "infrastruktura",
+                "kultura",
+                "sport",
+                "vzdelavani",
+                "socialni",
+                "zivotni_prostredi",
+                "volby",
+                "demographics",
+                "population",
+                "ostatni",
+              ])
+              .describe(
+                "Kategorie určuje sekci kroniky: zastupitelstvo/urad = Obecní záležitosti, hospodareni/finance = Hospodaření, podnikani = Průmysl a obchod, stavby/infrastruktura = Výstavba a doprava, kultura/sport/vzdelavani/socialni/zivotni_prostredi = Veřejný život, volby = Úvod-volby, demographics/population = Pohyb obyvatelstva, ostatni = Různé",
+              ),
             date: z.string().optional().describe("Datum ve formátu YYYY-MM-DD"),
           }),
         )
@@ -31,12 +50,12 @@ export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
           municipalityId: ctx.municipalityId,
           title: item.title.slice(0, 200),
           content: item.content,
-          type: (item.type ?? "event") as
+          type: item.type as
             | "event"
             | "fact"
             | "statistic"
             | "document_excerpt",
-          category: item.category ?? null,
+          category: item.category,
           sourceType: "manual" as const,
           sourceId: null,
           sourceUrl: null,

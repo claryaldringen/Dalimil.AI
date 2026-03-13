@@ -64,6 +64,18 @@ export class DocumentExtractorServiceImpl implements DocumentExtractorService {
     }
   }
 
+  async extractHtml(file: Buffer, mimeType: string): Promise<string | null> {
+    if (
+      mimeType ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ) {
+      const result = await mammoth.convertToHtml({ buffer: file });
+      return result.value;
+    }
+    // PDF and plain text don't have native heading structure
+    return null;
+  }
+
   private async extractFromDocx(
     file: Buffer,
   ): Promise<{ text: string; method: "parse" }> {

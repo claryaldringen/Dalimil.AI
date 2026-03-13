@@ -66,6 +66,10 @@ export function ChronicleWizard() {
     }
   }, [currentIndex]);
 
+  const handleYearChange = useCallback((year: number) => {
+    setData((prev) => ({ ...prev, year }));
+  }, []);
+
   const handlePreparationReady = useCallback(
     (preparationId: string) => {
       setData((prev) => ({ ...prev, preparationId }));
@@ -163,7 +167,8 @@ export function ChronicleWizard() {
         <CardContent className="pt-6">
           {currentStep === "prepare" && (
             <DataPreparationStep
-              year={data.year}
+              initialYear={data.year}
+              onYearChange={handleYearChange}
               onReady={handlePreparationReady}
               onSkip={handlePreparationSkip}
             />

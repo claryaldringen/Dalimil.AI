@@ -43,7 +43,7 @@ const JUNK_TITLES =
 
 // URL paths/params that contain only static/administrative content (not chronicle-worthy)
 const SKIP_URL_PATHS =
-  /\/(gdpr|povinne-informace|e-podatelna|pristupnost|prohlaseni-o-pristupnosti|rss|cookies?|kontakt\/kontakt)\b/i;
+  /\/(gdpr|e-podatelna|pristupnost|prohlaseni-o-pristupnosti|rss|cookies?|kontakt\/kontakt)\b/i;
 const SKIP_URL_PARAMS = /[?&](mapa-webu|hledej|zmena-vzhledu|tisk)=/i;
 
 export class ContentExtractorServiceImpl implements ContentExtractorService {
@@ -317,9 +317,9 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
     // Skip generic pages (home, contact, etc.)
     if (/^(úvod|home|hlavní|kontakt|mapa|sitemap)/i.test(title)) return;
 
-    // Get the body content after h1
+    // Get the body content after h1 — use full text extraction (not just <p>)
     const afterH1 = html.slice(h1Match.index! + h1Match[0].length);
-    const description = this.extractTextContent(afterH1, 800);
+    const description = this.extractAllText(afterH1, 800);
 
     // Only add if there's meaningful content
     if (!description || description.length < 20) return;
@@ -391,20 +391,46 @@ export class ContentExtractorServiceImpl implements ContentExtractorService {
     return null;
   }
 
+  /**
+   * Extract text from arbitrary HTML — handles WYSIWYG content, <dl>, <div>,
+   * bare text, tables used for layout, etc. Removes boilerplate and non-content
+   * elements before extracting.
+   */
+  private extractAllText(html: string, maxLen: number): string | null {
+    // Remove elements that never contain useful content
+    const cleaned = html
+      .replace(
+        /<(script|style|nav|header|footer|aside|form|iframe|noscript)[^>]*>[\s\S]*?<\/\1>/gi,
+        "",
+      )
+      .replace(/<!--[\s\S]*?-->/g, "");
+
+    // Strip all tags and get clean text
+    const text = this.stripTags(cleaned);
+
+    return text.length > 5 ? text.slice(0, maxLen) : null;
+  }
+
   private stripTags(html: string): string {
-    return html
-      .replace(/<br\s*\/?>/gi, " ")
-      .replace(/<[^>]+>/g, "")
-      .replace(/&nbsp;/gi, " ")
-      .replace(/&amp;/gi, "&")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">")
-      .replace(/&quot;/gi, '"')
-      .replace(/&middot;/gi, "·")
-      .replace(/&ndash;/gi, "–")
-      .replace(/&#\d+;/g, "")
-      .replace(/Slunce (vychází|zapadá).*$/i, "")
-      .replace(/\s+/g, " ")
-      .trim();
+    return (
+      html
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, '"')
+        .replace(/&middot;/gi, "·")
+        .replace(/&ndash;/gi, "–")
+        .replace(/&#\d+;/g, "")
+        .replace(/Slunce (vychází|zapadá).*$/i, "")
+        // Strip common Czech municipal website footer boilerplate
+        .replace(/Oficiální stránky[\s\S]*$/i, "")
+        .replace(/©\s*\d{4}\s*Provozovatel[\s\S]*$/i, "")
+        .replace(/Poslední aktualizace[\s\S]*$/i, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    );
   }
 }

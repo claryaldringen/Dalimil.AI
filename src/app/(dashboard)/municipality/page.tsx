@@ -53,6 +53,7 @@ function formatJsonForDisplay(raw: string | null): string {
 
 const STYLE_STEP_LABELS: Record<string, string> = {
   extracting: "Extrahuji text z dokumentu",
+  sections: "Rozpoznávám sekce kroniky",
   analyzing: "Analyzuji kronikářský styl",
   merging: "Sjednocuji stylové profily",
   saving: "Ukládám profil",
@@ -68,6 +69,11 @@ function getStyleStepLabel(
     const [cur, tot] = detail.split("/");
     if (tot && Number(tot) > 1) return `${base} (část ${cur} z ${tot})`;
   }
+  if (step === "sections" && detail) {
+    return detail === "enriching"
+      ? "Obohacuji sekce popisky a klíčovými výrazy"
+      : base;
+  }
   return base;
 }
 
@@ -78,13 +84,15 @@ function getStyleTargetProgress(
   if (!step) return 0;
   switch (step) {
     case "extracting":
-      return 8;
+      return 5;
+    case "sections":
+      return detail === "enriching" ? 18 : 10;
     case "analyzing": {
-      if (!detail) return 15;
+      if (!detail) return 25;
       const [cur, tot] = detail.split("/").map(Number);
-      if (!tot || tot < 1) return 15;
-      const sliceSize = 60 / tot;
-      return Math.round(10 + (cur - 1) * sliceSize + sliceSize * 0.1);
+      if (!tot || tot < 1) return 25;
+      const sliceSize = 50 / tot;
+      return Math.round(20 + (cur - 1) * sliceSize + sliceSize * 0.1);
     }
     case "merging":
       return 78;
@@ -443,10 +451,17 @@ export default function MunicipalityPage() {
   function renderStyleSteps() {
     const steps = [
       { key: "extracting", label: "Extrakce" },
+      { key: "sections", label: "Sekce" },
       { key: "analyzing", label: "Analýza" },
       { key: "saving", label: "Uložení" },
     ];
-    const stepOrder = ["extracting", "analyzing", "merging", "saving"];
+    const stepOrder = [
+      "extracting",
+      "sections",
+      "analyzing",
+      "merging",
+      "saving",
+    ];
     const currentIdx = stepOrder.indexOf(styleStep ?? "");
 
     return (
@@ -456,7 +471,8 @@ export default function MunicipalityPage() {
           const isDone = currentIdx > thisIdx;
           const isActive =
             s.key === styleStep ||
-            (s.key === "analyzing" && styleStep === "merging");
+            (s.key === "analyzing" && styleStep === "merging") ||
+            (s.key === "sections" && styleStep === "sections");
 
           return (
             <div key={s.key} className="flex items-center gap-1.5">
@@ -494,6 +510,9 @@ export default function MunicipalityPage() {
             <div className="flex items-center gap-2">
               {styleStep === "extracting" && (
                 <FileText className="h-4 w-4 text-blue-500" />
+              )}
+              {styleStep === "sections" && (
+                <FileText className="h-4 w-4 text-green-500" />
               )}
               {(styleStep === "analyzing" || styleStep === "merging") && (
                 <Brain className="h-4 w-4 text-purple-500" />

@@ -2,6 +2,7 @@ import type { MunicipalityContext } from "@/domain/value-objects/municipality-co
 
 export type StyleProcessingStep =
   | "extracting"
+  | "sections"
   | "analyzing"
   | "merging"
   | "saving"

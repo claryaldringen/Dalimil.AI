@@ -18,6 +18,7 @@ export interface ToolContext {
   documentProcessorService: Container["documentProcessorService"];
   fileStorageService: Container["fileStorageService"];
   aiService: Container["aiService"];
+  budgetService: Container["budgetService"];
 }
 
 // Re-export all tool creators
@@ -28,3 +29,4 @@ export { createAnalyzeCrawledDataTool } from "./analyze-crawled-data-tool";
 export { createExtractFromUrlTool } from "./extract-from-url-tool";
 export { createSaveKnowledgeItemsTool } from "./save-knowledge-items-tool";
 export { createGetSectionCoverageTool } from "./get-section-coverage-tool";
+export { createFetchBudgetTool } from "./fetch-budget-tool";
