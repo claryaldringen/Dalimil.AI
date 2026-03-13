@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import {
   Select,
   SelectContent,
@@ -12,17 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Loader2,
-  Send,
-  SkipForward,
-  Sparkles,
-  Check,
-  Play,
-  Bot,
-  User,
-  ArrowUp,
-} from "lucide-react";
+import { SkipForward, Sparkles, Play, Bot, User, ArrowUp } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
@@ -42,14 +32,7 @@ interface DataPreparationStepProps {
   onSkip: () => void;
 }
 
-/** Auto-fetch tool steps with Czech labels. */
-const TOOL_STEPS = [
-  { tool: "fetchWikipediaEvents", label: "Stahování událostí z Wikipedie" },
-  { tool: "fetchWeather", label: "Stahování počasí" },
-  { tool: "fetchElectionResults", label: "Stahování volebních výsledků" },
-  { tool: "fetchBudget", label: "Stahování rozpočtu obce" },
-  { tool: "analyzeCrawledData", label: "Analýza pokrytí sekcí" },
-] as const;
+// TOOL_STEPS removed — progress is now driven by server events
 
 function getYearOptions(): number[] {
   const currentYear = new Date().getFullYear();
@@ -164,136 +147,24 @@ interface AutoFetchResult {
   coverageContext: string;
 }
 
-function useAutoFetch(
-  year: number,
-  onComplete: (result: AutoFetchResult) => void,
-) {
-  const [completedTools, setCompletedTools] = useState<Set<string>>(new Set());
-  const [activeTool, setActiveTool] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const hasStarted = useRef(false);
+const STEP_LABELS: Record<string, string> = {
+  init: "Kontroluji dostupná data…",
+  wikipedia: "Stahuji události z Wikipedie…",
+  weather: "Stahuji data o počasí…",
+  elections: "Stahuji volební výsledky…",
+  budget: "Stahuji rozpočet obce…",
+  population: "Stahuji demografická data z ČSÚ…",
+  finalize: "Vyhodnocuji pokrytí sekcí…",
+};
 
-  useEffect(() => {
-    if (hasStarted.current) return;
-    hasStarted.current = true;
-
-    const abortController = new AbortController();
-
-    (async () => {
-      try {
-        const response = await fetch("/api/chronicle/prepare/auto-fetch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ year }),
-          signal: abortController.signal,
-        });
-
-        if (!response.ok) {
-          setError(`Chyba serveru: ${response.status}`);
-          return;
-        }
-
-        const reader = response.body?.getReader();
-        if (!reader) return;
-
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let coverage: CoverageSection[] = [];
-        let preparationId = "";
-
-        // Build coverage context string for the chat model
-        const contextParts: string[] = [];
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const jsonStr = line.slice(6).trim();
-            if (!jsonStr) continue;
-
-            try {
-              const event = JSON.parse(jsonStr);
-
-              if (event.step && event.status === "running") {
-                setActiveTool(event.step);
-              }
-
-              if (event.step && event.status === "done") {
-                setCompletedTools((prev) => new Set([...prev, event.step]));
-                setActiveTool(null);
-                contextParts.push(
-                  `${event.step}: completed` +
-                    (event.created != null
-                      ? ` (${event.created} items created)`
-                      : ""),
-                );
-              }
-
-              if (event.step && event.status === "error") {
-                setCompletedTools((prev) => new Set([...prev, event.step]));
-                setActiveTool(null);
-                contextParts.push(
-                  `${event.step}: error — ${event.message ?? "unknown"}`,
-                );
-              }
-
-              if (event.type === "coverage") {
-                coverage = event.sections;
-                contextParts.push(
-                  `\nSection coverage:\n` +
-                    event.sections
-                      .map(
-                        (s: CoverageSection) =>
-                          `- ${s.name}: ${s.status} (${s.itemCount} items)`,
-                      )
-                      .join("\n"),
-                );
-              }
-
-              if (event.type === "complete") {
-                preparationId = event.preparationId;
-              }
-            } catch {
-              // Skip malformed JSON lines
-            }
-          }
-        }
-
-        if (preparationId) {
-          onComplete({
-            preparationId,
-            coverage,
-            coverageContext: contextParts.join("\n"),
-          });
-        }
-      } catch (e) {
-        if ((e as Error).name !== "AbortError") {
-          setError(e instanceof Error ? e.message : String(e));
-        }
-      }
-    })();
-
-    return () => abortController.abort();
-  }, [year, onComplete]);
-
-  const progressPercent = useMemo(() => {
-    let done = 0;
-    for (const step of TOOL_STEPS) {
-      if (completedTools.has(step.tool)) done++;
-    }
-    if (activeTool && TOOL_STEPS.some((s) => s.tool === activeTool)) {
-      return Math.round(((done + 0.5) / TOOL_STEPS.length) * 100);
-    }
-    return Math.round((done / TOOL_STEPS.length) * 100);
-  }, [completedTools, activeTool]);
-
-  return { completedTools, activeTool, progressPercent, error };
+async function callStep(year: number, step: string, preparationId?: string) {
+  const res = await fetch("/api/chronicle/prepare/auto-fetch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ year, step, preparationId }),
+  });
+  if (!res.ok) throw new Error(`Server error: ${res.status}`);
+  return res.json();
 }
 
 function AutoFetchScreen({
@@ -303,50 +174,106 @@ function AutoFetchScreen({
   year: number;
   onComplete: (result: AutoFetchResult) => void;
 }) {
-  const { completedTools, activeTool, progressPercent, error } = useAutoFetch(
-    year,
-    onComplete,
-  );
+  const [message, setMessage] = useState("Kontroluji dostupná data…");
+  const [progress, setProgress] = useState(5);
+  const [error, setError] = useState<string | null>(null);
+  const hasStarted = useRef(false);
+  const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Slowly creep progress toward a target during long-running steps
+  const creepTo = useCallback((target: number) => {
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = setInterval(() => {
+      setProgress((prev) => {
+        // Approach target asymptotically — never quite reach it
+        const remaining = target - prev;
+        if (remaining <= 0.5) return prev;
+        return prev + remaining * 0.08;
+      });
+    }, 500);
+  }, []);
+
+  const snapTo = useCallback((value: number) => {
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = null;
+    setProgress(value);
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (tickRef.current) clearInterval(tickRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (hasStarted.current) return;
+    hasStarted.current = true;
+
+    (async () => {
+      try {
+        // Step 1: Init — check what's missing
+        setMessage(STEP_LABELS.init);
+        creepTo(15);
+        const initResult = await callStep(year, "init");
+        const { preparationId, missing } = initResult as {
+          preparationId: string;
+          missing: string[];
+        };
+
+        if (missing.length === 0) {
+          setMessage("Všechna data jsou k dispozici.");
+          snapTo(80);
+        } else {
+          // Step 2: Fetch each missing source sequentially
+          const progressPerStep = 65 / missing.length;
+          for (let i = 0; i < missing.length; i++) {
+            const stepName = missing[i];
+            const stepStart = 15 + Math.round(i * progressPerStep);
+            const stepEnd = 15 + Math.round((i + 1) * progressPerStep);
+            setMessage(STEP_LABELS[stepName] ?? `Stahuji ${stepName}…`);
+            snapTo(stepStart);
+            creepTo(stepEnd);
+            try {
+              await callStep(year, stepName, preparationId);
+            } catch (e) {
+              console.error(`Fetch ${stepName} failed:`, e);
+              // Continue with other steps
+            }
+            snapTo(stepEnd);
+          }
+        }
+
+        // Step 3: Finalize — compute coverage
+        setMessage(STEP_LABELS.finalize);
+        snapTo(82);
+        creepTo(98);
+        const finalResult = await callStep(year, "finalize", preparationId);
+        const coverage = finalResult.coverage as CoverageSection[];
+
+        snapTo(100);
+        setMessage("Hotovo");
+
+        // Build coverage context for the chat model
+        const coverageContext = coverage
+          .map((s) => `- ${s.name}: ${s.status} (${s.itemCount} items)`)
+          .join("\n");
+
+        onComplete({
+          preparationId,
+          coverage,
+          coverageContext: `Section coverage:\n${coverageContext}`,
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+  }, [year, onComplete]);
 
   return (
-    <div className="flex flex-col items-center gap-6 py-8">
-      <div className="text-center">
-        <h2 className="text-lg font-semibold">Stahování dat</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Automaticky stahuji dostupná data pro kroniku za rok {year}.
-        </p>
-      </div>
-
-      <div className="w-full max-w-md space-y-3">
-        <Progress value={progressPercent} className="h-1.5" />
-        <div className="space-y-1">
-          {TOOL_STEPS.map((step) => {
-            const isDone = completedTools.has(step.tool);
-            const isActive = activeTool === step.tool;
-            return (
-              <div
-                key={step.tool}
-                className={cn(
-                  "flex items-center gap-2 text-sm",
-                  isDone
-                    ? "text-foreground"
-                    : isActive
-                      ? "text-foreground font-medium"
-                      : "text-muted-foreground",
-                )}
-              >
-                {isDone ? (
-                  <Check className="h-3.5 w-3.5 text-green-600" />
-                ) : isActive ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <span className="h-3.5 w-3.5" />
-                )}
-                <span>{step.label}</span>
-              </div>
-            );
-          })}
-        </div>
+    <div className="flex flex-col items-center gap-6 py-12">
+      <div className="w-full max-w-md">
+        <ProgressBar value={progress} label={message} active={progress < 100} />
       </div>
 
       {error && (
