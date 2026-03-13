@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -8,9 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { useAnimatedProgress } from "@/hooks/use-animated-progress";
-import { Loader2, Sparkles } from "lucide-react";
-import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
+import { Loader2, Sparkles, X } from "lucide-react";
 import type { ChronicleWizardData, UvodSubsection } from "../chronicle-wizard";
+
+interface ResolvedSection {
+  id: string;
+  name: string;
+  description: string;
+  children?: ResolvedSection[];
+}
 
 const UVOD_SUBSECTION_LABELS: Record<UvodSubsection, string> = {
   world: "Světové události",
@@ -35,13 +41,43 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
   const [currentSection, setCurrentSection] = useState<string | null>(null);
   const [totalSteps, setTotalSteps] = useState(0);
   const [completedSteps, setCompletedSteps] = useState(0);
+  const [sections, setSections] = useState<ResolvedSection[]>([]);
+  const [sectionsLoading, setSectionsLoading] = useState(true);
   const [selectedSectionIds, setSelectedSectionIds] = useState<Set<string>>(
-    () => new Set(DEFAULT_CHRONICLE_SECTIONS.map((s) => s.id)),
+    new Set(),
   );
   const [selectedUvodSubs, setSelectedUvodSubs] = useState<Set<UvodSubsection>>(
     () => new Set(data.availableUvodSubsections),
   );
   const entryIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Collect all unique section IDs (including children) from a section list
+  const collectAllIds = (secs: ResolvedSection[]): string[] => {
+    const ids = new Set<string>();
+    const walk = (list: ResolvedSection[]) => {
+      for (const s of list) {
+        ids.add(s.id);
+        if (s.children?.length) walk(s.children);
+      }
+    };
+    walk(secs);
+    return [...ids];
+  };
+
+  // Fetch resolved sections (from style profile or defaults)
+  useEffect(() => {
+    fetch("/api/chronicle/sections")
+      .then((res) => res.json())
+      .then((data: ResolvedSection[]) => {
+        setSections(data);
+        setSelectedSectionIds(new Set(collectAllIds(data)));
+      })
+      .catch(() => {
+        // Fallback handled by API returning defaults
+      })
+      .finally(() => setSectionsLoading(false));
+  }, []);
 
   // Resume after refresh: poll entry until content appears
   useEffect(() => {
@@ -104,13 +140,42 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
     : 0;
   const animatedProgress = useAnimatedProgress(targetProgress, generating);
 
+  // Find a section by ID (including children)
+  const findSection = (id: string): ResolvedSection | undefined => {
+    const walk = (list: ResolvedSection[]): ResolvedSection | undefined => {
+      for (const s of list) {
+        if (s.id === id) return s;
+        if (s.children?.length) {
+          const found = walk(s.children);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    };
+    return walk(sections);
+  };
+
   const toggleSection = (id: string) => {
     setSelectedSectionIds((prev) => {
       const next = new Set(prev);
+      const section = findSection(id);
+
       if (next.has(id)) {
+        // Uncheck: also uncheck all children
         next.delete(id);
+        if (section?.children?.length) {
+          for (const cid of collectAllIds(section.children)) {
+            next.delete(cid);
+          }
+        }
       } else {
+        // Check: also check all children
         next.add(id);
+        if (section?.children?.length) {
+          for (const cid of collectAllIds(section.children)) {
+            next.add(cid);
+          }
+        }
       }
       return next;
     });
@@ -128,21 +193,45 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
     });
   };
 
+  const allIds = collectAllIds(sections);
+
+  // Count sections that will actually be generated:
+  // - Top-level sections without children (leaf) → count if selected
+  // - Top-level sections with children (containers) → don't count, count their children instead
+  // - Direct children of containers → count if selected (regardless of their own children)
+  const selectedGeneratableCount = (() => {
+    let count = 0;
+    for (const s of sections) {
+      if (s.children?.length) {
+        // Container — count selected children
+        for (const child of s.children) {
+          if (selectedSectionIds.has(child.id)) count++;
+        }
+      } else {
+        // Leaf top-level — count if selected
+        if (selectedSectionIds.has(s.id)) count++;
+      }
+    }
+    return count;
+  })();
+
   const toggleAll = () => {
-    if (selectedSectionIds.size === DEFAULT_CHRONICLE_SECTIONS.length) {
+    if (selectedSectionIds.size === allIds.length) {
       setSelectedSectionIds(new Set());
     } else {
-      setSelectedSectionIds(
-        new Set(DEFAULT_CHRONICLE_SECTIONS.map((s) => s.id)),
-      );
+      setSelectedSectionIds(new Set(allIds));
     }
   };
 
-  const handleGenerate = async () => {
-    if (selectedSectionIds.size === 0) {
+  const handleGenerate = useCallback(async () => {
+    // Skip section count guard for preparation-based flow (server loads items)
+    if (!data.preparationId && selectedGeneratableCount === 0) {
       toast.error("Vyberte alespoň jednu sekci");
       return;
     }
+
+    const abortController = new AbortController();
+    abortRef.current = abortController;
 
     setGenerating(true);
     setGeneratedText("");
@@ -152,7 +241,7 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
 
     try {
       const sectionIds =
-        selectedSectionIds.size === DEFAULT_CHRONICLE_SECTIONS.length
+        selectedSectionIds.size === allIds.length
           ? undefined
           : Array.from(selectedSectionIds);
 
@@ -161,20 +250,30 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
           ? Array.from(selectedUvodSubs)
           : undefined;
 
-      const requestBody = {
-        year: data.year,
-        knowledgeItemIds: data.selectedItemIds,
-        instructions: data.instructions || undefined,
-        chronicleEntryId: data.entryId || undefined,
-        sectionIds,
-        uvodSubsections,
-      };
+      // When preparationId is available, send it instead of knowledgeItemIds —
+      // the server will load items from the preparation.
+      const requestBody = data.preparationId
+        ? {
+            year: data.year,
+            preparationId: data.preparationId,
+            instructions: data.instructions || undefined,
+            chronicleEntryId: data.entryId || undefined,
+          }
+        : {
+            year: data.year,
+            knowledgeItemIds: data.selectedItemIds,
+            instructions: data.instructions || undefined,
+            chronicleEntryId: data.entryId || undefined,
+            sectionIds,
+            uvodSubsections,
+          };
       console.log("[generate] Request:", requestBody);
 
       const res = await fetch("/api/chronicle/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
+        signal: abortController.signal,
       });
 
       if (!res.ok) {
@@ -261,14 +360,75 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
         }
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        // User cancelled — clean up entry status
+        const eid = entryIdRef.current;
+        if (eid) {
+          fetch(`/api/chronicle/entries/${eid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ generatingStatus: null }),
+          }).catch(() => {});
+        }
+        sessionStorage.removeItem(GENERATION_SESSION_KEY);
+        setGenerating(false);
+        toast.info("Generování zrušeno");
+        return;
+      }
       sessionStorage.removeItem(GENERATION_SESSION_KEY);
       toast.error(err instanceof Error ? err.message : "Generování selhalo");
       setGenerating(false);
+    } finally {
+      abortRef.current = null;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    data.preparationId,
+    data.year,
+    data.selectedItemIds,
+    data.instructions,
+    data.entryId,
+    selectedSectionIds,
+    selectedUvodSubs,
+    selectedGeneratableCount,
+    allIds.length,
+  ]);
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
   };
 
   const isDone = generatedText.length > 0;
-  const showSectionSelection = !generating && !resuming && !isDone;
+
+  // Auto-start generation when using preparation-based flow (skip section selection)
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (
+      !sectionsLoading &&
+      data.preparationId &&
+      !generating &&
+      !resuming &&
+      !isDone &&
+      !autoStartedRef.current
+    ) {
+      autoStartedRef.current = true;
+      handleGenerate();
+    }
+  }, [
+    sectionsLoading,
+    data.preparationId,
+    generating,
+    resuming,
+    isDone,
+    handleGenerate,
+  ]);
+
+  const showSectionSelection =
+    !generating &&
+    !resuming &&
+    !isDone &&
+    !sectionsLoading &&
+    !data.preparationId;
 
   return (
     <div className="space-y-6">
@@ -276,11 +436,20 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
         <h2 className="text-lg font-semibold">Generování záznamu</h2>
         {!resuming && (
           <p className="text-muted-foreground text-sm">
-            AI vygeneruje kronikářský záznam z {data.selectedItemIds.length}{" "}
-            vybraných položek za rok {data.year}.
+            {data.preparationId
+              ? `AI vygeneruje kronikářský záznam za rok ${data.year} na základě přípravy.`
+              : `AI vygeneruje kronikářský záznam z ${data.selectedItemIds.length} vybraných položek za rok ${data.year}.`}
           </p>
         )}
       </div>
+
+      {/* Loading sections */}
+      {sectionsLoading && !resuming && (
+        <div className="text-muted-foreground flex items-center gap-2 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Načítám sekce…
+        </div>
+      )}
 
       {/* Section selection — only before generating */}
       {showSectionSelection && (
@@ -293,13 +462,13 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
               onClick={toggleAll}
               className="text-xs"
             >
-              {selectedSectionIds.size === DEFAULT_CHRONICLE_SECTIONS.length
+              {selectedSectionIds.size === allIds.length
                 ? "Odznačit vše"
                 : "Vybrat vše"}
             </Button>
           </div>
           <div className="grid gap-2">
-            {DEFAULT_CHRONICLE_SECTIONS.map((section) => (
+            {sections.map((section) => (
               <div key={section.id}>
                 <label className="hover:bg-muted/50 flex items-start gap-3 rounded-md border p-3 transition-colors">
                   <Checkbox
@@ -335,6 +504,33 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
                       ))}
                     </div>
                   )}
+                {/* Children subsections (skip for Úvod — has its own subsection system) */}
+                {section.id !== "uvod" &&
+                  section.children &&
+                  section.children.length > 0 &&
+                  selectedSectionIds.has(section.id) && (
+                    <div className="mt-1 ml-10 grid gap-1">
+                      {section.children.map((child) => (
+                        <label
+                          key={child.id}
+                          className="hover:bg-muted/50 flex items-center gap-2 rounded px-2 py-1 transition-colors"
+                        >
+                          <Checkbox
+                            checked={selectedSectionIds.has(child.id)}
+                            onCheckedChange={() => toggleSection(child.id)}
+                          />
+                          <div className="min-w-0">
+                            <span className="text-sm">{child.name}</span>
+                            {child.description && (
+                              <p className="text-muted-foreground text-xs">
+                                {child.description}
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  )}
               </div>
             ))}
           </div>
@@ -358,6 +554,12 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             }
             active
           />
+          <div className="mt-4 flex justify-center">
+            <Button variant="outline" size="sm" onClick={handleCancel}>
+              <X className="mr-1 h-3.5 w-3.5" />
+              Zrušit generování
+            </Button>
+          </div>
         </div>
       )}
 
@@ -391,13 +593,13 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
           <Button
             onClick={handleGenerate}
             size="lg"
-            disabled={selectedSectionIds.size === 0}
+            disabled={selectedGeneratableCount === 0}
           >
             <Sparkles className="mr-2 h-4 w-4" />
             Generovat{" "}
-            {selectedSectionIds.size === DEFAULT_CHRONICLE_SECTIONS.length
+            {selectedSectionIds.size === allIds.length
               ? "celý záznam"
-              : `${selectedSectionIds.size} ${selectedSectionIds.size === 1 ? "sekci" : selectedSectionIds.size < 5 ? "sekce" : "sekcí"}`}
+              : `${selectedGeneratableCount} ${selectedGeneratableCount === 1 ? "sekci" : selectedGeneratableCount < 5 ? "sekce" : "sekcí"}`}
           </Button>
         </div>
       )}
