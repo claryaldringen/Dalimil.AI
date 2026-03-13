@@ -10,6 +10,7 @@ export interface ChronicleEntry {
   status: EntryStatus;
   createdBy: string;
   approvedBy: string | null;
+  preparationId?: string | null;
   generatingStatus: "generating" | "failed" | null;
   createdAt: Date;
   updatedAt: Date;

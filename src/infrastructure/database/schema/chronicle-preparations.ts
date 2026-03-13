@@ -23,7 +23,7 @@ export const chroniclePreparations = pgTable("chronicle_preparations", {
   }>(),
   chatHistory: jsonb("chat_history").$type<unknown[]>(),
   status: text("status", {
-    enum: ["in_progress", "ready", "generating"],
+    enum: ["in_progress", "ready", "generating", "completed"],
   })
     .notNull()
     .default("in_progress"),

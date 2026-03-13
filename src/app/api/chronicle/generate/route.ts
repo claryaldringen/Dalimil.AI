@@ -13,7 +13,12 @@ import {
   buildSectionDraftPrompt,
   buildMonthEventsPrompt,
   parseEventsJson,
-  formatUvodEventsMarkdown,
+  formatUvodMarkdown,
+  buildElectionsGeneralPrompt,
+} from "@/infrastructure/ai/prompts/chronicle-draft";
+import type {
+  ElectionsData,
+  UvodData,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 
 export async function POST(request: Request) {
@@ -50,6 +55,37 @@ export async function POST(request: Request) {
   const municipalityId = session.user.municipalityId;
 
   try {
+    // If preparationId is provided, load preparation and resolve items
+    if (parsed.data.preparationId) {
+      const prep = await container.chroniclePreparationRepository.findById(
+        parsed.data.preparationId,
+      );
+      if (!prep || prep.municipalityId !== municipalityId) {
+        return NextResponse.json(
+          { error: "Preparation not found" },
+          { status: 404 },
+        );
+      }
+
+      // Mark preparation as generating
+      await container.chroniclePreparationRepository.update(prep.id, {
+        status: "generating",
+      });
+
+      // Load all knowledge items for this municipality, filtered by year
+      const allItems =
+        await container.knowledgeItemRepository.findByMunicipality(
+          municipalityId,
+        );
+      const yearItems = allItems.filter((i) => {
+        if (!i.date) return true;
+        return Math.abs(i.date.getFullYear() - parsed.data.year) <= 2;
+      });
+
+      // Use all year-relevant items — Agent 1 already curated them
+      parsed.data.knowledgeItemIds = yearItems.map((i) => i.id);
+    }
+
     const prepared = await prepareChronicleGeneration(
       {
         chronicleEntryRepository: container.chronicleEntryRepository,
@@ -60,6 +96,7 @@ export async function POST(request: Request) {
         municipalityId,
         userId: session.user.id,
         ...parsed.data,
+        knowledgeItemIds: parsed.data.knowledgeItemIds ?? [],
       },
     );
 
@@ -68,59 +105,46 @@ export async function POST(request: Request) {
       generatingStatus: "generating",
     });
 
-    // Auto-fetch Wikipedia yearly events if none exist yet
-    const existingItems =
-      await container.knowledgeItemRepository.findByMunicipality(
-        municipalityId,
-      );
-    const hasWikiYearlyEvents = existingItems.some(
-      (item) =>
-        item.tags?.includes("wikipedie") &&
-        (item.tags.includes("svet") || item.tags.includes("republika")),
-    );
-    if (!hasWikiYearlyEvents) {
-      try {
-        const wikiResult = await fetchWikipediaEvents(
-          {
-            municipalitySourceRepository:
-              container.municipalitySourceRepository,
-            knowledgeItemRepository: container.knowledgeItemRepository,
-            userRepository: container.userRepository,
-            municipalityRepository: container.municipalityRepository,
-          },
+    // Skip auto-fetch when preparation already curated knowledge items
+    const skipAutoFetch = !!parsed.data.preparationId;
+
+    if (!skipAutoFetch) {
+      // Auto-fetch Wikipedia yearly events if none exist yet
+      const existingItems =
+        await container.knowledgeItemRepository.findByMunicipality(
           municipalityId,
-          parsed.data.year,
         );
-
-        // Add fetched wiki items to the generation input
-        if (wikiResult.totalCreated > 0) {
-          const freshItems =
-            await container.knowledgeItemRepository.findByMunicipality(
-              municipalityId,
-            );
-          const wikiItems = freshItems.filter(
-            (item) =>
-              item.tags?.includes("wikipedie") &&
-              (item.tags.includes("svet") || item.tags.includes("republika")),
+      const hasWikiYearlyEvents = existingItems.some(
+        (item) =>
+          item.tags?.includes("wikipedie") &&
+          (item.tags.includes("svet") || item.tags.includes("republika")),
+      );
+      if (!hasWikiYearlyEvents) {
+        try {
+          const wikiResult = await fetchWikipediaEvents(
+            {
+              municipalitySourceRepository:
+                container.municipalitySourceRepository,
+              knowledgeItemRepository: container.knowledgeItemRepository,
+              userRepository: container.userRepository,
+              municipalityRepository: container.municipalityRepository,
+            },
+            municipalityId,
+            parsed.data.year,
           );
-          for (const item of wikiItems) {
-            prepared.aiInput.knowledgeItems.push({
-              title: item.title,
-              content: item.content,
-              type: item.type,
-              date: item.date,
-              category: item.category,
-              tags: item.tags,
-            });
-            prepared.knowledgeItemIds.push(item.id);
-          }
 
-          // Also add any election items that were fetched
-          if (wikiResult.electionsFetched > 0) {
-            const electionItems = freshItems.filter(
-              (item) => item.category === "volby",
+          // Add fetched wiki items to the generation input
+          if (wikiResult.totalCreated > 0) {
+            const freshItems =
+              await container.knowledgeItemRepository.findByMunicipality(
+                municipalityId,
+              );
+            const wikiItems = freshItems.filter(
+              (item) =>
+                item.tags?.includes("wikipedie") &&
+                (item.tags.includes("svet") || item.tags.includes("republika")),
             );
-            for (const item of electionItems) {
+            for (const item of wikiItems) {
               prepared.aiInput.knowledgeItems.push({
                 title: item.title,
                 content: item.content,
@@ -128,64 +152,138 @@ export async function POST(request: Request) {
                 date: item.date,
                 category: item.category,
                 tags: item.tags,
+                metadata: item.metadata,
+              });
+              prepared.knowledgeItemIds.push(item.id);
+            }
+
+            // Also add any election items that were fetched
+            if (wikiResult.electionsFetched > 0) {
+              const existingIds = new Set(prepared.knowledgeItemIds);
+              const electionItems = freshItems.filter(
+                (item) =>
+                  item.category === "volby" && !existingIds.has(item.id),
+              );
+              for (const item of electionItems) {
+                prepared.aiInput.knowledgeItems.push({
+                  title: item.title,
+                  content: item.content,
+                  type: item.type,
+                  date: item.date,
+                  category: item.category,
+                  tags: item.tags,
+                  metadata: item.metadata,
+                });
+                prepared.knowledgeItemIds.push(item.id);
+              }
+            }
+          }
+        } catch (e) {
+          console.error("[generate] Auto-fetch Wikipedia events failed:", e);
+          // Continue without Wikipedia data
+        }
+      }
+
+      // Fallback: if wiki items mention elections but no election data exists, fetch it
+      const { ELECTION_MENTION_RE } =
+        await import("@/infrastructure/csu-elections/election-types");
+      const hasElectionMention = prepared.aiInput.knowledgeItems.some(
+        (item) =>
+          item.category === "national" &&
+          item.content &&
+          ELECTION_MENTION_RE.test(item.content),
+      );
+      const hasElectionData = prepared.aiInput.knowledgeItems.some(
+        (item) => item.category === "volby",
+      );
+      if (hasElectionMention && !hasElectionData) {
+        try {
+          const { fetchElectionResults } =
+            await import("@/application/use-cases/fetch-election-results");
+          const electionResult = await fetchElectionResults(
+            {
+              knowledgeItemRepository: container.knowledgeItemRepository,
+              municipalityRepository: container.municipalityRepository,
+              municipalitySourceRepository:
+                container.municipalitySourceRepository,
+              userRepository: container.userRepository,
+            },
+            municipalityId,
+            parsed.data.year,
+          );
+          if (electionResult.totalCreated > 0) {
+            const existingIds = new Set(prepared.knowledgeItemIds);
+            const electionItems =
+              await container.knowledgeItemRepository.findByMunicipality(
+                municipalityId,
+              );
+            const newElectionItems = electionItems.filter(
+              (item) => item.category === "volby" && !existingIds.has(item.id),
+            );
+            for (const item of newElectionItems) {
+              prepared.aiInput.knowledgeItems.push({
+                title: item.title,
+                content: item.content,
+                type: item.type,
+                date: item.date,
+                category: item.category,
+                tags: item.tags,
+                metadata: item.metadata,
               });
               prepared.knowledgeItemIds.push(item.id);
             }
           }
+        } catch (e) {
+          console.error("[generate] Fallback election fetch failed:", e);
         }
-      } catch (e) {
-        console.error("[generate] Auto-fetch Wikipedia events failed:", e);
-        // Continue without Wikipedia data
       }
-    }
 
-    // Fallback: if wiki items mention elections but no election data exists, fetch it
-    const hasElectionMention = prepared.aiInput.knowledgeItems.some(
-      (item) =>
-        item.category === "national" &&
-        item.content &&
-        /\bvolb[yáě]\b|\bzvolen[aáíý]?\b/i.test(item.content),
-    );
-    const hasElectionData = prepared.aiInput.knowledgeItems.some(
-      (item) => item.category === "volby",
-    );
-    if (hasElectionMention && !hasElectionData) {
-      try {
-        const { fetchElectionResults } =
-          await import("@/application/use-cases/fetch-election-results");
-        const electionResult = await fetchElectionResults(
-          {
-            knowledgeItemRepository: container.knowledgeItemRepository,
-            municipalityRepository: container.municipalityRepository,
-            municipalitySourceRepository:
-              container.municipalitySourceRepository,
-            userRepository: container.userRepository,
-          },
-          municipalityId,
-          parsed.data.year,
-        );
-        if (electionResult.totalCreated > 0) {
-          const electionItems =
-            await container.knowledgeItemRepository.findByMunicipality(
-              municipalityId,
-            );
-          const newElectionItems = electionItems.filter(
-            (item) => item.category === "volby",
+      // Auto-fetch ČHMÚ weather data if none exist yet for the target year
+      const hasWeatherData = prepared.aiInput.knowledgeItems.some(
+        (item) => item.type === "weather",
+      );
+      if (!hasWeatherData) {
+        try {
+          const { fetchWeather } =
+            await import("@/application/use-cases/fetch-weather");
+          const weatherResult = await fetchWeather(
+            {
+              municipalityRepository: container.municipalityRepository,
+              municipalitySourceRepository:
+                container.municipalitySourceRepository,
+              knowledgeItemRepository: container.knowledgeItemRepository,
+              userRepository: container.userRepository,
+              chmuService: container.chmuService,
+            },
+            municipalityId,
+            parsed.data.year,
           );
-          for (const item of newElectionItems) {
-            prepared.aiInput.knowledgeItems.push({
-              title: item.title,
-              content: item.content,
-              type: item.type,
-              date: item.date,
-              category: item.category,
-              tags: item.tags,
-            });
-            prepared.knowledgeItemIds.push(item.id);
+          if (weatherResult.created > 0) {
+            const existingIds = new Set(prepared.knowledgeItemIds);
+            const freshItems =
+              await container.knowledgeItemRepository.findByMunicipality(
+                municipalityId,
+              );
+            const weatherItems = freshItems.filter(
+              (item) => item.type === "weather" && !existingIds.has(item.id),
+            );
+            for (const item of weatherItems) {
+              prepared.aiInput.knowledgeItems.push({
+                title: item.title,
+                content: item.content,
+                type: item.type,
+                date: item.date,
+                category: item.category,
+                tags: item.tags,
+                metadata: item.metadata,
+              });
+              prepared.knowledgeItemIds.push(item.id);
+            }
           }
+        } catch (e) {
+          console.error("[generate] Auto-fetch weather data failed:", e);
+          // Continue without weather data
         }
-      } catch (e) {
-        console.error("[generate] Fallback election fetch failed:", e);
       }
     }
 
@@ -238,15 +336,50 @@ export async function POST(request: Request) {
       }
     }
 
+    // Expand sections: parent sections with children → generate each
+    // selected child individually instead of the parent as a whole.
+    // This produces a flat list of "generation units" to iterate over.
+    const selectedIdSet = new Set(parsed.data.sectionIds ?? []);
+    const hasIdFilter = (parsed.data.sectionIds?.length ?? 0) > 0;
+
+    interface GenerationUnit {
+      section: (typeof sections)[number];
+      parentId?: string; // if this is a child, the parent's section ID for item lookup
+    }
+
+    const generationUnits: GenerationUnit[] = [];
+    for (const section of sections) {
+      if (section.id === "uvod") {
+        // Úvod has its own subsection logic, always generate as single unit
+        generationUnits.push({ section });
+      } else if (section.children?.length) {
+        // Parent with children — generate each selected child individually
+        const selectedChildren = hasIdFilter
+          ? section.children.filter((c) => selectedIdSet.has(c.id))
+          : section.children;
+        if (selectedChildren.length > 0) {
+          for (const child of selectedChildren) {
+            generationUnits.push({ section: child, parentId: section.id });
+          }
+        } else {
+          // No children selected but parent is — generate parent as whole
+          generationUnits.push({ section });
+        }
+      } else {
+        // Leaf section — generate as before
+        generationUnits.push({ section });
+      }
+    }
+
     // Count expected sectionStart events so frontend can compute progress.
-    // Every section emits 1 initial sectionStart. Úvod also emits one per
+    // Every generation unit emits 1 initial sectionStart. Úvod also emits one per
     // month×category (world, national, regional) AI call.
     const countExpectedSteps = (): number => {
       let steps = 0;
-      for (const section of sections) {
-        steps += 1; // initial sectionStart for every section
+      for (const unit of generationUnits) {
+        steps += 1; // initial sectionStart for every unit
 
-        if (section.id === "uvod") {
+        if (unit.section.id === "uvod") {
           const uvodItems = sectionItemsMap.get("uvod") ?? [];
           const uvodSubs = new Set(
             parsed.data.uvodSubsections ?? ["world", "national", "regional"],
@@ -353,8 +486,14 @@ export async function POST(request: Request) {
             "prosinec",
           ];
 
-          for (const section of sections) {
-            const sectionItems = sectionItemsMap.get(section.id) ?? [];
+          for (const unit of generationUnits) {
+            const { section } = unit;
+            // Items: try child's own mapped items first, then fall back to parent
+            const ownItems = sectionItemsMap.get(section.id) ?? [];
+            const sectionItems =
+              ownItems.length > 0
+                ? ownItems
+                : (sectionItemsMap.get(unit.parentId ?? section.id) ?? []);
 
             // Notify client about section start + send debug info
             controller.enqueue(
@@ -397,7 +536,11 @@ export async function POST(request: Request) {
                 ? sectionItems.filter((i) => i.category === "world")
                 : [];
               const nationalItems = uvodSubs.has("national")
-                ? sectionItems.filter((i) => i.category === "national")
+                ? sectionItems.filter(
+                    (i) =>
+                      i.category === "national" &&
+                      !(uvodSubs.has("elections") && i.tags?.includes("volby")),
+                  )
                 : [];
               const regionalItems = uvodSubs.has("regional")
                 ? sectionItems.filter(
@@ -406,17 +549,10 @@ export async function POST(request: Request) {
                   )
                 : [];
               const electionsItems = uvodSubs.has("elections")
-                ? sectionItems.filter((i) => i.category === "volby")
+                ? sectionItems.filter(
+                    (i) => i.category === "volby" || i.tags?.includes("volby"),
+                  )
                 : [];
-              const otherItems = sectionItems.filter(
-                (i) =>
-                  i.category !== "world" &&
-                  i.category !== "national" &&
-                  i.category !== "regional" &&
-                  i.category !== "volby" &&
-                  !i.tags?.includes("kraj"),
-              );
-
               // Group items by month (0-11)
               const groupByMonth = (items: typeof sectionItems) => {
                 const map = new Map<number, typeof items>();
@@ -427,31 +563,6 @@ export async function POST(request: Request) {
                 }
                 return [...map.entries()].sort(([a], [b]) => a - b);
               };
-
-              // Intro paragraph (geography, context) — stream normally
-              if (otherItems.length > 0) {
-                await streamSubPrompt(
-                  {
-                    municipalityName: prepared.aiInput.municipalityName,
-                    year: prepared.aiInput.year,
-                    period: prepared.aiInput.period,
-                    sectionName: "Úvod",
-                    sectionDescription:
-                      "Krátký úvodní odstavec — představení obce (poloha, počet obyvatel, základní charakteristika) a zasazení do kontextu daného roku.",
-                    items: otherItems.map((item) => ({
-                      title: item.title,
-                      content: item.content,
-                      type: item.type,
-                      date: item.date,
-                      category: item.category,
-                    })),
-                    municipalityContext: prepared.municipalityContext,
-                    styleReference: prepared.aiInput.styleReference,
-                    instructions: prepared.aiInput.instructions,
-                  },
-                  "Úvod — úvodní odstavec",
-                );
-              }
 
               // Process months sequentially: world first, then national
               const worldByMonth = groupByMonth(worldItems);
@@ -517,45 +628,84 @@ export async function POST(request: Request) {
                 "kraj",
               );
 
-              // Elections — prose paragraph (not monthly JSON)
+              // Elections — build structured data from ČSÚ + AI general text
+              let electionsResult: ElectionsData | null = null;
               if (electionsItems.length > 0) {
-                await streamSubPrompt(
-                  {
-                    municipalityName: prepared.aiInput.municipalityName,
-                    year: prepared.aiInput.year,
-                    period: prepared.aiInput.period,
-                    sectionName: "Volby",
-                    sectionDescription:
-                      "Přehled voleb konaných v daném roce, které se týkaly obce — termíny konání, typy voleb a výsledky na úrovni obce. Piš jako souvislý informativní odstavec, NE jako seznam.",
-                    items: electionsItems.map((item) => ({
-                      title: item.title,
-                      content: item.content,
-                      type: item.type,
-                      date: item.date,
-                      category: item.category,
-                    })),
-                    municipalityContext: prepared.municipalityContext,
-                    styleReference: prepared.aiInput.styleReference,
-                    instructions: prepared.aiInput.instructions,
-                  },
-                  "Úvod — volby",
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ sectionStart: "Úvod — volby", itemCount: electionsItems.length })}\n\n`,
+                  ),
                 );
+
+                const wikiMentions = electionsItems.filter(
+                  (i) => i.type !== "statistic",
+                );
+                const csuResults = electionsItems.filter(
+                  (i) => i.type === "statistic" && i.category === "volby",
+                );
+
+                // AI generates only the "general" overview paragraph
+                const generalPrompt = buildElectionsGeneralPrompt(
+                  prepared.aiInput.municipalityName,
+                  prepared.aiInput.year,
+                  wikiMentions.map((i) => i.title),
+                  csuResults.map((i) => i.title),
+                );
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ prompt: generalPrompt })}\n\n`,
+                  ),
+                );
+
+                const generalResult = await generateText({
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  model: registry.languageModel(prepared.modelId as any),
+                  prompt: generalPrompt,
+                  maxOutputTokens: 1024,
+                });
+                totalTokens += generalResult.usage?.totalTokens ?? 0;
+
+                type TopParty = {
+                  name: string;
+                  votes: number;
+                  percentage: number;
+                };
+                electionsResult = {
+                  general: generalResult.text.trim(),
+                  elections: csuResults.map((item) => {
+                    const meta = (item as Record<string, unknown>).metadata as
+                      | Record<string, unknown>
+                      | undefined;
+                    const topParties = Array.isArray(meta?.topParties)
+                      ? (meta.topParties as TopParty[])
+                      : null;
+                    return {
+                      title: item.title,
+                      participation: meta
+                        ? `Volební účast byla ${meta.validVotes ?? "?"} osob tj. ${meta.turnoutPercent ?? "?"}% oprávněných voličů.`
+                        : null,
+                      results: topParties,
+                    };
+                  }),
+                };
               }
 
-              // Format to markdown
-              const eventsMarkdown = formatUvodEventsMarkdown(
+              // Single formatter assembles all Úvod data into markdown
+              const uvodData: UvodData = {
                 worldMonths,
                 nationalMonths,
                 regionalMonths,
-              );
+                elections: electionsResult,
+              };
+              const uvodMarkdown = formatUvodMarkdown(uvodData);
 
-              if (eventsMarkdown) {
+              if (uvodMarkdown) {
                 controller.enqueue(
                   encoder.encode(
-                    `data: ${JSON.stringify({ text: "\n\n" + eventsMarkdown })}\n\n`,
+                    `data: ${JSON.stringify({ text: "\n\n" + uvodMarkdown })}\n\n`,
                   ),
                 );
-                fullContent += "\n\n" + eventsMarkdown;
+                fullContent += "\n\n" + uvodMarkdown;
               }
             } else {
               // All other sections — single AI call
@@ -578,6 +728,9 @@ export async function POST(request: Request) {
                     : null,
                   styleReference: prepared.aiInput.styleReference,
                   instructions: prepared.aiInput.instructions,
+                  sectionExemplars: section.exemplars,
+                  sectionTypicalPhrases: section.typicalPhrases,
+                  sectionLengthGuidance: section.lengthGuidance,
                 },
                 section.name,
               );
@@ -607,6 +760,17 @@ export async function POST(request: Request) {
             prepared.entryId,
             prepared.knowledgeItemIds,
           );
+
+          // Link entry to preparation if applicable
+          if (parsed.data.preparationId) {
+            await container.chronicleEntryRepository.update(prepared.entryId, {
+              preparationId: parsed.data.preparationId,
+            });
+            await container.chroniclePreparationRepository.update(
+              parsed.data.preparationId,
+              { status: "completed" },
+            );
+          }
 
           // Send done event
           controller.enqueue(
