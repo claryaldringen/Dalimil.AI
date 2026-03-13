@@ -49,6 +49,9 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
   const [selectedUvodSubs, setSelectedUvodSubs] = useState<Set<UvodSubsection>>(
     () => new Set(data.availableUvodSubsections),
   );
+  const [warnings, setWarnings] = useState<
+    { section: string; warning: string }[]
+  >([]);
   const entryIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -238,6 +241,7 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
     setTotalSteps(0);
     setCompletedSteps(0);
     setCurrentSection(null);
+    setWarnings([]);
 
     try {
       const sectionIds =
@@ -318,6 +322,8 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
                 tags: string[];
               }[];
               prompt?: string;
+              curatingSection?: string;
+              warnings?: { section: string; warning: string }[];
             };
             if (event.error) {
               throw new Error(event.error);
@@ -329,6 +335,14 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             }
             if (event.totalSteps) {
               setTotalSteps(event.totalSteps);
+            }
+            if (event.curatingSection) {
+              stepsCompleted++;
+              setCompletedSteps(stepsCompleted);
+              setCurrentSection(`Kurátorství: ${event.curatingSection}`);
+            }
+            if (event.warnings) {
+              setWarnings(event.warnings);
             }
             if (event.prompt) {
               console.log(`[generate] PROMPT:\n${event.prompt}`);
@@ -560,6 +574,20 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
               Zrušit generování
             </Button>
           </div>
+        </div>
+      )}
+
+      {/* Curator warnings */}
+      {warnings.length > 0 && !generating && (
+        <div className="space-y-2">
+          {warnings.map((w, i) => (
+            <div
+              key={i}
+              className="rounded-md border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-200"
+            >
+              <span className="font-medium">{w.section}:</span> {w.warning}
+            </div>
+          ))}
         </div>
       )}
 

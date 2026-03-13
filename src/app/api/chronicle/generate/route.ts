@@ -15,11 +15,18 @@ import {
   parseEventsJson,
   formatUvodMarkdown,
   buildElectionsGeneralPrompt,
+  buildCuratorPrompt,
+  parseCuratorResponse,
+  computeItemsHash,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type {
   ElectionsData,
   UvodData,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
+import type {
+  CuratedData,
+  CuratedSection,
+} from "@/domain/entities/chronicle-preparation";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -418,8 +425,6 @@ export async function POST(request: Request) {
       return steps;
     };
 
-    const totalSteps = countExpectedSteps();
-
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
@@ -431,15 +436,137 @@ export async function POST(request: Request) {
             ),
           );
 
-          // Send total expected steps so frontend can compute progress
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ totalSteps })}\n\n`),
-          );
-
           let fullContent = "";
           let totalTokens = 0;
           let _totalDurationMs = 0;
           const startTime = Date.now();
+
+          // --- AI Curator Phase ---
+          // Load full items from DB for the curator (needs id, updatedAt)
+          const allDbItems =
+            await container.knowledgeItemRepository.findByMunicipality(
+              municipalityId,
+            );
+          const yearDbItems = allDbItems.filter((i) => {
+            if (!i.date) return true;
+            return Math.abs(i.date.getFullYear() - parsed.data.year) <= 2;
+          });
+          const itemsHash = computeItemsHash(yearDbItems);
+          const itemById = new Map(yearDbItems.map((i) => [i.id, i]));
+
+          // Check cache
+          let curatedData: CuratedData | null = null;
+          const preparationId = parsed.data.preparationId;
+          const preparation = preparationId
+            ? await container.chroniclePreparationRepository.findById(
+                preparationId,
+              )
+            : null;
+
+          // Collect all sections + children to curate
+          const sectionsToCurate: {
+            id: string;
+            name: string;
+            description: string;
+          }[] = [];
+          for (const section of sections) {
+            sectionsToCurate.push(section);
+            if (section.children?.length) {
+              for (const child of section.children) {
+                sectionsToCurate.push(child);
+              }
+            }
+          }
+
+          if (preparation?.curatedData?.itemsHash === itemsHash) {
+            curatedData = preparation.curatedData;
+          } else {
+            // Run curator per section
+            const curatedSections: CuratedSection[] = [];
+            const itemsForCurator = yearDbItems.map((i) => ({
+              id: i.id,
+              title: i.title,
+              content: i.content,
+              type: i.type,
+              category: i.category,
+              tags: i.tags,
+              date: i.date,
+            }));
+
+            for (const sec of sectionsToCurate) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ curatingSection: sec.name })}\n\n`,
+                ),
+              );
+
+              const prompt = buildCuratorPrompt(
+                sec.name,
+                sec.description,
+                itemsForCurator,
+                parsed.data.year,
+              );
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify({ prompt })}\n\n`),
+              );
+
+              const result = await generateText({
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                model: registry.languageModel(prepared.modelId as any),
+                prompt,
+                maxOutputTokens: 4096,
+              });
+              totalTokens += result.usage?.totalTokens ?? 0;
+
+              curatedSections.push(parseCuratorResponse(result.text, sec.id));
+            }
+
+            curatedData = {
+              sections: curatedSections,
+              curatedAt: new Date().toISOString(),
+              itemsHash,
+            };
+
+            // Save cache
+            if (preparation) {
+              await container.chroniclePreparationRepository.update(
+                preparation.id,
+                { curatedData },
+              );
+            }
+          }
+
+          // Send warnings to client
+          const allWarnings = curatedData.sections.flatMap((cs) => {
+            const sec =
+              sections.find((s) => s.id === cs.sectionId) ??
+              sections
+                .flatMap((s) => s.children ?? [])
+                .find((c) => c.id === cs.sectionId);
+            return cs.missingDataWarnings.map((w) => ({
+              section: sec?.name ?? cs.sectionId,
+              warning: w,
+            }));
+          });
+          if (allWarnings.length > 0) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ warnings: allWarnings })}\n\n`,
+              ),
+            );
+          }
+
+          // Build curated item lookup
+          const curatedMap = new Map<string, CuratedSection>();
+          for (const cs of curatedData.sections) {
+            curatedMap.set(cs.sectionId, cs);
+          }
+
+          // Send total expected steps so frontend can compute progress
+          const totalSteps = countExpectedSteps();
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ totalSteps })}\n\n`),
+          );
 
           // Helper: stream one AI sub-prompt and append to fullContent
           const streamSubPrompt = async (
@@ -488,12 +615,31 @@ export async function POST(request: Request) {
 
           for (const unit of generationUnits) {
             const { section } = unit;
-            // Items: try child's own mapped items first, then fall back to parent
-            const ownItems = sectionItemsMap.get(section.id) ?? [];
-            const sectionItems =
-              ownItems.length > 0
-                ? ownItems
+            // Items: prefer curated items, fall back to rule-based mapping
+            const curatedSection = curatedMap.get(section.id);
+            const curatedItems = curatedSection?.selectedItems ?? [];
+            const fallbackItems = (() => {
+              const own = sectionItemsMap.get(section.id) ?? [];
+              return own.length > 0
+                ? own
                 : (sectionItemsMap.get(unit.parentId ?? section.id) ?? []);
+            })();
+
+            const sectionItems =
+              curatedItems.length > 0
+                ? curatedItems.map((ci) => {
+                    const original = itemById.get(ci.itemId);
+                    return {
+                      title: original?.title ?? ci.relevanceNote,
+                      content: ci.cleanedContent,
+                      type: original?.type ?? ("fact" as const),
+                      date: original?.date ?? null,
+                      category: original?.category ?? null,
+                      tags: original?.tags ?? [],
+                      metadata: original?.metadata ?? null,
+                    };
+                  })
+                : fallbackItems;
 
             // Notify client about section start + send debug info
             controller.enqueue(
