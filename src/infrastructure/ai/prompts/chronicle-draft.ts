@@ -573,6 +573,29 @@ export function parseCuratorResponse(
 }
 
 /**
+ * Compute a deterministic hash of knowledge items for cache invalidation.
+ * If any item is added, removed, or updated, the hash changes.
+ */
+export function computeItemsHash(
+  items: { id: string; updatedAt?: Date | string | null }[],
+): string {
+  const sorted = [...items].sort((a, b) => a.id.localeCompare(b.id));
+  const payload = sorted
+    .map(
+      (i) =>
+        `${i.id}:${i.updatedAt ? new Date(i.updatedAt).toISOString() : ""}`,
+    )
+    .join("|");
+  // Simple string hash — no crypto needed, just change detection
+  let hash = 0;
+  for (let i = 0; i < payload.length; i++) {
+    const char = payload.charCodeAt(i);
+    hash = ((hash << 5) - hash + char) | 0;
+  }
+  return hash.toString(36);
+}
+
+/**
  * Generate a placeholder for a section with no data.
  */
 export function buildSectionPlaceholder(
