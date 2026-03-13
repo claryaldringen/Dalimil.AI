@@ -54,3 +54,4 @@ export type {
   BudgetRow,
   MunicipalityBudget,
 } from "./budget-service";
+export type { PopulationService, PopulationData } from "./population-service";
