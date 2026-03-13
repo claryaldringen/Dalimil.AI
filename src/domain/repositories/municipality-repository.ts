@@ -5,6 +5,7 @@ export interface MunicipalityRepository {
   create(
     municipality: Omit<Municipality, "id" | "createdAt" | "updatedAt">,
   ): Promise<Municipality>;
+  findAll(): Promise<Municipality[]>;
   findAllWithWebsite(): Promise<Municipality[]>;
   update(id: string, data: Partial<Municipality>): Promise<Municipality>;
 }

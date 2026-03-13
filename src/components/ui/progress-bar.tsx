@@ -34,7 +34,9 @@ export function ProgressBar({
             {sublabel && (
               <span className="text-muted-foreground text-xs">{sublabel}</span>
             )}
-            <span className="text-sm font-medium tabular-nums">{clamped}%</span>
+            <span className="text-sm font-medium tabular-nums">
+              {Math.round(clamped)}%
+            </span>
           </div>
         </div>
       )}

@@ -37,9 +37,22 @@ export class CsuPopulationService implements PopulationService {
     cisObce: string,
     year: number,
   ): Promise<PopulationData> {
+    const all = await this.fetchAllPopulationData(year);
+    const data = all.get(cisObce);
+    if (!data) {
+      throw new Error(
+        `No population data found for municipality ${cisObce} in year ${year}`,
+      );
+    }
+    return data;
+  }
+
+  async fetchAllPopulationData(
+    year: number,
+  ): Promise<Map<string, PopulationData>> {
     const csvUrl = await this.findCsvUrl(year);
     const csvText = await this.downloadCsv(csvUrl);
-    return this.parseCsv(csvText, cisObce, year);
+    return this.parseCsvAll(csvText, year);
   }
 
   /** Scrape the ČSÚ product page to find the CSV download link for the given year. */
@@ -75,11 +88,11 @@ export class CsuPopulationService implements PopulationService {
     return response.text();
   }
 
-  private async parseCsv(
+  /** Parse CSV and return data for ALL municipalities in one pass. */
+  private async parseCsvAll(
     csvText: string,
-    cisObce: string,
     year: number,
-  ): Promise<PopulationData> {
+  ): Promise<Map<string, PopulationData>> {
     const parse = await loadCsvParseSync();
     const records = parse(csvText, {
       columns: true,
@@ -87,43 +100,38 @@ export class CsuPopulationService implements PopulationService {
       relax_column_count: true,
     }) as Record<string, string>[];
 
-    const result: PopulationData = {
-      cisObce,
-      year,
-      populationStart: 0,
-      populationEnd: 0,
-      births: 0,
-      deaths: 0,
-      immigrated: 0,
-      emigrated: 0,
-      naturalIncrease: 0,
-      totalIncrease: 0,
-      marriages: 0,
-      divorces: 0,
-    };
+    const map = new Map<string, PopulationData>();
 
     for (const row of records) {
       // vuzemi_cis 43 = municipality level
       if (row.vuzemi_cis !== "43") continue;
-      if (row.vuzemi_kod !== cisObce) continue;
 
+      const code = row.vuzemi_kod;
       const field = INDICATORS[row.vuk];
-      if (field) {
-        result[field] = parseInt(row.hodnota, 10) || 0;
+      if (!field) continue;
+
+      let entry = map.get(code);
+      if (!entry) {
+        entry = {
+          cisObce: code,
+          year,
+          populationStart: 0,
+          populationEnd: 0,
+          births: 0,
+          deaths: 0,
+          immigrated: 0,
+          emigrated: 0,
+          naturalIncrease: 0,
+          totalIncrease: 0,
+          marriages: 0,
+          divorces: 0,
+        };
+        map.set(code, entry);
       }
+
+      entry[field] = parseInt(row.hodnota, 10) || 0;
     }
 
-    if (
-      result.populationStart === 0 &&
-      result.populationEnd === 0 &&
-      result.births === 0 &&
-      result.deaths === 0
-    ) {
-      throw new Error(
-        `No population data found for municipality ${cisObce} in year ${year}`,
-      );
-    }
-
-    return result;
+    return map;
   }
 }

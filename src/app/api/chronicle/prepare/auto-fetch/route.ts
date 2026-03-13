@@ -7,7 +7,7 @@ import {
 import { fetchWikipediaEvents } from "@/application/use-cases/fetch-wikipedia-events";
 import { fetchWeather } from "@/application/use-cases/fetch-weather";
 import { fetchElectionResults } from "@/application/use-cases/fetch-election-results";
-import { fetchPopulation } from "@/application/use-cases/fetch-population";
+import { fetchPopulationBulk } from "@/application/use-cases/fetch-population";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -215,12 +215,18 @@ export async function POST(request: Request) {
 
   if (step === "budget") {
     try {
-      if (!municipality.ico) {
+      // Download ZIP once and save budget data for ALL registered municipalities
+      const allMunicipalities =
+        await container.municipalityRepository.findAll();
+      const eligible = allMunicipalities.filter((m) => m.ico);
+      const icos = eligible.map((m) => m.ico!);
+
+      if (icos.length === 0) {
         return NextResponse.json({ ok: true, skipped: true });
       }
 
-      const budget = await container.budgetService.fetchMunicipalityBudget(
-        municipality.ico,
+      const budgets = await container.budgetService.fetchBudgetsForIcos(
+        icos,
         year,
       );
 
@@ -229,55 +235,79 @@ export async function POST(request: Request) {
           maximumFractionDigits: 0,
         }).format(n);
 
-      const users =
-        await container.userRepository.findByMunicipality(municipalityId);
-      const createdBy = users[0]?.id ?? session.user.id;
+      let totalCreated = 0;
 
-      await container.knowledgeItemRepository.createMany([
-        {
-          municipalityId,
-          title: `Rozpočet obce ${year} — souhrn`,
-          content: [
-            `Celkové příjmy: ${fmt(budget.totalRevenue)} Kč`,
-            `Celkové výdaje: ${fmt(budget.totalExpenditure)} Kč`,
-            `Saldo: ${fmt(budget.balance)} Kč`,
-            "",
-            "Hlavní příjmy:",
-            ...budget.revenue
-              .filter((r) => r.skutecnost !== 0)
-              .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
-              .slice(0, 10)
-              .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
-            "",
-            "Hlavní výdaje:",
-            ...budget.expenditure
-              .filter((r) => r.skutecnost !== 0)
-              .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
-              .slice(0, 10)
-              .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
-          ].join("\n"),
-          type: "statistic" as const,
-          category: "finance",
-          sourceType: "api" as const,
-          sourceId: null,
-          sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${municipality.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
-          contentHash: null,
-          date: new Date(`${year}-12-31`),
-          dateEnd: null,
-          confidence: 1.0,
-          verified: true,
-          relevance: 0.9,
-          tags: ["rozpocet", "monitor-sp"],
-          metadata: {
-            totalRevenue: budget.totalRevenue,
-            totalExpenditure: budget.totalExpenditure,
-            balance: budget.balance,
+      for (const m of eligible) {
+        const budget = budgets.get(m.ico!);
+        if (
+          !budget ||
+          (budget.totalRevenue === 0 && budget.totalExpenditure === 0)
+        )
+          continue;
+
+        // Check if already exists
+        const existingItems =
+          await container.knowledgeItemRepository.findByMunicipality(m.id, {
+            category: "finance",
+            type: "statistic",
+          });
+        const hasGoodBudget = existingItems.some((i) => {
+          const meta = i.metadata as Record<string, unknown> | null;
+          return meta?.totalRevenue && Number(meta.totalRevenue) > 0;
+        });
+        if (hasGoodBudget) continue;
+
+        const users = await container.userRepository.findByMunicipality(m.id);
+        const createdBy = users[0]?.id ?? session.user.id;
+
+        await container.knowledgeItemRepository.createMany([
+          {
+            municipalityId: m.id,
+            title: `Rozpočet obce ${year} — souhrn`,
+            content: [
+              `Celkové příjmy: ${fmt(budget.totalRevenue)} Kč`,
+              `Celkové výdaje: ${fmt(budget.totalExpenditure)} Kč`,
+              `Saldo: ${fmt(budget.balance)} Kč`,
+              "",
+              "Hlavní příjmy:",
+              ...budget.revenue
+                .filter((r) => r.skutecnost !== 0)
+                .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
+                .slice(0, 10)
+                .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
+              "",
+              "Hlavní výdaje:",
+              ...budget.expenditure
+                .filter((r) => r.skutecnost !== 0)
+                .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
+                .slice(0, 10)
+                .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`),
+            ].join("\n"),
+            type: "statistic" as const,
+            category: "finance",
+            sourceType: "api" as const,
+            sourceId: null,
+            sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${m.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
+            contentHash: null,
+            date: new Date(`${year}-12-31`),
+            dateEnd: null,
+            confidence: 1.0,
+            verified: true,
+            relevance: 0.9,
+            tags: ["rozpocet", "monitor-sp"],
+            metadata: {
+              totalRevenue: budget.totalRevenue,
+              totalExpenditure: budget.totalExpenditure,
+              balance: budget.balance,
+            },
+            createdBy,
           },
-          createdBy,
-        },
-      ]);
+        ]);
 
-      return NextResponse.json({ ok: true });
+        totalCreated++;
+      }
+
+      return NextResponse.json({ ok: true, created: totalCreated });
     } catch (e) {
       return NextResponse.json({
         ok: false,
@@ -288,11 +318,8 @@ export async function POST(request: Request) {
 
   if (step === "population") {
     try {
-      if (!municipality.cisObce) {
-        return NextResponse.json({ ok: true, skipped: true });
-      }
-
-      const result = await fetchPopulation(
+      // Download CSV once and save population data for ALL registered municipalities
+      const result = await fetchPopulationBulk(
         {
           municipalityRepository: container.municipalityRepository,
           municipalitySourceRepository: container.municipalitySourceRepository,
@@ -300,7 +327,6 @@ export async function POST(request: Request) {
           userRepository: container.userRepository,
           populationService: container.populationService,
         },
-        municipalityId,
         year,
       );
       return NextResponse.json({ ok: true, created: result.totalCreated });

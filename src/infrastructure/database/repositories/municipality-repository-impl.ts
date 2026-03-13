@@ -16,6 +16,10 @@ export class MunicipalityRepositoryImpl implements MunicipalityRepository {
     return m ?? null;
   }
 
+  async findAll(): Promise<Municipality[]> {
+    return this.db.select().from(municipalities);
+  }
+
   async findAllWithWebsite(): Promise<Municipality[]> {
     return this.db
       .select()

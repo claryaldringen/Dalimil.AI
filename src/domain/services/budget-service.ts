@@ -35,4 +35,13 @@ export interface BudgetService {
     ico: string,
     year: number,
   ): Promise<MunicipalityBudget>;
+
+  /**
+   * Download ZIP once and return budget data for multiple municipalities.
+   * Much more efficient than calling fetchMunicipalityBudget per IČO.
+   */
+  fetchBudgetsForIcos(
+    icos: string[],
+    year: number,
+  ): Promise<Map<string, MunicipalityBudget>>;
 }

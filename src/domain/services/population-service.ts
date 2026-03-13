@@ -25,4 +25,9 @@ export interface PopulationData {
 
 export interface PopulationService {
   fetchPopulationData(cisObce: string, year: number): Promise<PopulationData>;
+  /**
+   * Download the CSV once and return population data for ALL municipalities.
+   * Key = cisObce code.
+   */
+  fetchAllPopulationData(year: number): Promise<Map<string, PopulationData>>;
 }

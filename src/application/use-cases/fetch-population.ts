@@ -3,7 +3,10 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { UserRepository } from "@/domain/repositories/user-repository";
-import type { PopulationService } from "@/domain/services/population-service";
+import type {
+  PopulationService,
+  PopulationData,
+} from "@/domain/services/population-service";
 
 interface FetchPopulationDeps {
   municipalityRepository: MunicipalityRepository;
@@ -17,12 +20,35 @@ export interface FetchPopulationResult {
   totalCreated: number;
 }
 
+function buildPopulationContent(data: PopulationData, year: number): string {
+  return [
+    `Počet obyvatel k 1. 1. ${year}: ${data.populationStart}`,
+    `Počet obyvatel k 31. 12. ${year}: ${data.populationEnd}`,
+    `Živě narození: ${data.births}`,
+    `Zemřelí: ${data.deaths}`,
+    `Přistěhovalí: ${data.immigrated}`,
+    `Vystěhovalí: ${data.emigrated}`,
+    `Přirozený přírůstek: ${data.naturalIncrease}`,
+    `Celkový přírůstek: ${data.totalIncrease}`,
+    `Sňatky: ${data.marriages}`,
+    `Rozvody: ${data.divorces}`,
+  ].join("\n");
+}
+
+function populationHash(cisObce: string, year: number): string {
+  return createHash("sha256")
+    .update(`population:${cisObce}:${year}`)
+    .digest("hex");
+}
+
+/**
+ * Fetch population data for a single municipality.
+ */
 export async function fetchPopulation(
   deps: FetchPopulationDeps,
   municipalityId: string,
   year: number,
 ): Promise<FetchPopulationResult> {
-  // 1. Load municipality, validate cisObce
   const municipality =
     await deps.municipalityRepository.findById(municipalityId);
   if (!municipality) {
@@ -34,13 +60,31 @@ export async function fetchPopulation(
     );
   }
 
-  // 2. Get or create MunicipalitySource
+  const hash = populationHash(municipality.cisObce, year);
+  const existing = await deps.knowledgeItemRepository.findByContentHash(
+    municipalityId,
+    hash,
+  );
+  if (existing) {
+    return { totalCreated: 0 };
+  }
+
+  const data = await deps.populationService.fetchPopulationData(
+    municipality.cisObce,
+    year,
+  );
+
+  const users = await deps.userRepository.findByMunicipality(municipalityId);
+  const createdBy = users[0]?.id;
+  if (!createdBy) {
+    throw new Error("No users found for municipality");
+  }
+
   let source =
     await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
       municipalityId,
       "csu_population",
     );
-
   if (!source) {
     source = await deps.municipalitySourceRepository.create({
       municipalityId,
@@ -53,78 +97,80 @@ export async function fetchPopulation(
     });
   }
 
-  // 3. Find attribution user
-  const users = await deps.userRepository.findByMunicipality(municipalityId);
-  const createdBy = users[0]?.id;
-  if (!createdBy) {
-    throw new Error("No users found for municipality");
-  }
+  await deps.knowledgeItemRepository.createMany([
+    buildPopulationItem(municipalityId, data, year, hash, source.id, createdBy),
+  ]);
 
-  // 4. Check for duplicate via content hash
-  const hash = createHash("sha256")
-    .update(`population:${municipality.cisObce}:${year}`)
-    .digest("hex");
+  await deps.municipalitySourceRepository.update(source.id, {
+    lastFetchAt: new Date(),
+    lastError: null,
+  });
 
-  const existing = await deps.knowledgeItemRepository.findByContentHash(
-    municipalityId,
-    hash,
-  );
-  if (existing) {
-    return { totalCreated: 0 };
-  }
+  return { totalCreated: 1 };
+}
 
-  // 5. Fetch population data
-  try {
-    const data = await deps.populationService.fetchPopulationData(
-      municipality.cisObce,
-      year,
+/**
+ * Download CSV once and save population data for ALL registered municipalities.
+ */
+export async function fetchPopulationBulk(
+  deps: FetchPopulationDeps,
+  year: number,
+): Promise<FetchPopulationResult> {
+  // 1. Download and parse CSV for all municipalities at once
+  const allData = await deps.populationService.fetchAllPopulationData(year);
+
+  // 2. Get all municipalities with cisObce
+  const municipalities = await deps.municipalityRepository.findAll();
+  const eligible = municipalities.filter((m) => m.cisObce);
+
+  let totalCreated = 0;
+
+  for (const municipality of eligible) {
+    const cisObce = municipality.cisObce!;
+    const data = allData.get(cisObce);
+    if (!data) continue;
+
+    // 3. Deduplicate
+    const hash = populationHash(cisObce, year);
+    const existing = await deps.knowledgeItemRepository.findByContentHash(
+      municipality.id,
+      hash,
     );
+    if (existing) continue;
 
-    // 6. Build knowledge item content
-    const content = [
-      `Počet obyvatel k 1. 1. ${year}: ${data.populationStart}`,
-      `Počet obyvatel k 31. 12. ${year}: ${data.populationEnd}`,
-      `Živě narození: ${data.births}`,
-      `Zemřelí: ${data.deaths}`,
-      `Přistěhovalí: ${data.immigrated}`,
-      `Vystěhovalí: ${data.emigrated}`,
-      `Přirozený přírůstek: ${data.naturalIncrease}`,
-      `Celkový přírůstek: ${data.totalIncrease}`,
-      `Sňatky: ${data.marriages}`,
-      `Rozvody: ${data.divorces}`,
-    ].join("\n");
+    // 4. Find user for attribution
+    const users = await deps.userRepository.findByMunicipality(municipality.id);
+    const createdBy = users[0]?.id;
+    if (!createdBy) continue;
 
+    // 5. Get or create source
+    let source =
+      await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
+        municipality.id,
+        "csu_population",
+      );
+    if (!source) {
+      source = await deps.municipalitySourceRepository.create({
+        municipalityId: municipality.id,
+        adapterId: "csu_population",
+        enabled: true,
+        config: {},
+        schedule: null,
+        lastFetchAt: null,
+        lastError: null,
+      });
+    }
+
+    // 6. Create knowledge item
     await deps.knowledgeItemRepository.createMany([
-      {
-        municipalityId,
-        title: `Pohyb obyvatelstva ${year}`,
-        content,
-        type: "statistic" as const,
-        category: "population",
-        sourceType: "api" as const,
-        sourceId: source.id,
-        sourceUrl: `https://csu.gov.cz/produkty/pohyb-obyvatel`,
-        contentHash: hash,
-        date: new Date(`${year}-12-31`),
-        dateEnd: null,
-        confidence: 1.0,
-        verified: true,
-        relevance: 0.9,
-        tags: ["obyvatelstvo", "csu"],
-        metadata: {
-          populationStart: data.populationStart,
-          populationEnd: data.populationEnd,
-          births: data.births,
-          deaths: data.deaths,
-          immigrated: data.immigrated,
-          emigrated: data.emigrated,
-          naturalIncrease: data.naturalIncrease,
-          totalIncrease: data.totalIncrease,
-          marriages: data.marriages,
-          divorces: data.divorces,
-        },
+      buildPopulationItem(
+        municipality.id,
+        data,
+        year,
+        hash,
+        source.id,
         createdBy,
-      },
+      ),
     ]);
 
     await deps.municipalitySourceRepository.update(source.id, {
@@ -132,15 +178,48 @@ export async function fetchPopulation(
       lastError: null,
     });
 
-    return { totalCreated: 1 };
-  } catch (e) {
-    const errorMsg = e instanceof Error ? e.message : String(e);
-
-    await deps.municipalitySourceRepository.update(source.id, {
-      lastFetchAt: new Date(),
-      lastError: errorMsg,
-    });
-
-    throw e;
+    totalCreated++;
   }
+
+  return { totalCreated };
+}
+
+function buildPopulationItem(
+  municipalityId: string,
+  data: PopulationData,
+  year: number,
+  hash: string,
+  sourceId: string,
+  createdBy: string,
+) {
+  return {
+    municipalityId,
+    title: `Pohyb obyvatelstva ${year}`,
+    content: buildPopulationContent(data, year),
+    type: "statistic" as const,
+    category: "population",
+    sourceType: "api" as const,
+    sourceId,
+    sourceUrl: `https://csu.gov.cz/produkty/pohyb-obyvatel`,
+    contentHash: hash,
+    date: new Date(`${year}-12-31`),
+    dateEnd: null,
+    confidence: 1.0,
+    verified: true,
+    relevance: 0.9,
+    tags: ["obyvatelstvo", "csu"],
+    metadata: {
+      populationStart: data.populationStart,
+      populationEnd: data.populationEnd,
+      births: data.births,
+      deaths: data.deaths,
+      immigrated: data.immigrated,
+      emigrated: data.emigrated,
+      naturalIncrease: data.naturalIncrease,
+      totalIncrease: data.totalIncrease,
+      marriages: data.marriages,
+      divorces: data.divorces,
+    },
+    createdBy,
+  };
 }

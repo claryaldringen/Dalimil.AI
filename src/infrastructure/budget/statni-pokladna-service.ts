@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
-import { parse } from "csv-parse";
-import yauzl from "yauzl-promise";
+// Lazy imports to avoid Turbopack native binding issues
+const loadCsvParse = () => import("csv-parse").then((m) => m.parse);
+const loadYauzl = () => import("yauzl-promise").then((m) => m.default);
 import type {
   BudgetService,
   BudgetRow,
@@ -32,43 +33,58 @@ export class StatniPokladnaService implements BudgetService {
     ico: string,
     year: number,
   ): Promise<MunicipalityBudget> {
-    // Download ZIP
+    const results = await this.fetchBudgetsForIcos([ico], year);
+    const budget = results.get(ico);
+    if (!budget) {
+      throw new Error(`No budget data found for IČO ${ico} in year ${year}`);
+    }
+    return budget;
+  }
+
+  async fetchBudgetsForIcos(
+    icos: string[],
+    year: number,
+  ): Promise<Map<string, MunicipalityBudget>> {
     const zipPath = await this.downloadZip(year);
 
     try {
-      // Extract CSV and filter by IČO
-      const rows = await this.parseZipForIco(zipPath, ico);
+      const icoSet = new Set(icos);
+      const rowsByIco = await this.parseZipForIcos(zipPath, icoSet);
 
-      // Split into revenue (třída 1-4) and expenditure (třída 5-6)
-      const revenue: BudgetRow[] = [];
-      const expenditure: BudgetRow[] = [];
+      const results = new Map<string, MunicipalityBudget>();
 
-      for (const row of rows) {
-        const trida = parseInt(row.polozka.charAt(0), 10);
-        if (trida >= 1 && trida <= 4) {
-          revenue.push(row);
-        } else if (trida >= 5 && trida <= 6) {
-          expenditure.push(row);
+      for (const [ico, rows] of rowsByIco) {
+        const revenue: BudgetRow[] = [];
+        const expenditure: BudgetRow[] = [];
+
+        for (const row of rows) {
+          const trida = parseInt(row.polozka.charAt(0), 10);
+          if (trida >= 1 && trida <= 4) {
+            revenue.push(row);
+          } else if (trida >= 5 && trida <= 6) {
+            expenditure.push(row);
+          }
         }
+
+        const totalRevenue = revenue.reduce((s, r) => s + r.skutecnost, 0);
+        const totalExpenditure = expenditure.reduce(
+          (s, r) => s + r.skutecnost,
+          0,
+        );
+
+        results.set(ico, {
+          ico,
+          year,
+          revenue,
+          expenditure,
+          totalRevenue,
+          totalExpenditure,
+          balance: totalRevenue - totalExpenditure,
+        });
       }
 
-      const totalRevenue = revenue.reduce((s, r) => s + r.skutecnost, 0);
-      const totalExpenditure = expenditure.reduce(
-        (s, r) => s + r.skutecnost,
-        0,
-      );
-
-      return {
-        ico,
-        year,
-        revenue,
-        expenditure,
-        totalRevenue,
-        totalExpenditure,
-        balance: totalRevenue - totalExpenditure,
-      };
+      return results;
     } finally {
-      // Clean up temp file
       await unlink(zipPath).catch(() => {});
     }
   }
@@ -98,69 +114,111 @@ export class StatniPokladnaService implements BudgetService {
     return zipPath;
   }
 
-  private async parseZipForIco(
+  /**
+   * Parse ZIP and collect budget rows for a set of IČOs in one pass.
+   * Returns Map<ico, BudgetRow[]> where ico is the normalized (unpadded) IČO.
+   */
+  private async parseZipForIcos(
     zipPath: string,
-    ico: string,
-  ): Promise<BudgetRow[]> {
-    // Pad IČO to 8 digits for comparison (the CSV may have leading zeros up to 10 chars)
-    const paddedIco = ico.padStart(8, "0");
-
-    const zipFile = await yauzl.open(zipPath);
-    const rows: BudgetRow[] = [];
-
-    try {
-      for await (const entry of zipFile) {
-        // Look for FINM CSV files (skip structure/metadata files)
-        if (!entry.filename.endsWith(".csv")) continue;
-        if (entry.filename.includes("struktura")) continue;
-
-        const readStream = await entry.openReadStream();
-
-        const records = readStream.pipe(
-          parse({
-            delimiter: ";",
-            columns: true,
-            skip_empty_lines: true,
-            relax_column_count: true,
-          }),
-        );
-
-        for await (const record of records) {
-          // Extract IČO — field may be "ZC_ICO" or contain prefix
-          const rawIco = this.findField(record, "ICO") ?? "";
-          // Strip leading zeros and compare
-          const normalizedIco = rawIco.replace(/^0+/, "").trim();
-          if (
-            normalizedIco !== ico &&
-            normalizedIco !== paddedIco &&
-            rawIco.trim() !== paddedIco
-          ) {
-            continue;
-          }
-
-          const polozka = this.findField(record, "ITM") ?? "";
-          // Skip aggregate/empty rows
-          if (!polozka || polozka.length < 4) continue;
-
-          const nazev = this.findField(record, "ITM_TEXT") ?? polozka;
-          const schvaleny = this.parseAmount(
-            this.findField(record, "ROZSCH") ?? "0",
-          );
-          const upraveny = this.parseAmount(
-            this.findField(record, "ROZUP") ?? "0",
-          );
-          const skutecnost = this.parseAmount(
-            this.findField(record, "SKUT") ?? "0",
-          );
-
-          rows.push({ polozka, nazev, schvaleny, upraveny, skutecnost });
-        }
-      }
-    } finally {
-      await zipFile.close();
+    icos: Set<string>,
+  ): Promise<Map<string, BudgetRow[]>> {
+    // Build lookup sets: normalized (no leading zeros) and padded (8 digits)
+    const normalizedSet = new Set<string>();
+    const paddedToNormalized = new Map<string, string>();
+    for (const ico of icos) {
+      const normalized = ico.replace(/^0+/, "");
+      normalizedSet.add(normalized);
+      paddedToNormalized.set(ico.padStart(8, "0"), normalized);
     }
 
-    return rows;
+    const yauzl = await loadYauzl();
+    const parse = await loadCsvParse();
+    const zipFile = await yauzl.open(zipPath);
+    const rowsByIco = new Map<string, BudgetRow[]>();
+
+    // Find the FINM201 entry (main budget execution table)
+    let targetEntry = null;
+    for await (const entry of zipFile) {
+      if (
+        entry.filename.startsWith("FINM201") &&
+        entry.filename.endsWith(".csv")
+      ) {
+        targetEntry = entry;
+        break;
+      }
+    }
+
+    if (!targetEntry) {
+      await zipFile.close().catch(() => {});
+      throw new Error("FINM201 CSV not found in ZIP");
+    }
+
+    const readStream = await targetEntry.openReadStream();
+
+    // Fully consume the CSV stream before closing ZIP
+    await new Promise<void>((resolve, reject) => {
+      const records = readStream.pipe(
+        parse({
+          delimiter: ";",
+          columns: true,
+          skip_empty_lines: true,
+          relax_column_count: true,
+          quote: false,
+        }),
+      );
+
+      records.on("data", (record: Record<string, string>) => {
+        const rawIco = this.findField(record, "ICO") ?? "";
+        const normalizedIco = rawIco.replace(/^0+/, "").trim();
+        const paddedIco = rawIco.trim();
+
+        // Match against any of our target IČOs
+        let matchedIco: string | undefined;
+        if (normalizedSet.has(normalizedIco)) {
+          matchedIco = normalizedIco;
+        } else if (paddedToNormalized.has(paddedIco)) {
+          matchedIco = paddedToNormalized.get(paddedIco);
+        }
+        if (!matchedIco) return;
+
+        // Find the original IČO from the input set
+        const originalIco = [...icos].find(
+          (i) => i.replace(/^0+/, "") === matchedIco,
+        );
+        if (!originalIco) return;
+
+        const polozka = this.findField(record, "ITM") ?? "";
+        if (!polozka || polozka.length < 4) return;
+
+        let rows = rowsByIco.get(originalIco);
+        if (!rows) {
+          rows = [];
+          rowsByIco.set(originalIco, rows);
+        }
+
+        rows.push({
+          polozka,
+          nazev: polozka,
+          schvaleny: this.parseAmount(this.findField(record, "ROZSCH") ?? "0"),
+          upraveny: this.parseAmount(
+            this.findField(record, "ROZPZM") ??
+              this.findField(record, "ROZUP") ??
+              "0",
+          ),
+          skutecnost: this.parseAmount(
+            this.findField(record, "ROZKZ") ??
+              this.findField(record, "SKUT") ??
+              "0",
+          ),
+        });
+      });
+
+      records.on("end", resolve);
+      records.on("error", reject);
+    });
+
+    await zipFile.close().catch(() => {});
+    return rowsByIco;
   }
 
   /**
