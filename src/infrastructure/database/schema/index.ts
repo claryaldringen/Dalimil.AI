@@ -2,6 +2,7 @@ export { municipalities } from "./municipalities";
 export { users } from "./users";
 export { sourceEvents } from "./source-events";
 export { chronicleEntries } from "./chronicle-entries";
+export { chroniclePreparations } from "./chronicle-preparations";
 export { chronicleEntrySourceEvents } from "./chronicle-entry-source-events";
 export { chronicleEntryKnowledgeItems } from "./chronicle-entry-knowledge-items";
 export { aiGenerations } from "./ai-generations";
