@@ -3,16 +3,16 @@
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
-import { DataReviewStep } from "./steps/data-review-step";
+import { DataPreparationStep } from "./steps/data-preparation-step";
 import { GenerateStep, GENERATION_SESSION_KEY } from "./steps/generate-step";
 import { EditStep } from "./steps/edit-step";
 
-export type WizardStep = "data" | "generate" | "edit";
+export type WizardStep = "prepare" | "generate" | "edit";
 
-const STEPS: WizardStep[] = ["data", "generate", "edit"];
+const STEPS: WizardStep[] = ["prepare", "generate", "edit"];
 
 const STEP_LABELS: Record<WizardStep, string> = {
-  data: "Data",
+  prepare: "Příprava dat",
   generate: "Generování",
   edit: "Úpravy",
 };
@@ -21,6 +21,7 @@ export type UvodSubsection = "world" | "national" | "regional" | "elections";
 
 export interface ChronicleWizardData {
   year: number;
+  preparationId: string | null;
   selectedItemIds: string[];
   instructions: string;
   generatedContent: string | null;
@@ -37,10 +38,11 @@ export function ChronicleWizard() {
     ) {
       return "generate";
     }
-    return "data";
+    return "prepare";
   });
   const [data, setData] = useState<ChronicleWizardData>({
     year: new Date().getFullYear() - 1,
+    preparationId: null,
     selectedItemIds: [],
     instructions: "",
     generatedContent: null,
@@ -64,24 +66,18 @@ export function ChronicleWizard() {
     }
   }, [currentIndex]);
 
-  const handleDataConfirm = useCallback(
-    (
-      selectedItemIds: string[],
-      instructions: string,
-      year: number,
-      availableUvodSubsections: UvodSubsection[],
-    ) => {
-      setData((prev) => ({
-        ...prev,
-        selectedItemIds,
-        instructions,
-        year,
-        availableUvodSubsections,
-      }));
+  const handlePreparationReady = useCallback(
+    (preparationId: string) => {
+      setData((prev) => ({ ...prev, preparationId }));
       goNext();
     },
     [goNext],
   );
+
+  const handlePreparationSkip = useCallback(() => {
+    // This will be implemented in Task 10
+    goNext();
+  }, [goNext]);
 
   const handleGenerated = useCallback(
     (content: string, entryId: string) => {
@@ -134,8 +130,12 @@ export function ChronicleWizard() {
 
       <Card>
         <CardContent className="pt-6">
-          {currentStep === "data" && (
-            <DataReviewStep year={data.year} onConfirm={handleDataConfirm} />
+          {currentStep === "prepare" && (
+            <DataPreparationStep
+              year={data.year}
+              onReady={handlePreparationReady}
+              onSkip={handlePreparationSkip}
+            />
           )}
           {currentStep === "generate" && (
             <GenerateStep
