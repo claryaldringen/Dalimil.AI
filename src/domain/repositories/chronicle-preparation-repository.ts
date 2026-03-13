@@ -12,7 +12,10 @@ export interface ChroniclePreparationRepository {
   update(
     id: string,
     data: Partial<
-      Pick<ChroniclePreparation, "sectionCoverage" | "chatHistory" | "status">
+      Pick<
+        ChroniclePreparation,
+        "sectionCoverage" | "chatHistory" | "status" | "curatedData"
+      >
     >,
   ): Promise<ChroniclePreparation>;
 }

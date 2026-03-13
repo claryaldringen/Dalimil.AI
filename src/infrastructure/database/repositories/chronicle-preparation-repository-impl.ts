@@ -18,6 +18,7 @@ export class ChroniclePreparationRepositoryImpl implements ChroniclePreparationR
       sectionCoverage:
         row.sectionCoverage as ChroniclePreparation["sectionCoverage"],
       chatHistory: row.chatHistory as ChroniclePreparation["chatHistory"],
+      curatedData: row.curatedData as ChroniclePreparation["curatedData"],
       status: row.status as ChroniclePreparation["status"],
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -64,7 +65,10 @@ export class ChroniclePreparationRepositoryImpl implements ChroniclePreparationR
   async update(
     id: string,
     data: Partial<
-      Pick<ChroniclePreparation, "sectionCoverage" | "chatHistory" | "status">
+      Pick<
+        ChroniclePreparation,
+        "sectionCoverage" | "chatHistory" | "status" | "curatedData"
+      >
     >,
   ): Promise<ChroniclePreparation> {
     const [row] = await this.db

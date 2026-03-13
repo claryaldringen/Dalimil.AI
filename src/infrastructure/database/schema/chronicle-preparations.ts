@@ -22,6 +22,19 @@ export const chroniclePreparations = pgTable("chronicle_preparations", {
     }>;
   }>(),
   chatHistory: jsonb("chat_history").$type<unknown[]>(),
+  curatedData: jsonb("curated_data").$type<{
+    sections: Array<{
+      sectionId: string;
+      selectedItems: Array<{
+        itemId: string;
+        cleanedContent: string;
+        relevanceNote: string;
+      }>;
+      missingDataWarnings: string[];
+    }>;
+    curatedAt: string;
+    itemsHash: string;
+  }>(),
   status: text("status", {
     enum: ["in_progress", "ready", "generating", "completed"],
   })

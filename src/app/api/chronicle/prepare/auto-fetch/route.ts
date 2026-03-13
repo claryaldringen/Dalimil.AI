@@ -131,6 +131,7 @@ export async function POST(request: Request) {
       userId: session.user.id,
       sectionCoverage: null,
       chatHistory: null,
+      curatedData: null,
       status: "in_progress",
     });
 
