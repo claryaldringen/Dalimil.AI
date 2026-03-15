@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import {
@@ -295,7 +296,9 @@ export async function POST(request: Request) {
             sourceType: "api" as const,
             sourceId: null,
             sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${m.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
-            contentHash: null,
+            contentHash: createHash("sha256")
+              .update(`budget:${m.ico}:${year}`)
+              .digest("hex"),
             date: new Date(`${year}-12-31`),
             dateEnd: null,
             confidence: 1.0,

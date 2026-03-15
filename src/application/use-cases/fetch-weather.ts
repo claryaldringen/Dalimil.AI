@@ -163,10 +163,6 @@ export async function fetchWeather(
 
     // Auto-discover climate station on first month if primary lacks temperature
     const hasTemp = observations.some((o) => TEMP_ELEMENTS.has(o.element));
-    if (!hasTemp && climateStationId === undefined) {
-      // This will only run once (for the very first month processed)
-      climateStationId = null; // mark as "tried"
-    }
     if (!hasTemp && climateStationId === null && month === monthsToFetch[0]) {
       // Find station metadata for the configured station to get its coordinates
       const allStations = await deps.chmuService.fetchMeteoStations();
