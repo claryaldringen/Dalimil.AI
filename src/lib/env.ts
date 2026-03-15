@@ -20,6 +20,10 @@ export const env = createEnv({
       .min(1)
       .max(5)
       .default(3),
+    AI_CONCURRENCY_ANTHROPIC: z.coerce.number().int().min(1).max(20).default(5),
+    AI_CONCURRENCY_OPENAI: z.coerce.number().int().min(1).max(20).default(8),
+    AI_CONCURRENCY_OLLAMA: z.coerce.number().int().min(1).max(20).default(1),
+    AI_CONCURRENCY_DEFAULT: z.coerce.number().int().min(1).max(20).default(3),
   },
   client: {},
   runtimeEnv: {
@@ -35,5 +39,27 @@ export const env = createEnv({
     EIDENTITA_CLIENT_ID: process.env.EIDENTITA_CLIENT_ID,
     EIDENTITA_CLIENT_SECRET: process.env.EIDENTITA_CLIENT_SECRET,
     CHRONICLE_GENERATION_ATTEMPTS: process.env.CHRONICLE_GENERATION_ATTEMPTS,
+    AI_CONCURRENCY_ANTHROPIC: process.env.AI_CONCURRENCY_ANTHROPIC,
+    AI_CONCURRENCY_OPENAI: process.env.AI_CONCURRENCY_OPENAI,
+    AI_CONCURRENCY_OLLAMA: process.env.AI_CONCURRENCY_OLLAMA,
+    AI_CONCURRENCY_DEFAULT: process.env.AI_CONCURRENCY_DEFAULT,
   },
 });
+
+/**
+ * Get concurrency limit for a model based on its provider prefix.
+ * Model IDs have format "provider:model-name" (e.g. "anthropic:claude-sonnet-4-20250514").
+ */
+export function getModelConcurrency(modelId: string): number {
+  const provider = modelId.split(":")[0]?.toUpperCase();
+  switch (provider) {
+    case "ANTHROPIC":
+      return env.AI_CONCURRENCY_ANTHROPIC;
+    case "OPENAI":
+      return env.AI_CONCURRENCY_OPENAI;
+    case "OLLAMA":
+      return env.AI_CONCURRENCY_OLLAMA;
+    default:
+      return env.AI_CONCURRENCY_DEFAULT;
+  }
+}
