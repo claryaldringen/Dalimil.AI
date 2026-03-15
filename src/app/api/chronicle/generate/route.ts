@@ -114,6 +114,17 @@ export async function POST(request: Request) {
       },
     );
 
+    // Guard against concurrent generation for the same entry
+    const existingEntry = await container.chronicleEntryRepository.findById(
+      prepared.entryId,
+    );
+    if (existingEntry?.generatingStatus === "generating") {
+      return NextResponse.json(
+        { error: "Generování již probíhá pro tento záznam" },
+        { status: 409 },
+      );
+    }
+
     // Mark entry as generating
     await container.chronicleEntryRepository.update(prepared.entryId, {
       generatingStatus: "generating",

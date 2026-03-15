@@ -96,9 +96,13 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
     items: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[],
   ): Promise<KnowledgeItem[]> {
     if (items.length === 0) return [];
-    return this.db.insert(knowledgeItems).values(items).returning() as Promise<
-      KnowledgeItem[]
-    >;
+    return this.db
+      .insert(knowledgeItems)
+      .values(items)
+      .onConflictDoNothing({
+        target: [knowledgeItems.municipalityId, knowledgeItems.contentHash],
+      })
+      .returning() as Promise<KnowledgeItem[]>;
   }
 
   async update(

@@ -7,7 +7,9 @@ import {
   boolean,
   jsonb,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { municipalities } from "./municipalities";
 import { users } from "./users";
 import { createId } from "../utils";
@@ -61,10 +63,9 @@ export const knowledgeItems = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
-    index("ki_municipality_content_hash_idx").on(
-      table.municipalityId,
-      table.contentHash,
-    ),
+    uniqueIndex("ki_municipality_content_hash_uniq")
+      .on(table.municipalityId, table.contentHash)
+      .where(sql`${table.contentHash} IS NOT NULL`),
     index("ki_municipality_date_idx").on(table.municipalityId, table.date),
   ],
 );

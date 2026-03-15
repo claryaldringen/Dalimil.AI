@@ -3,6 +3,8 @@ import { getContainer } from "@/container";
 import { fetchNews } from "@/application/use-cases/fetch-news";
 import { env } from "@/lib/env";
 
+const MIN_FETCH_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");
   if (!env.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
@@ -13,10 +15,31 @@ export async function GET(request: Request) {
   const municipalities =
     await container.municipalityRepository.findAllWithWebsite();
 
-  let started = 0;
+  const results: { id: string; name: string; status: string }[] = [];
 
   for (const municipality of municipalities) {
-    started++;
+    const source =
+      await container.municipalitySourceRepository.findByMunicipalityAndAdapter(
+        municipality.id,
+        "rss_news",
+      );
+    if (
+      source?.lastFetchAt &&
+      Date.now() - source.lastFetchAt.getTime() < MIN_FETCH_INTERVAL_MS
+    ) {
+      results.push({
+        id: municipality.id,
+        name: municipality.name,
+        status: "skipped-recent",
+      });
+      continue;
+    }
+
+    results.push({
+      id: municipality.id,
+      name: municipality.name,
+      status: "started",
+    });
 
     after(async () => {
       try {
@@ -32,14 +55,14 @@ export async function GET(request: Request) {
           },
           municipality.id,
         );
-      } catch {
-        // Log but don't fail other municipalities
+      } catch (e) {
+        console.error(`[cron/news] Failed for ${municipality.name}:`, e);
       }
     });
   }
 
   return NextResponse.json({
-    started,
-    total: municipalities.length,
+    started: results.filter((r) => r.status === "started").length,
+    municipalities: results,
   });
 }

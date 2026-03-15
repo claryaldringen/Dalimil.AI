@@ -3,6 +3,8 @@ import { getContainer } from "@/container";
 import { fetchHydro } from "@/application/use-cases/fetch-hydro";
 import { env } from "@/lib/env";
 
+const MIN_FETCH_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");
   if (!env.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
@@ -22,10 +24,21 @@ export async function GET(request: Request) {
   const prevYear =
     now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
 
-  let started = 0;
+  const results: { municipalityId: string; status: string }[] = [];
 
   for (const source of hydroSources) {
-    started++;
+    if (
+      source.lastFetchAt &&
+      Date.now() - source.lastFetchAt.getTime() < MIN_FETCH_INTERVAL_MS
+    ) {
+      results.push({
+        municipalityId: source.municipalityId,
+        status: "skipped-recent",
+      });
+      continue;
+    }
+
+    results.push({ municipalityId: source.municipalityId, status: "started" });
 
     after(async () => {
       try {
@@ -42,16 +55,17 @@ export async function GET(request: Request) {
           prevYear,
           [prevMonth],
         );
-      } catch {
-        // Log but don't fail other municipalities
+      } catch (e) {
+        console.error(`[cron/hydro] Failed for ${source.municipalityId}:`, e);
       }
     });
   }
 
   return NextResponse.json({
-    started,
+    started: results.filter((r) => r.status === "started").length,
     total: hydroSources.length,
     month: prevMonth,
     year: prevYear,
+    sources: results,
   });
 }

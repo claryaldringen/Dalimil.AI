@@ -95,7 +95,7 @@ export async function POST(request: Request) {
     );
 
     const hasWikipedia = yearItems.some(
-      (i) => i.tags?.includes("wikipedia") && (i.content?.length ?? 0) > 20,
+      (i) => i.tags?.includes("wikipedie") && (i.content?.length ?? 0) > 20,
     );
 
     const hasPopulation = yearItems.some(
