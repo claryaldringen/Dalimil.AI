@@ -6,6 +6,11 @@ export interface ChroniclePreparationRepository {
     municipalityId: string,
     year: number,
   ): Promise<ChroniclePreparation | null>;
+  /** Find the latest preparation that has non-null curatedData (for cache reuse). */
+  findLatestWithCuratedData(
+    municipalityId: string,
+    year: number,
+  ): Promise<ChroniclePreparation | null>;
   create(
     data: Omit<ChroniclePreparation, "id" | "createdAt" | "updatedAt">,
   ): Promise<ChroniclePreparation>;

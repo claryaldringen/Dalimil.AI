@@ -227,8 +227,7 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
   };
 
   const handleGenerate = useCallback(async () => {
-    // Skip section count guard for preparation-based flow (server loads items)
-    if (!data.preparationId && selectedGeneratableCount === 0) {
+    if (selectedGeneratableCount === 0) {
       toast.error("Vyberte alespoň jednu sekci");
       return;
     }
@@ -244,13 +243,22 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
     setWarnings([]);
 
     try {
+      // For preparation flow, use section IDs selected in the year-selection step;
+      // for direct flow, use the local checkbox state.
       const sectionIds =
-        selectedSectionIds.size === allIds.length
-          ? undefined
-          : Array.from(selectedSectionIds);
+        data.preparationId && data.selectedSectionIds
+          ? data.selectedSectionIds
+          : selectedSectionIds.size === allIds.length
+            ? undefined
+            : Array.from(selectedSectionIds);
+
+      const activeSectionSet =
+        data.preparationId && data.selectedSectionIds
+          ? new Set(data.selectedSectionIds)
+          : selectedSectionIds;
 
       const uvodSubsections =
-        selectedSectionIds.has("uvod") && selectedUvodSubs.size > 0
+        activeSectionSet.has("uvod") && selectedUvodSubs.size > 0
           ? Array.from(selectedUvodSubs)
           : undefined;
 
@@ -262,6 +270,8 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             preparationId: data.preparationId,
             instructions: data.instructions || undefined,
             chronicleEntryId: data.entryId || undefined,
+            sectionIds,
+            uvodSubsections,
           }
         : {
             year: data.year,
@@ -324,7 +334,18 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
               prompt?: string;
               curatingSection?: string;
               warnings?: { section: string; warning: string }[];
+              attemptGraded?: {
+                section: string;
+                attempt: number;
+                totalAttempts: number;
+                grade: number;
+                issues: string[];
+              };
+              cacheDebug?: Record<string, unknown>;
             };
+            if (event.cacheDebug) {
+              console.log("[generate] CACHE DEBUG:", event.cacheDebug);
+            }
             if (event.error) {
               throw new Error(event.error);
             }
@@ -339,10 +360,35 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             if (event.curatingSection) {
               stepsCompleted++;
               setCompletedSteps(stepsCompleted);
-              setCurrentSection(`Kurátorství: ${event.curatingSection}`);
+              setCurrentSection(event.curatingSection);
             }
             if (event.warnings) {
               setWarnings(event.warnings);
+            }
+            if (event.attemptGraded) {
+              const { section, attempt, totalAttempts, grade, issues } =
+                event.attemptGraded;
+              const gradeLabel =
+                [
+                  "",
+                  "Výborně",
+                  "Velmi dobře",
+                  "Dobře",
+                  "Dostatečně",
+                  "Nedostatečně",
+                ][grade] ?? "?";
+              console.log(
+                `[generate] ${section} — pokus ${attempt}/${totalAttempts}: známka ${grade} (${gradeLabel})`,
+                issues.length > 0 ? issues : "",
+              );
+              setCurrentSection(
+                `${section} — pokus ${attempt}/${totalAttempts}: ${gradeLabel} (${grade})`,
+              );
+              // If early stop (grade 1), skip remaining attempt steps
+              if (grade === 1 && attempt < totalAttempts) {
+                const skipped = (totalAttempts - attempt) * 2; // generate + validate per skipped attempt
+                setTotalSteps((prev) => prev - skipped);
+              }
             }
             if (event.prompt) {
               console.log(`[generate] PROMPT:\n${event.prompt}`);
@@ -363,6 +409,8 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
               // Collect text but don't display during generation
             }
             if (event.done && entryIdRef.current) {
+              // Guard against race: if user cancelled, don't advance
+              if (abortRef.current?.signal.aborted) break;
               sessionStorage.removeItem(GENERATION_SESSION_KEY);
               setGenerating(false);
               setGeneratedText(fullText);
@@ -414,12 +462,15 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
 
   const isDone = generatedText.length > 0;
 
-  // Auto-start generation when using preparation-based flow (skip section selection)
+  // Auto-start generation in preparation flow — sections were already selected
+  // in the year-selection step, so skip the section selection UI.
   const autoStartedRef = useRef(false);
   useEffect(() => {
     if (
       !sectionsLoading &&
       data.preparationId &&
+      data.selectedSectionIds &&
+      data.selectedSectionIds.length > 0 &&
       !generating &&
       !resuming &&
       !isDone &&
@@ -431,18 +482,23 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
   }, [
     sectionsLoading,
     data.preparationId,
+    data.selectedSectionIds,
     generating,
     resuming,
     isDone,
     handleGenerate,
   ]);
 
+  // In preparation flow, sections were already selected in the year-selection step
+  const isPreparationFlow = !!(
+    data.preparationId && data.selectedSectionIds?.length
+  );
   const showSectionSelection =
     !generating &&
     !resuming &&
     !isDone &&
     !sectionsLoading &&
-    !data.preparationId;
+    !isPreparationFlow;
 
   return (
     <div className="space-y-6">
@@ -461,9 +517,26 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
       {sectionsLoading && !resuming && (
         <div className="text-muted-foreground flex items-center gap-2 text-sm">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Načítám sekce…
+          {isPreparationFlow ? "Zahajuji generování…" : "Načítám sekce…"}
         </div>
       )}
+
+      {/* Preparation flow: fallback if auto-start didn't fire */}
+      {isPreparationFlow &&
+        !generating &&
+        !resuming &&
+        !isDone &&
+        !sectionsLoading && (
+          <div className="flex flex-col items-center gap-3 py-4">
+            <p className="text-muted-foreground text-sm">
+              Vybrané sekce: {data.selectedSectionIds!.length}
+            </p>
+            <Button onClick={handleGenerate} size="lg">
+              <Sparkles className="mr-2 h-4 w-4" />
+              Generovat
+            </Button>
+          </div>
+        )}
 
       {/* Section selection — only before generating */}
       {showSectionSelection && (
@@ -556,11 +629,7 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
         <div className="rounded-lg border p-6">
           <ProgressBar
             value={animatedProgress}
-            label={
-              currentSection
-                ? `Generuji sekci: ${currentSection}`
-                : "Připravuji generování…"
-            }
+            label={currentSection ? currentSection : "Připravuji generování…"}
             sublabel={
               totalSteps > 0
                 ? `Krok ${Math.min(completedSteps + 1, totalSteps)} z ${totalSteps}`

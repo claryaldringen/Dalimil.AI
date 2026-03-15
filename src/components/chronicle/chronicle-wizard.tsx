@@ -23,6 +23,7 @@ export interface ChronicleWizardData {
   year: number;
   preparationId: string | null;
   selectedItemIds: string[];
+  selectedSectionIds: string[] | null;
   instructions: string;
   generatedContent: string | null;
   entryId: string | null;
@@ -44,6 +45,7 @@ export function ChronicleWizard() {
     year: new Date().getFullYear() - 1,
     preparationId: null,
     selectedItemIds: [],
+    selectedSectionIds: null,
     instructions: "",
     generatedContent: null,
     entryId: null,
@@ -68,6 +70,10 @@ export function ChronicleWizard() {
 
   const handleYearChange = useCallback((year: number) => {
     setData((prev) => ({ ...prev, year }));
+  }, []);
+
+  const handleSectionIdsChange = useCallback((sectionIds: string[]) => {
+    setData((prev) => ({ ...prev, selectedSectionIds: sectionIds }));
   }, []);
 
   const handlePreparationReady = useCallback(
@@ -169,6 +175,7 @@ export function ChronicleWizard() {
             <DataPreparationStep
               initialYear={data.year}
               onYearChange={handleYearChange}
+              onSectionIdsChange={handleSectionIdsChange}
               onReady={handlePreparationReady}
               onSkip={handlePreparationSkip}
             />

@@ -14,6 +14,12 @@ export const env = createEnv({
     BANKID_CLIENT_SECRET: z.string().optional(),
     EIDENTITA_CLIENT_ID: z.string().optional(),
     EIDENTITA_CLIENT_SECRET: z.string().optional(),
+    CHRONICLE_GENERATION_ATTEMPTS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(5)
+      .default(3),
   },
   client: {},
   runtimeEnv: {
@@ -28,5 +34,6 @@ export const env = createEnv({
     BANKID_CLIENT_SECRET: process.env.BANKID_CLIENT_SECRET,
     EIDENTITA_CLIENT_ID: process.env.EIDENTITA_CLIENT_ID,
     EIDENTITA_CLIENT_SECRET: process.env.EIDENTITA_CLIENT_SECRET,
+    CHRONICLE_GENERATION_ATTEMPTS: process.env.CHRONICLE_GENERATION_ATTEMPTS,
   },
 });

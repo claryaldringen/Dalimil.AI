@@ -79,10 +79,7 @@
         "name": "Obecní úřad",
         "description": "Sídlo úřadu, úřední hodiny, zaměstnanci.",
         "keyTerms": [],
-        "itemRules": [
-          { "type": "event", "category": "urad" },
-          { "type": "fact", "category": "urad" }
-        ],
+        "itemRules": [{ "type": "fact", "category": "urad" }],
         "children": []
       },
       {

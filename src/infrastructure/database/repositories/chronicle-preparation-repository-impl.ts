@@ -1,4 +1,4 @@
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, isNotNull } from "drizzle-orm";
 import type { ChroniclePreparation } from "@/domain/entities/chronicle-preparation";
 import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type { Database } from "../client";
@@ -45,6 +45,25 @@ export class ChroniclePreparationRepositoryImpl implements ChroniclePreparationR
         and(
           eq(chroniclePreparations.municipalityId, municipalityId),
           eq(chroniclePreparations.year, year),
+        ),
+      )
+      .orderBy(desc(chroniclePreparations.createdAt))
+      .limit(1);
+    return row ? this.toEntity(row) : null;
+  }
+
+  async findLatestWithCuratedData(
+    municipalityId: string,
+    year: number,
+  ): Promise<ChroniclePreparation | null> {
+    const [row] = await this.db
+      .select()
+      .from(chroniclePreparations)
+      .where(
+        and(
+          eq(chroniclePreparations.municipalityId, municipalityId),
+          eq(chroniclePreparations.year, year),
+          isNotNull(chroniclePreparations.curatedData),
         ),
       )
       .orderBy(desc(chroniclePreparations.createdAt))

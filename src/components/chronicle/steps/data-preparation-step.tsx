@@ -12,7 +12,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SkipForward, Sparkles, Play, Bot, User, ArrowUp } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  SkipForward,
+  Sparkles,
+  Play,
+  Bot,
+  User,
+  ArrowUp,
+  Loader2,
+} from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
@@ -28,6 +37,7 @@ interface CoverageSection {
 interface DataPreparationStepProps {
   initialYear: number;
   onYearChange: (year: number) => void;
+  onSectionIdsChange: (sectionIds: string[]) => void;
   onReady: (preparationId: string) => void;
   onSkip: () => void;
 }
@@ -81,26 +91,105 @@ function TypingIndicator() {
 
 // ─── Year Selection Screen ───────────────────────────────────────────────────
 
+interface SectionOption {
+  id: string;
+  name: string;
+  description: string;
+  children?: SectionOption[];
+}
+
 function YearSelectionScreen({
   year,
   onYearChange,
+  onSectionIdsChange,
   onStart,
   onSkip,
 }: {
   year: number;
   onYearChange: (year: number) => void;
+  onSectionIdsChange: (ids: string[]) => void;
   onStart: () => void;
   onSkip: () => void;
 }) {
   const yearOptions = useMemo(() => getYearOptions(), []);
+  const [sections, setSections] = useState<SectionOption[]>([]);
+  const [sectionsLoading, setSectionsLoading] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const collectAllIds = (secs: SectionOption[]): string[] => {
+    const ids: string[] = [];
+    for (const s of secs) {
+      ids.push(s.id);
+      if (s.children?.length) {
+        for (const c of s.children) ids.push(c.id);
+      }
+    }
+    return ids;
+  };
+
+  useEffect(() => {
+    fetch("/api/chronicle/sections")
+      .then((res) => res.json())
+      .then((data: SectionOption[]) => {
+        setSections(data);
+        setSelectedIds(new Set(collectAllIds(data)));
+      })
+      .catch(() => {})
+      .finally(() => setSectionsLoading(false));
+  }, []);
+
+  // Sync selected IDs to parent — in a separate effect to avoid setState-during-render
+  useEffect(() => {
+    if (selectedIds.size > 0) {
+      onSectionIdsChange([...selectedIds]);
+    }
+  }, [selectedIds, onSectionIdsChange]);
+
+  const toggleSection = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const section = sections.find((s) => s.id === id);
+      const child = !section
+        ? sections.flatMap((s) => s.children ?? []).find((c) => c.id === id)
+        : null;
+
+      if (next.has(id)) {
+        next.delete(id);
+        if (section?.children) {
+          for (const c of section.children) next.delete(c.id);
+        }
+      } else {
+        next.add(id);
+        if (section?.children) {
+          for (const c of section.children) next.add(c.id);
+        }
+        if (child) {
+          const parent = sections.find((s) =>
+            s.children?.some((c) => c.id === id),
+          );
+          if (parent) next.add(parent.id);
+        }
+      }
+
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    const allIds = collectAllIds(sections);
+    if (selectedIds.size === allIds.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(allIds));
+    }
+  };
 
   return (
     <div className="flex flex-col items-center gap-6 py-8">
       <div className="text-center">
         <h2 className="text-lg font-semibold">Příprava dat pro kroniku</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          AI agent automaticky stáhne dostupná data a pak se vás postupně zeptá
-          na chybějící informace.
+          Vyberte rok a sekce, pro které chcete připravit a vygenerovat kroniku.
         </p>
       </div>
 
@@ -125,10 +214,69 @@ function YearSelectionScreen({
         </Select>
       </div>
 
+      {sectionsLoading ? (
+        <div className="text-muted-foreground flex items-center gap-2 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Načítám sekce…
+        </div>
+      ) : (
+        <div className="w-full max-w-md space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium">Sekce ke generování</h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleAll}
+              className="text-xs"
+            >
+              {selectedIds.size === collectAllIds(sections).length
+                ? "Odznačit vše"
+                : "Vybrat vše"}
+            </Button>
+          </div>
+          <div className="grid gap-1.5">
+            {sections.map((section) => (
+              <div key={section.id}>
+                <label className="hover:bg-muted/50 flex items-start gap-3 rounded-md border p-2.5 transition-colors">
+                  <Checkbox
+                    checked={selectedIds.has(section.id)}
+                    onCheckedChange={() => toggleSection(section.id)}
+                    className="mt-0.5"
+                  />
+                  <div className="min-w-0">
+                    <span className="text-sm font-medium">{section.name}</span>
+                    <p className="text-muted-foreground text-xs">
+                      {section.description}
+                    </p>
+                  </div>
+                </label>
+                {section.children?.length && selectedIds.has(section.id) ? (
+                  <div className="mt-1 ml-8 grid gap-1">
+                    {section.children.map((child) => (
+                      <label
+                        key={child.id}
+                        className="hover:bg-muted/50 flex items-start gap-2.5 rounded-md p-2 transition-colors"
+                      >
+                        <Checkbox
+                          checked={selectedIds.has(child.id)}
+                          onCheckedChange={() => toggleSection(child.id)}
+                          className="mt-0.5"
+                        />
+                        <span className="text-xs">{child.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center gap-3">
-        <Button onClick={onStart}>
+        <Button onClick={onStart} disabled={selectedIds.size === 0}>
           <Play className="mr-2 h-4 w-4" />
-          Začít přípravu
+          Začít přípravu ({selectedIds.size})
         </Button>
         <Button variant="outline" onClick={onSkip}>
           <SkipForward className="mr-2 h-4 w-4" />
@@ -154,6 +302,7 @@ const STEP_LABELS: Record<string, string> = {
   elections: "Stahuji volební výsledky…",
   budget: "Stahuji rozpočet obce…",
   population: "Stahuji demografická data z ČSÚ…",
+  munipolis: "Stahuji Munipolis oznámení…",
   finalize: "Vyhodnocuji pokrytí sekcí…",
 };
 
@@ -548,6 +697,7 @@ type Phase = "year-select" | "auto-fetch" | "chat";
 export function DataPreparationStep({
   initialYear,
   onYearChange,
+  onSectionIdsChange,
   onReady,
   onSkip,
 }: DataPreparationStepProps) {
@@ -578,6 +728,7 @@ export function DataPreparationStep({
       <YearSelectionScreen
         year={selectedYear}
         onYearChange={handleYearChange}
+        onSectionIdsChange={onSectionIdsChange}
         onStart={handleStart}
         onSkip={onSkip}
       />

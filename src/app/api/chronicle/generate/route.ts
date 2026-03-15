@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { env } from "@/lib/env";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { generateDraftSchema } from "@/application/validators/chronicle-entry";
@@ -15,13 +16,19 @@ import {
   parseEventsJson,
   formatUvodMarkdown,
   buildElectionsGeneralPrompt,
-  buildCuratorPrompt,
-  parseCuratorResponse,
+  buildFilteringPrompt,
+  parseFilteringResponse,
+  buildCleaningPrompt,
+  parseCleaningResponse,
+  buildValidationPrompt,
+  parseValidationResponse,
   computeItemsHash,
+  CURATOR_BATCH_SIZE,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type {
   ElectionsData,
   UvodData,
+  CuratorItem,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type {
   CuratedData,
@@ -379,12 +386,19 @@ export async function POST(request: Request) {
     }
 
     // Count expected sectionStart events so frontend can compute progress.
-    // Every generation unit emits 1 initial sectionStart. Úvod also emits one per
-    // month×category (world, national, regional) AI call.
+    // Every generation unit emits 1 initial sectionStart + 1 validation step.
+    // Úvod also emits one per month×category (world, national, regional) AI call.
+    const GENERATION_ATTEMPTS = env.CHRONICLE_GENERATION_ATTEMPTS;
     const countExpectedSteps = (): number => {
       let steps = 0;
       for (const unit of generationUnits) {
-        steps += 1; // initial sectionStart for every unit
+        // Each non-Úvod section: GENERATION_ATTEMPTS × (generate + validate)
+        // Úvod: 1 initial sectionStart + per-month steps
+        if (unit.section.id !== "uvod") {
+          steps += GENERATION_ATTEMPTS * 2; // generate + validate per attempt
+        } else {
+          steps += 1; // initial sectionStart
+        }
 
         if (unit.section.id === "uvod") {
           const uvodItems = sectionItemsMap.get("uvod") ?? [];
@@ -426,9 +440,25 @@ export async function POST(request: Request) {
     };
 
     const encoder = new TextEncoder();
+    const abortSignal = request.signal;
     const stream = new ReadableStream({
       async start(controller) {
+        // Hoist variables needed in catch (abort handler)
+        let preparation: Awaited<
+          ReturnType<typeof container.chroniclePreparationRepository.findById>
+        > = null;
+        let curatedData: CuratedData | null = null;
+        let itemsHash = "";
+        const curatedSections: CuratedSection[] = [];
+
         try {
+          // Helper to check if client disconnected
+          const checkAborted = () => {
+            if (abortSignal.aborted) {
+              throw new DOMException("Client disconnected", "AbortError");
+            }
+          };
+
           // Send entryId as first event
           controller.enqueue(
             encoder.encode(
@@ -451,36 +481,106 @@ export async function POST(request: Request) {
             if (!i.date) return true;
             return Math.abs(i.date.getFullYear() - parsed.data.year) <= 2;
           });
-          const itemsHash = computeItemsHash(yearDbItems);
+          itemsHash = computeItemsHash(yearDbItems);
           const itemById = new Map(yearDbItems.map((i) => [i.id, i]));
 
           // Check cache
-          let curatedData: CuratedData | null = null;
           const preparationId = parsed.data.preparationId;
-          const preparation = preparationId
+          preparation = preparationId
             ? await container.chroniclePreparationRepository.findById(
                 preparationId,
               )
             : null;
 
-          // Collect all sections + children to curate
+          // Collect sections + children to curate — only those the user selected
+          const requestedIdSet = parsed.data.sectionIds
+            ? new Set(parsed.data.sectionIds)
+            : null;
           const sectionsToCurate: {
             id: string;
             name: string;
             description: string;
           }[] = [];
           for (const section of sections) {
-            sectionsToCurate.push(section);
+            // If no filter or section is in the filter, include it
+            if (!requestedIdSet || requestedIdSet.has(section.id)) {
+              sectionsToCurate.push(section);
+            }
             if (section.children?.length) {
               for (const child of section.children) {
-                sectionsToCurate.push(child);
+                if (!requestedIdSet || requestedIdSet.has(child.id)) {
+                  sectionsToCurate.push(child);
+                }
               }
             }
           }
 
           // Determine if curator will run (cache miss)
-          const cacheHit = preparation?.curatedData?.itemsHash === itemsHash;
-          const curatorStepCount = cacheHit ? 0 : sectionsToCurate.length;
+          // Check current preparation first, then any previous preparation for same municipality/year
+          let cacheHit = preparation?.curatedData?.itemsHash === itemsHash;
+          const cacheDebug1 = {
+            preparationId: preparation?.id ?? null,
+            currentHash: itemsHash,
+            cachedHash: preparation?.curatedData?.itemsHash ?? null,
+            hasCuratedData: !!preparation?.curatedData,
+            itemCount: yearDbItems.length,
+            cacheHit,
+          };
+          console.log("[generate] Cache check:", cacheDebug1);
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ cacheDebug: { step: "primary", ...cacheDebug1 } })}\n\n`,
+            ),
+          );
+          if (!cacheHit) {
+            const prevPrep =
+              await container.chroniclePreparationRepository.findLatestWithCuratedData(
+                municipalityId,
+                parsed.data.year,
+              );
+            const cacheDebug2 = {
+              prevPrepId: prevPrep?.id ?? null,
+              prevHash: prevPrep?.curatedData?.itemsHash ?? null,
+              queryYear: parsed.data.year,
+              match: prevPrep?.curatedData?.itemsHash === itemsHash,
+            };
+            console.log("[generate] Fallback cache check:", cacheDebug2);
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ cacheDebug: { step: "fallback", ...cacheDebug2 } })}\n\n`,
+              ),
+            );
+            if (prevPrep?.curatedData?.itemsHash === itemsHash) {
+              cacheHit = true;
+              // Copy cached data to current preparation for future use
+              if (preparation) {
+                await container.chroniclePreparationRepository.update(
+                  preparation.id,
+                  { curatedData: prevPrep.curatedData },
+                );
+                preparation.curatedData = prevPrep.curatedData;
+              }
+            }
+          }
+          const itemsForCurator: CuratorItem[] = yearDbItems.map((i) => ({
+            id: i.id,
+            title: i.title,
+            content: i.content,
+            type: i.type,
+            category: i.category,
+            tags: i.tags,
+            date: i.date,
+          }));
+          const batchCount = Math.ceil(
+            itemsForCurator.length / CURATOR_BATCH_SIZE,
+          );
+          const curatorItemById = new Map(
+            itemsForCurator.map((i) => [i.id, i]),
+          );
+          // Per-section: each section gets batchCount filtering steps + 1 cleaning step
+          const curatorStepCount = cacheHit
+            ? 0
+            : sectionsToCurate.length * (batchCount + 1);
 
           // Send total expected steps BEFORE curator so progress bar works from the start
           const totalSteps = countExpectedSteps() + curatorStepCount;
@@ -491,44 +591,92 @@ export async function POST(request: Request) {
           if (cacheHit) {
             curatedData = preparation!.curatedData;
           } else {
-            // Run curator per section
-            const curatedSections: CuratedSection[] = [];
-            const itemsForCurator = yearDbItems.map((i) => ({
-              id: i.id,
-              title: i.title,
-              content: i.content,
-              type: i.type,
-              category: i.category,
-              tags: i.tags,
-              date: i.date,
-            }));
-
             for (const sec of sectionsToCurate) {
+              checkAborted();
+              // --- Agent 1: Filter items for this section ---
+              const matchedIds = new Set<string>();
+
+              for (
+                let i = 0;
+                i < itemsForCurator.length;
+                i += CURATOR_BATCH_SIZE
+              ) {
+                checkAborted();
+                const batch = itemsForCurator.slice(i, i + CURATOR_BATCH_SIZE);
+                const batchNum = Math.floor(i / CURATOR_BATCH_SIZE) + 1;
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ curatingSection: `Hledám data pro sekci „${sec.name}" (dávka ${batchNum}/${batchCount})` })}\n\n`,
+                  ),
+                );
+
+                const prompt = buildFilteringPrompt(
+                  sec.name,
+                  sec.description,
+                  batch,
+                  parsed.data.year,
+                );
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ prompt, agent: `Kurátor/Filtrování (${sec.name}, dávka ${batchNum}/${batchCount})`, timestamp: new Date().toISOString() })}\n\n`,
+                  ),
+                );
+                const result = await generateText({
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  model: registry.languageModel(prepared.modelId as any),
+                  prompt,
+                  maxOutputTokens: 2048,
+                });
+                totalTokens += result.usage?.totalTokens ?? 0;
+
+                for (const id of parseFilteringResponse(result.text)) {
+                  matchedIds.add(id);
+                }
+              }
+
+              const assignedItems = [...matchedIds]
+                .map((id) => curatorItemById.get(id))
+                .filter((item): item is CuratorItem => item !== undefined);
+
+              // --- Agent 2: Clean matched items ---
+              checkAborted();
               controller.enqueue(
                 encoder.encode(
-                  `data: ${JSON.stringify({ curatingSection: sec.name })}\n\n`,
+                  `data: ${JSON.stringify({ curatingSection: `Čistím data pro sekci „${sec.name}" (${assignedItems.length} položek)` })}\n\n`,
                 ),
               );
 
-              const prompt = buildCuratorPrompt(
+              if (assignedItems.length === 0) {
+                curatedSections.push({
+                  sectionId: sec.id,
+                  selectedItems: [],
+                  missingDataWarnings: [],
+                });
+                continue;
+              }
+
+              const cleanPrompt = buildCleaningPrompt(
                 sec.name,
                 sec.description,
-                itemsForCurator,
+                assignedItems,
                 parsed.data.year,
               );
               controller.enqueue(
-                encoder.encode(`data: ${JSON.stringify({ prompt })}\n\n`),
+                encoder.encode(
+                  `data: ${JSON.stringify({ prompt: cleanPrompt, agent: `Kurátor/Čištění (${sec.name})`, timestamp: new Date().toISOString() })}\n\n`,
+                ),
               );
-
-              const result = await generateText({
+              const cleanResult = await generateText({
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 model: registry.languageModel(prepared.modelId as any),
-                prompt,
+                prompt: cleanPrompt,
                 maxOutputTokens: 4096,
               });
-              totalTokens += result.usage?.totalTokens ?? 0;
+              totalTokens += cleanResult.usage?.totalTokens ?? 0;
 
-              curatedSections.push(parseCuratorResponse(result.text, sec.id));
+              curatedSections.push(
+                parseCleaningResponse(cleanResult.text, sec.id),
+              );
             }
 
             curatedData = {
@@ -542,6 +690,24 @@ export async function POST(request: Request) {
               await container.chroniclePreparationRepository.update(
                 preparation.id,
                 { curatedData },
+              );
+              console.log(
+                "[generate] Cache SAVED to preparation:",
+                preparation.id,
+                "hash:",
+                itemsHash,
+              );
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ cacheDebug: { step: "saved", preparationId: preparation.id, hash: itemsHash, sectionsCount: curatedSections.length } })}\n\n`,
+                ),
+              );
+            } else {
+              console.log("[generate] Cache NOT saved — no preparation object");
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ cacheDebug: { step: "save-skipped", reason: "no preparation" } })}\n\n`,
+                ),
               );
             }
           }
@@ -573,14 +739,16 @@ export async function POST(request: Request) {
             curatedMap.set(cs.sectionId, cs);
           }
 
-          // Helper: stream one AI sub-prompt and append to fullContent
-          const streamSubPrompt = async (
+          // Helper: generate one section via AI and return the content
+          const generateSection = async (
             sectionInput: Parameters<typeof buildSectionDraftPrompt>[0],
-            _label: string,
-          ) => {
+            label: string,
+          ): Promise<string> => {
             const prompt = buildSectionDraftPrompt(sectionInput);
             controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify({ prompt })}\n\n`),
+              encoder.encode(
+                `data: ${JSON.stringify({ prompt, agent: `Pisatel (${label})`, timestamp: new Date().toISOString() })}\n\n`,
+              ),
             );
 
             const { textStream, finalResult } =
@@ -600,7 +768,132 @@ export async function POST(request: Request) {
             const result = await finalResult;
             totalTokens += result.tokensUsed;
             _totalDurationMs += result.durationMs;
-            fullContent += (fullContent ? "\n\n" : "") + sectionContent;
+            return sectionContent;
+          };
+
+          // Helper: validate generated section against source data (Agent 4)
+          const validateSection = async (
+            sectionName: string,
+            generatedText: string,
+            sourceItems: {
+              title: string;
+              content: string | null;
+              date: Date | string | null;
+            }[],
+          ) => {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ curatingSection: `Ověřuji text sekce „${sectionName}"` })}\n\n`,
+              ),
+            );
+            const prompt = buildValidationPrompt(
+              sectionName,
+              generatedText,
+              sourceItems,
+            );
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ prompt, agent: `Validátor (${sectionName})`, timestamp: new Date().toISOString() })}\n\n`,
+              ),
+            );
+            const result = await generateText({
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              model: registry.languageModel(prepared.modelId as any),
+              prompt,
+              maxOutputTokens: 2048,
+            });
+            totalTokens += result.usage?.totalTokens ?? 0;
+            return parseValidationResponse(result.text);
+          };
+
+          // Helper: generate + validate for a single section (multi-attempt, pick best grade)
+          // Each attempt emits 2 step events: sectionStart (generate) + curatingSection (validate).
+          const streamAndValidateSection = async (
+            sectionInput: Parameters<typeof buildSectionDraftPrompt>[0],
+            label: string,
+            sourceItems: {
+              title: string;
+              content: string | null;
+              date: Date | string | null;
+            }[],
+          ) => {
+            const attempts: {
+              content: string;
+              grade: number;
+              issues: string[];
+            }[] = [];
+            let previousIssues: string[] = [];
+
+            for (let attempt = 0; attempt < GENERATION_ATTEMPTS; attempt++) {
+              checkAborted();
+
+              // Build input — first attempt uses original, subsequent get feedback
+              const attemptInput =
+                attempt === 0
+                  ? sectionInput
+                  : {
+                      ...sectionInput,
+                      instructions: [
+                        sectionInput.instructions ?? "",
+                        `DŮLEŽITÉ — Předchozí verze textu obsahovala tyto problémy, které MUSÍŠ opravit:`,
+                        ...previousIssues.map(
+                          (issue, i) => `${i + 1}. ${issue}`,
+                        ),
+                        `Piš STRIKTNĚ jen na základě poskytnutých dat. ŽÁDNÉ domýšlení ani fabulace.`,
+                      ].join("\n"),
+                    };
+
+              const attemptLabel =
+                attempt === 0 ? label : `${label} (pokus ${attempt + 1})`;
+
+              // Step event: generate
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ sectionStart: `Generuji text: ${attemptLabel}`, itemCount: sourceItems.length })}\n\n`,
+                ),
+              );
+
+              const content = await generateSection(attemptInput, attemptLabel);
+
+              // Validate (emits its own curatingSection step)
+              const validation = await validateSection(
+                label,
+                content,
+                sourceItems,
+              );
+              attempts.push({
+                content,
+                grade: validation.grade,
+                issues: validation.issues,
+              });
+
+              // Send grade to client
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({
+                    attemptGraded: {
+                      section: label,
+                      attempt: attempt + 1,
+                      totalAttempts: GENERATION_ATTEMPTS,
+                      grade: validation.grade,
+                      issues: validation.issues,
+                    },
+                  })}\n\n`,
+                ),
+              );
+
+              // Grade 1 = perfect — stop early
+              if (validation.grade === 1) break;
+
+              // Save issues for next attempt's feedback
+              previousIssues = validation.issues;
+            }
+
+            // Pick attempt with best (lowest) grade
+            const best = attempts.reduce((a, b) =>
+              a.grade <= b.grade ? a : b,
+            );
+            fullContent += (fullContent ? "\n\n" : "") + best.content;
           };
 
           const MONTH_NAMES = [
@@ -619,6 +912,7 @@ export async function POST(request: Request) {
           ];
 
           for (const unit of generationUnits) {
+            checkAborted();
             const { section } = unit;
             // Items: prefer curated items, fall back to rule-based mapping
             const curatedSection = curatedMap.get(section.id);
@@ -647,20 +941,25 @@ export async function POST(request: Request) {
                 : fallbackItems;
 
             // Notify client about section start + send debug info
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({
-                  sectionStart: section.name,
-                  itemCount: sectionItems.length,
-                  debug: sectionItems.map((item) => ({
-                    title: item.title?.substring(0, 80),
-                    type: item.type,
-                    category: item.category,
-                    tags: item.tags,
-                  })),
-                })}\n\n`,
-              ),
-            );
+            // For non-Úvod sections with data, streamAndValidateSection emits its own step events.
+            const emitInitialSectionStart =
+              sectionItems.length === 0 || section.id === "uvod";
+            if (emitInitialSectionStart) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({
+                    sectionStart: `Generuji text: ${section.name}`,
+                    itemCount: sectionItems.length,
+                    debug: sectionItems.map((item) => ({
+                      title: item.title?.substring(0, 80),
+                      type: item.type,
+                      category: item.category,
+                      tags: item.tags,
+                    })),
+                  })}\n\n`,
+                ),
+              );
+            }
 
             if (sectionItems.length === 0) {
               // No data — emit placeholder without AI call
@@ -736,7 +1035,7 @@ export async function POST(request: Request) {
                   const monthName = MONTH_NAMES[month];
                   controller.enqueue(
                     encoder.encode(
-                      `data: ${JSON.stringify({ sectionStart: `Úvod — ${sectionLabel}, ${monthName}`, itemCount: items.length })}\n\n`,
+                      `data: ${JSON.stringify({ sectionStart: `Generuji text: Úvod — ${sectionLabel}, ${monthName}`, itemCount: items.length })}\n\n`,
                     ),
                   );
                   const prompt = buildMonthEventsPrompt(
@@ -746,7 +1045,9 @@ export async function POST(request: Request) {
                     items.map((i) => ({ title: i.title, date: i.date })),
                   );
                   controller.enqueue(
-                    encoder.encode(`data: ${JSON.stringify({ prompt })}\n\n`),
+                    encoder.encode(
+                      `data: ${JSON.stringify({ prompt, agent: `Úvod/Události (${sectionLabel}, ${monthName})`, timestamp: new Date().toISOString() })}\n\n`,
+                    ),
                   );
                   const result = await generateText({
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -784,7 +1085,7 @@ export async function POST(request: Request) {
               if (electionsItems.length > 0) {
                 controller.enqueue(
                   encoder.encode(
-                    `data: ${JSON.stringify({ sectionStart: "Úvod — volby", itemCount: electionsItems.length })}\n\n`,
+                    `data: ${JSON.stringify({ sectionStart: "Generuji text: Úvod — volby", itemCount: electionsItems.length })}\n\n`,
                   ),
                 );
 
@@ -804,7 +1105,7 @@ export async function POST(request: Request) {
                 );
                 controller.enqueue(
                   encoder.encode(
-                    `data: ${JSON.stringify({ prompt: generalPrompt })}\n\n`,
+                    `data: ${JSON.stringify({ prompt: generalPrompt, agent: "Úvod/Volby", timestamp: new Date().toISOString() })}\n\n`,
                   ),
                 );
 
@@ -859,21 +1160,22 @@ export async function POST(request: Request) {
                 fullContent += "\n\n" + uvodMarkdown;
               }
             } else {
-              // All other sections — single AI call
-              await streamSubPrompt(
+              // All other sections — generate + validate + retry
+              const itemsForPrompt = sectionItems.map((item) => ({
+                title: item.title,
+                content: item.content,
+                type: item.type,
+                date: item.date,
+                category: item.category,
+              }));
+              await streamAndValidateSection(
                 {
                   municipalityName: prepared.aiInput.municipalityName,
                   year: prepared.aiInput.year,
                   period: prepared.aiInput.period,
                   sectionName: section.name,
                   sectionDescription: section.description,
-                  items: sectionItems.map((item) => ({
-                    title: item.title,
-                    content: item.content,
-                    type: item.type,
-                    date: item.date,
-                    category: item.category,
-                  })),
+                  items: itemsForPrompt,
                   municipalityContext: section.includeContext
                     ? prepared.municipalityContext
                     : null,
@@ -884,6 +1186,11 @@ export async function POST(request: Request) {
                   sectionLengthGuidance: section.lengthGuidance,
                 },
                 section.name,
+                sectionItems.map((item) => ({
+                  title: item.title,
+                  content: item.content ?? null,
+                  date: item.date,
+                })),
               );
             }
           }
@@ -928,6 +1235,37 @@ export async function POST(request: Request) {
             encoder.encode(`data: ${JSON.stringify({ done: true })}\n\n`),
           );
         } catch (err) {
+          // Client disconnected — clean up silently
+          if (err instanceof DOMException && err.name === "AbortError") {
+            try {
+              await container.chronicleEntryRepository.update(
+                prepared.entryId,
+                { generatingStatus: null },
+              );
+              // Save partial curatedData so next run can reuse completed sections
+              if (preparation && curatedSections.length > 0 && !curatedData) {
+                const partialData: CuratedData = {
+                  sections: curatedSections,
+                  curatedAt: new Date().toISOString(),
+                  itemsHash,
+                };
+                await container.chroniclePreparationRepository.update(
+                  preparation.id,
+                  { curatedData: partialData },
+                );
+                console.log(
+                  "[generate] Partial cache saved on abort:",
+                  curatedSections.length,
+                  "sections, hash:",
+                  itemsHash,
+                );
+              }
+            } catch {
+              // Best-effort
+            }
+            return;
+          }
+
           const message =
             err instanceof Error ? err.message : "Generování selhalo";
           // Mark entry as failed so polling clients detect the failure

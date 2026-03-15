@@ -463,25 +463,31 @@ ${input.instructions ? `Pokyny: ${input.instructions}\n\n` : ""}PRAVIDLA:
 }
 
 // ---------------------------------------------------------------------------
-// AI Curator — select & clean items for one section
+// AI Curator — per-section: filter items for one section, then clean
 // ---------------------------------------------------------------------------
 
+/** Item shape used in curator prompts. */
+export interface CuratorItem {
+  id: string;
+  title: string;
+  content: string | null;
+  type: string;
+  category: string | null;
+  tags?: string[];
+  date: Date | string | null;
+}
+
+/** Batch size for filtering phase (keeps prompts small for local models). */
+export const CURATOR_BATCH_SIZE = 30;
+
 /**
- * Build a prompt for the AI curator to select and clean items for one section.
- * The curator sees ALL knowledge items and picks relevant ones.
+ * Per-section filtering: Ask AI which items from a batch belong to ONE section.
+ * Simpler prompt than multi-section classification — just yes/no per item.
  */
-export function buildCuratorPrompt(
+export function buildFilteringPrompt(
   sectionName: string,
   sectionDescription: string,
-  items: {
-    id: string;
-    title: string;
-    content: string | null;
-    type: string;
-    category: string | null;
-    tags?: string[];
-    date: Date | string | null;
-  }[],
+  items: CuratorItem[],
   year: number,
 ): string {
   const itemsText = items
@@ -489,54 +495,185 @@ export function buildCuratorPrompt(
       const dateStr = item.date
         ? new Date(item.date).toISOString().slice(0, 10)
         : "bez data";
-      const content = item.content ? item.content.substring(0, 500) : "";
-      return `[${item.id}] ${dateStr} | ${item.type}/${item.category ?? "?"} | ${item.title}${content ? `\n  ${content}` : ""}${item.tags?.length ? ` | tagy: ${item.tags.join(", ")}` : ""}`;
+      const content = item.content ? item.content.substring(0, 200) : "";
+      return `[${item.id}] ${dateStr} | ${item.type}/${item.category ?? "?"} | ${item.title}${content ? ` — ${content}` : ""}`;
     })
-    .join("\n\n");
+    .join("\n");
 
-  return `Jsi kurátor dat pro obecní kroniku. Tvým úkolem je vybrat a připravit podklady pro sekci "${sectionName}".
+  return `Vyber položky, které patří do sekce "${sectionName}" obecní kroniky za rok ${year}.
 
 POPIS SEKCE: ${sectionDescription}
 
-ROK KRONIKY: ${year}
+POLOŽKY:
+${itemsText}
 
-VŠECHNY DOSTUPNÉ POLOŽKY:
+PRAVIDLA:
+- Vrať POUZE ID položek, které přímo patří do sekce "${sectionName}".
+- Položky z jiných let než ${year} ignoruj.
+- Pokud žádná položka nepatří, vrať prázdné pole.
+
+Odpověz POUZE validním JSON polem ID, žádný markdown, žádný komentář:
+["id-1","id-2",...]`;
+}
+
+/** Parse per-section filtering response — returns list of matching item IDs. */
+export function parseFilteringResponse(text: string): string[] {
+  let cleaned = text.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
+  }
+  try {
+    const parsed = JSON.parse(cleaned) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    return parsed.filter((id): id is string => {
+      if (typeof id !== "string") return false;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Phase 1: Build a prompt to classify a BATCH of items into sections.
+ * The AI sees ~30 items + the full list of sections with descriptions,
+ * and assigns each item to the most fitting section (or "none").
+ */
+export function buildClassificationPrompt(
+  items: CuratorItem[],
+  sectionList: { id: string; name: string; description: string }[],
+  year: number,
+): string {
+  const itemsText = items
+    .map((item) => {
+      const dateStr = item.date
+        ? new Date(item.date).toISOString().slice(0, 10)
+        : "bez data";
+      const content = item.content ? item.content.substring(0, 200) : "";
+      return `[${item.id}] ${dateStr} | ${item.type}/${item.category ?? "?"} | ${item.title}${content ? ` — ${content}` : ""}`;
+    })
+    .join("\n");
+
+  const sectionsText = sectionList
+    .map((s) => `- "${s.id}": ${s.name} — ${s.description}`)
+    .join("\n");
+
+  const validIds = sectionList.map((s) => `"${s.id}"`).join(", ");
+
+  return `Roztřiď následující položky do sekcí obecní kroniky za rok ${year}.
+
+DOSTUPNÉ SEKCE (použij PŘESNĚ tato ID):
+${sectionsText}
+
+POLOŽKY K ROZTŘÍDĚNÍ:
+${itemsText}
+
+PRAVIDLA:
+- Každou položku přiřaď k JEDNÉ nejlépe odpovídající sekci.
+- Pole "sectionId" MUSÍ být PŘESNĚ jedno z: ${validIds}, nebo "none".
+- NIKDY nevymýšlej vlastní sectionId — používej VÝHRADNĚ ID ze seznamu výše.
+- Pokud položka nepatří do žádné sekce nebo není z roku ${year}, přiřaď ji k "none".
+- Jeden item může patřit pouze do jedné sekce.
+
+Odpověz POUZE validním JSON polem, žádný markdown, žádný komentář:
+[{"itemId":"id-položky","sectionId":"id-sekce"},...]`;
+}
+
+/** Parse phase 1 classification response. Optionally filter to valid section IDs only. */
+export function parseClassificationResponse(
+  text: string,
+  validSectionIds?: Set<string>,
+): { itemId: string; sectionId: string }[] {
+  let cleaned = text.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
+  }
+  try {
+    const parsed = JSON.parse(cleaned) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    return parsed.filter(
+      (entry): entry is { itemId: string; sectionId: string } => {
+        if (
+          typeof entry !== "object" ||
+          entry === null ||
+          typeof (entry as { itemId: unknown }).itemId !== "string" ||
+          typeof (entry as { sectionId: unknown }).sectionId !== "string" ||
+          (entry as { sectionId: string }).sectionId === "none" ||
+          (validSectionIds &&
+            !validSectionIds.has((entry as { sectionId: string }).sectionId))
+        ) {
+          return false;
+        }
+        const id = (entry as { itemId: string }).itemId;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      },
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Phase 2: Build a prompt to clean items already assigned to one section.
+ * The AI sees only the items for this section and cleans/formats them.
+ */
+export function buildCleaningPrompt(
+  sectionName: string,
+  sectionDescription: string,
+  items: CuratorItem[],
+  year: number,
+): string {
+  const itemsText = items
+    .map((item) => {
+      const dateStr = item.date
+        ? new Date(item.date).toISOString().slice(0, 10)
+        : "bez data";
+      const content = item.content ?? "";
+      return `[${item.id}] ${dateStr} | ${item.title}\n  ${content}`;
+    })
+    .join("\n\n");
+
+  return `Vyčisti a připrav podklady pro sekci "${sectionName}" obecní kroniky za rok ${year}.
+
+POPIS SEKCE: ${sectionDescription}
+
+POLOŽKY PŘIŘAZENÉ K TÉTO SEKCI:
 ${itemsText}
 
 TVŮJ ÚKOL:
-1. Vyber POUZE položky, které přímo patří do sekce "${sectionName}" za rok ${year}.
-2. U každé vybrané položky vyčisti obsah:
-   - Odstraň patičky webových stránek, copyright, navigaci, "Zde k nahlédnutí" apod.
+1. U každé položky vyčisti obsah:
+   - Odstraň patičky webových stránek, copyright, navigaci, "Zde k nahlédnutí", "Typ: PDF dokument" apod.
    - Odstraň duplicitní informace (pokud titulek = obsah, ponech jen titulek).
    - Přeformátuj čísla a data do čitelné podoby.
    - Zachovej všechna fakta, čísla a jména beze změn.
-3. Upozorni na chybějící informace typické pro tuto sekci.
+2. Upozorni na chybějící informace typické pro tuto sekci za rok ${year}.
 
-PRAVIDLA VÝBĚRU:
-- Vyber POUZE položky relevantní pro "${sectionName}". Nepatřící položky přeskoč.
-- Položky z jiných let než ${year} ignoruj (kromě kontextových faktů platných pro ${year}).
-- Pokud žádná položka neodpovídá, vrať prázdné pole selectedItems.
-
-Odpověz POUZE validním JSON objektem, žádný markdown, žádný komentář:
+Odpověz POUZE validním JSON objektem, žádný markdown:
 {
   "selectedItems": [
     {
       "itemId": "id-položky",
-      "cleanedContent": "Vyčištěný a naformátovaný obsah položky.",
-      "relevanceNote": "Proč patří do této sekce (1 věta)."
+      "cleanedContent": "Vyčištěný obsah.",
+      "relevanceNote": "Stručný popis (1 věta)."
     }
   ],
   "missingDataWarnings": [
-    "Popis chybějící informace typické pro tuto sekci."
+    "Popis chybějící informace."
   ]
 }`;
 }
 
 /**
- * Parse the AI curator's JSON response into a typed CuratedSection.
+ * Parse phase 2 cleaning response into a typed CuratedSection.
  * Handles markdown code blocks and validates field types.
  */
-export function parseCuratorResponse(
+export function parseCleaningResponse(
   text: string,
   sectionId: string,
 ): CuratedSection {
@@ -569,6 +706,101 @@ export function parseCuratorResponse(
     };
   } catch {
     return { sectionId, selectedItems: [], missingDataWarnings: [] };
+  }
+}
+
+// ─── Agent 4: Validation ──────────────────────────────────────────────────
+
+/** Grade 1 = best (no issues), 5 = worst (severe fabrication). */
+export interface ValidationResult {
+  grade: number;
+  issues: string[];
+}
+
+/**
+ * Build a prompt for Agent 4 (Validator) — grades generated text against source data.
+ * Returns a prompt that asks the AI to grade the text 1-5 and list issues.
+ */
+export function buildValidationPrompt(
+  sectionName: string,
+  generatedText: string,
+  sourceItems: {
+    title: string;
+    content: string | null;
+    date: Date | string | null;
+  }[],
+): string {
+  const sourceList = sourceItems
+    .map((item, i) => {
+      const dateStr = item.date
+        ? new Date(item.date).toLocaleDateString("cs-CZ")
+        : "bez data";
+      const content = item.content
+        ? item.content.substring(0, 300)
+        : "(bez obsahu)";
+      return `[${i + 1}] ${dateStr} | ${item.title}\n  ${content}`;
+    })
+    .join("\n");
+
+  return `Jsi kontrolor kvality kronikářských textů. Ohodnoť vygenerovaný text známkou 1–5 podle toho, jak věrně odpovídá zdrojovým datům.
+
+SEKCE: ${sectionName}
+
+ZDROJOVÁ DATA (vše, co bylo k dispozici):
+${sourceList || "(žádná data)"}
+
+VYGENEROVANÝ TEXT:
+${generatedText}
+
+HODNOCENÍ (známka 1–5):
+1 = Výborně — text obsahuje POUZE informace podložené zdrojovými daty, žádné fabulace
+2 = Velmi dobře — drobné stylistické odchylky, ale žádné faktické nepřesnosti
+3 = Dobře — obsahuje drobné nepodložené detaily (hodnotící přívlastky, zobecnění), ale jádro je správné
+4 = Dostatečně — obsahuje nepodložená tvrzení nebo chybí důležité informace ze zdrojů
+5 = Nedostatečně — závažné fabulace, vymyšlená fakta (jména, data, částky, události)
+
+CO HODNOTIT:
+1. Konkrétní fakta (jména, data, částky, místa, události), která NEJSOU ve zdrojových datech
+2. Zobecnění a hodnocení, která nejdou ze zdrojů odvodit (např. "s velkým úspěchem", "díky skvělé spolupráci")
+3. Vymyšlené detaily a kontexty
+
+NEPENALIZUJ:
+- Přeformulování stejné informace jinými slovy
+- Obecné kronikářské obraty bez konkrétních tvrzení (např. "V roce 2024 působilo zastupitelstvo v tomto složení:")
+- Formátování a strukturu textu
+
+Odpověz POUZE validním JSON objektem (bez markdown):
+{"grade":1,"issues":[]}
+nebo
+{"grade":4,"issues":["Popis konkrétního problému 1","Popis konkrétního problému 2"]}`;
+}
+
+/**
+ * Parse validation response from Agent 4.
+ */
+export function parseValidationResponse(text: string): ValidationResult {
+  let cleaned = text.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
+  }
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      grade?: number;
+      issues?: unknown[];
+    };
+    const grade =
+      typeof parsed.grade === "number" && parsed.grade >= 1 && parsed.grade <= 5
+        ? parsed.grade
+        : 5; // default to worst if unparseable
+    return {
+      grade,
+      issues: Array.isArray(parsed.issues)
+        ? parsed.issues.filter((i): i is string => typeof i === "string")
+        : [],
+    };
+  } catch {
+    // If we can't parse, assume worst grade to be safe
+    return { grade: 5, issues: ["Nepodařilo se zpracovat odpověď validátora"] };
   }
 }
 
