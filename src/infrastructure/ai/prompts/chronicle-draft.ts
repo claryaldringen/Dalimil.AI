@@ -191,6 +191,10 @@ export interface ChronicleSection {
   typicalPhrases?: string[];
   /** Approximate length guidance for this section. */
   lengthGuidance?: string;
+  /** How to render this section: "month-list" (JSON events per month), "elections" (structured + prose), "prose" (default, free-form draft). */
+  renderAs?: "month-list" | "elections" | "prose";
+  /** If set, items are grouped by this dimension and sub-tasks run in parallel. */
+  groupBy?: "month";
   /** Subsections */
   children?: ChronicleSection[];
 }

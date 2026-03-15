@@ -2,20 +2,11 @@
   {
     "id": "uvod",
     "name": "Úvod",
-    "description": "Úvodní sekce zasazující obec do kontextu daného roku — přehled světových, celostátních a krajských událostí po měsících a případně volební výsledky.",
+    "description": "Úvodní sekce zasazující obec do kontextu daného roku.",
     "keyTerms": [],
     "itemRules": [
       { "type": "fact", "category": "geography" },
-      { "type": "fact", "category": "other" },
-      { "type": "event", "tag": "svet" },
-      { "type": "event", "tag": "republika" },
-      { "type": "event", "tag": "kraj" },
-      { "type": "fact", "category": "world" },
-      { "type": "fact", "category": "politics" },
-      { "type": "fact", "category": "national" },
-      { "type": "fact", "category": "regional" },
-      { "type": "event", "category": "volby" },
-      { "type": "statistic", "category": "volby" }
+      { "type": "fact", "category": "other" }
     ],
     "includeContext": true,
     "children": [
@@ -24,7 +15,12 @@
         "name": "Hlavní světové události",
         "description": "Chronologický přehled nejvýznamnějších světových událostí po měsících.",
         "keyTerms": [],
-        "itemRules": [],
+        "renderAs": "month-list",
+        "groupBy": "month",
+        "itemRules": [
+          { "type": "fact", "category": "world" },
+          { "type": "event", "tag": "svet" }
+        ],
         "children": []
       },
       {
@@ -32,7 +28,13 @@
         "name": "Hlavní události v České republice",
         "description": "Chronologický přehled významných celostátních událostí po měsících.",
         "keyTerms": [],
-        "itemRules": [],
+        "renderAs": "month-list",
+        "groupBy": "month",
+        "itemRules": [
+          { "type": "fact", "category": "national" },
+          { "type": "fact", "category": "politics" },
+          { "type": "event", "tag": "republika" }
+        ],
         "children": []
       },
       {
@@ -40,7 +42,12 @@
         "name": "Hlavní události v kraji",
         "description": "Přehled krajských událostí relevantních pro obec.",
         "keyTerms": [],
-        "itemRules": [],
+        "renderAs": "month-list",
+        "groupBy": "month",
+        "itemRules": [
+          { "type": "fact", "category": "regional" },
+          { "type": "event", "tag": "kraj" }
+        ],
         "children": []
       },
       {
@@ -48,7 +55,11 @@
         "name": "Volby",
         "description": "Přehled voleb konaných v daném roce, volební účast a výsledky na úrovni obce.",
         "keyTerms": [],
-        "itemRules": [],
+        "renderAs": "elections",
+        "itemRules": [
+          { "type": "event", "category": "volby" },
+          { "type": "statistic", "category": "volby" }
+        ],
         "children": []
       }
     ]
@@ -87,6 +98,7 @@
         "name": "Činnost obecního zastupitelstva",
         "description": "Detailní zápisy ze zasedání po měsících s datem, programem jednání a přehledem přítomných.",
         "keyTerms": [],
+        "groupBy": "month",
         "itemRules": [{ "type": "event", "category": "zastupitelstvo" }],
         "children": []
       }
@@ -139,6 +151,7 @@
     "name": "Veřejný život v obci",
     "description": "Chronologický přehled společenských a kulturních akcí po měsících. Brigády, festivaly, sportovní události.",
     "keyTerms": [],
+    "groupBy": "month",
     "itemRules": [
       { "type": "event", "category": "kultura" },
       { "type": "fact", "category": "kultura" },
@@ -156,6 +169,7 @@
     "name": "Počasí",
     "description": "Měsíční přehledy: min/max teploty, srážky, teplotní výkyvy. Roční shrnutí.",
     "keyTerms": [],
+    "groupBy": "month",
     "itemRules": [{ "type": "weather" }],
     "children": []
   },
