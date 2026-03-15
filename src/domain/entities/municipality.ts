@@ -31,6 +31,7 @@ export interface Municipality {
   context: MunicipalityContext | null;
   contextDiscoveryStep: ContextDiscoveryStep | null;
   contextDiscoveryDetail: string | null;
+  munipolisSlug: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

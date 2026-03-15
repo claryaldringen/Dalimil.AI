@@ -35,6 +35,7 @@ export async function completeOnboarding(
       context: null,
       contextDiscoveryStep: null,
       contextDiscoveryDetail: null,
+      munipolisSlug: null,
     });
 
     resolvedMunicipalityId = municipality.id;

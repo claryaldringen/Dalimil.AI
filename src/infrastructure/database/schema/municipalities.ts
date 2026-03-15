@@ -23,6 +23,7 @@ export const municipalities = pgTable("municipalities", {
     enum: ["fetching", "analyzing", "saving", "error"],
   }),
   contextDiscoveryDetail: text("context_discovery_detail"),
+  munipolisSlug: text("munipolis_slug"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

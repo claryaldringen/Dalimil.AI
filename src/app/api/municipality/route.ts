@@ -16,6 +16,12 @@ const updateMunicipalitySchema = z.object({
     .optional()
     .or(z.literal("")),
   websiteUrl: z.string().url().max(500).optional().or(z.literal("")),
+  munipolisSlug: z
+    .string()
+    .max(100)
+    .regex(/^[a-z0-9-]+$/)
+    .optional()
+    .or(z.literal("")),
   aiModelId: z.string().max(100).optional().or(z.literal("")),
 });
 

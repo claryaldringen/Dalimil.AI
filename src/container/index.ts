@@ -28,6 +28,7 @@ import { ContextDiscoveryServiceImpl } from "@/infrastructure/ai/context-discove
 import { ChmuApiServiceImpl } from "@/infrastructure/chmu/chmu-api-service";
 import { StatniPokladnaService } from "@/infrastructure/budget/statni-pokladna-service";
 import { CsuPopulationService } from "@/infrastructure/population/csu-population-service";
+import { MunipolisRssService } from "@/infrastructure/munipolis/munipolis-rss-service";
 import type { UserRepository } from "@/domain/repositories/user-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
@@ -58,6 +59,7 @@ import type {
   ChmuService,
   BudgetService,
   PopulationService,
+  MunipolisService,
 } from "@/domain/services";
 
 export interface Container {
@@ -90,6 +92,7 @@ export interface Container {
   chmuService: ChmuService;
   budgetService: BudgetService;
   populationService: PopulationService;
+  munipolisService: MunipolisService;
 }
 
 let container: Container | null = null;
@@ -128,6 +131,7 @@ export function getContainer(): Container {
       chmuService: new ChmuApiServiceImpl(),
       budgetService: new StatniPokladnaService(),
       populationService: new CsuPopulationService(),
+      munipolisService: new MunipolisRssService(),
     };
   }
   return container;

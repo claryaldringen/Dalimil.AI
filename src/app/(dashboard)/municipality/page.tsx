@@ -152,6 +152,7 @@ interface MunicipalityData {
   cisObce: string | null;
   nutsOkres: string | null;
   websiteUrl: string | null;
+  munipolisSlug: string | null;
   aiModelId: string;
   aiConfig: Record<string, unknown> | null;
   chronicleStyleText: string | null;
@@ -177,6 +178,7 @@ export default function MunicipalityPage() {
   const [contextStep, setContextStep] = useState<string | null>(null);
   const [contextDetail, setContextDetail] = useState<string | null>(null);
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [munipolisSlug, setMunipolisSlug] = useState("");
   const [aiModelId, setAiModelId] = useState(DEFAULT_AI_MODEL_ID);
   const [hasStyleReference, setHasStyleReference] = useState(false);
   const [chronicleStyleText, setChronicleStyleText] = useState<string | null>(
@@ -268,6 +270,7 @@ export default function MunicipalityPage() {
       setContextStep(municipality.contextDiscoveryStep);
       setContextDetail(municipality.contextDiscoveryDetail);
       setWebsiteUrl(municipality.websiteUrl ?? "");
+      setMunipolisSlug(municipality.munipolisSlug ?? "");
       setAiModelId(municipality.aiModelId ?? DEFAULT_AI_MODEL_ID);
       setHasStyleReference(!!municipality.chronicleStyleText);
       setChronicleStyleText(municipality.chronicleStyleText);
@@ -396,6 +399,7 @@ export default function MunicipalityPage() {
         body: JSON.stringify({
           name,
           websiteUrl,
+          munipolisSlug,
           aiModelId,
           cisObce,
           nutsOkres,
@@ -811,6 +815,19 @@ export default function MunicipalityPage() {
                     onChange={(e) => setWebsiteUrl(e.target.value)}
                     placeholder="https://www.obec.cz"
                   />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="munipolisSlug">Munipolis slug</Label>
+                  <Input
+                    id="munipolisSlug"
+                    value={munipolisSlug}
+                    onChange={(e) => setMunipolisSlug(e.target.value)}
+                    placeholder="obecracice"
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    Slug z URL profilu obce na Munipolis (např. obecracice z
+                    https://obecracice.munipolis.cz)
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="aiModelId">AI Model</Label>

@@ -102,6 +102,10 @@ export async function POST(request: Request) {
       (i) => i.category === "population" && (i.content?.length ?? 0) > 20,
     );
 
+    const hasMunipolis = yearItems.some(
+      (i) => i.tags?.includes("munipolis") && (i.content?.length ?? 0) > 10,
+    );
+
     // Delete stale/empty items that would block re-fetch
     const staleIds = budgetItems
       .filter((i) => {
@@ -124,6 +128,7 @@ export async function POST(request: Request) {
     if (!hasElections) missing.push("elections");
     if (!hasBudget && municipality.ico) missing.push("budget");
     if (!hasPopulation && municipality.cisObce) missing.push("population");
+    if (!hasMunipolis && municipality.munipolisSlug) missing.push("munipolis");
 
     const prep = await container.chroniclePreparationRepository.create({
       municipalityId,
@@ -142,6 +147,7 @@ export async function POST(request: Request) {
       hasElections,
       hasWikipedia,
       hasPopulation,
+      hasMunipolis,
       staleDeleted: staleIds.length,
       missing,
     });
@@ -329,6 +335,29 @@ export async function POST(request: Request) {
           populationService: container.populationService,
         },
         year,
+      );
+      return NextResponse.json({ ok: true, created: result.totalCreated });
+    } catch (e) {
+      return NextResponse.json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  if (step === "munipolis") {
+    try {
+      const { fetchMunipolis } =
+        await import("@/application/use-cases/fetch-munipolis");
+      const result = await fetchMunipolis(
+        {
+          municipalityRepository: container.municipalityRepository,
+          municipalitySourceRepository: container.municipalitySourceRepository,
+          knowledgeItemRepository: container.knowledgeItemRepository,
+          userRepository: container.userRepository,
+          munipolisService: container.munipolisService,
+        },
+        municipalityId,
       );
       return NextResponse.json({ ok: true, created: result.totalCreated });
     } catch (e) {
