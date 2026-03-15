@@ -1074,10 +1074,8 @@ export function parseEventsJson(text: string): ChronicleEvent[] {
 }
 
 // ---------------------------------------------------------------------------
-// Úvod section: unified data model + formatter
+// Generic section formatters (schema-driven)
 // ---------------------------------------------------------------------------
-
-type MonthEvents = { monthName: string; events: ChronicleEvent[] };
 
 export interface ElectionResult {
   title: string;
@@ -1090,87 +1088,62 @@ export interface ElectionsData {
   elections: ElectionResult[];
 }
 
-/** All structured data for the Úvod section — assembled from small LLM JSON calls + ČSÚ data. */
-export interface UvodData {
-  worldMonths: MonthEvents[];
-  nationalMonths: MonthEvents[];
-  regionalMonths: MonthEvents[];
-  elections: ElectionsData | null;
+/**
+ * Format month-grouped events into markdown with a section heading.
+ */
+export function formatMonthListMarkdown(
+  heading: string,
+  months: { monthIndex: number; events: ChronicleEvent[] }[],
+): string {
+  const sorted = [...months].sort((a, b) => a.monthIndex - b.monthIndex);
+  const lines: string[] = [`## ${heading}\n`];
+
+  for (const { monthIndex, events } of sorted) {
+    if (events.length === 0) continue;
+    const monthName = MONTH_NAMES[monthIndex];
+    lines.push(
+      `### ${monthName.charAt(0).toUpperCase() + monthName.slice(1)}\n`,
+    );
+    for (const event of events) {
+      const d = new Date(event.date);
+      const day = d.getDate();
+      const genitive = GENITIVE_MONTHS[d.getMonth()] ?? "";
+      lines.push(`**${day}. ${genitive}** ${event.text}`);
+    }
+    lines.push("");
+  }
+
+  return lines.join("\n");
 }
 
 /**
- * Single formatter for the entire Úvod section.
- * Takes all structured JSON data and outputs ordered markdown.
+ * Format structured election data into markdown.
  */
-export function formatUvodMarkdown(data: UvodData): string {
-  const formatCategory = (heading: string, months: MonthEvents[]): string[] => {
-    if (!months.some((m) => m.events.length > 0)) return [];
-    const lines: string[] = [`## ${heading}\n`];
-    for (const { monthName, events } of months) {
-      if (events.length === 0) continue;
-      lines.push(
-        `### ${monthName.charAt(0).toUpperCase() + monthName.slice(1)}\n`,
-      );
-      for (const event of events) {
-        const d = new Date(event.date);
-        const day = d.getDate();
-        const genitive = GENITIVE_MONTHS[d.getMonth()] ?? "";
-        lines.push(`**${day}. ${genitive}** ${event.text}`);
-      }
-      lines.push("");
-    }
-    return lines;
-  };
-
-  const formatElections = (elections: ElectionsData): string[] => {
-    const lines: string[] = ["## Volby\n"];
-
-    if (elections.general) {
-      lines.push(elections.general);
-      lines.push("");
-    }
-
-    for (const election of elections.elections) {
-      lines.push(`### ${election.title}\n`);
-
-      if (election.participation) {
-        lines.push(election.participation);
-        lines.push("");
-      }
-
-      if (election.results && election.results.length > 0) {
-        lines.push("| Strana | Hlasy | % |");
-        lines.push("|--------|------:|--:|");
-        for (const party of election.results) {
-          lines.push(
-            `| ${party.name} | ${party.votes.toLocaleString("cs-CZ")} | ${party.percentage.toFixed(2)}% |`,
-          );
-        }
-        lines.push("");
-      }
-    }
-
-    return lines;
-  };
-
-  const parts: string[] = ["# Úvod\n"];
-  parts.push(
-    ...formatCategory("Nejdůležitější světové události", data.worldMonths),
-  );
-  parts.push(
-    ...formatCategory(
-      "Nejdůležitější události v České republice",
-      data.nationalMonths,
-    ),
-  );
-  parts.push(
-    ...formatCategory("Nejdůležitější události v kraji", data.regionalMonths),
-  );
-  if (data.elections) {
-    parts.push(...formatElections(data.elections));
+export function formatElectionsMarkdown(
+  heading: string,
+  data: ElectionsData,
+): string {
+  const lines: string[] = [`## ${heading}\n`];
+  if (data.general) {
+    lines.push(data.general, "");
   }
-
-  return parts.join("\n");
+  for (const election of data.elections) {
+    lines.push(`### ${election.title}\n`);
+    if (election.participation) {
+      lines.push(election.participation, "");
+    }
+    if (election.results && election.results.length > 0) {
+      lines.push("| Strana | Hlasy | % |");
+      lines.push("|--------|------:|--:|");
+      for (const party of election.results) {
+        lines.push(
+          `| ${party.name} | ${party.votes.toLocaleString("cs-CZ")} | ${party.percentage.toFixed(2)}% |`,
+        );
+      }
+      lines.push("");
+    }
+  }
+  return lines.join("\n");
 }
 
 /**

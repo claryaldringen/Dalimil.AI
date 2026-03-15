@@ -15,7 +15,8 @@ import {
   buildSectionDraftPrompt,
   buildMonthEventsPrompt,
   parseEventsJson,
-  formatUvodMarkdown,
+  formatMonthListMarkdown,
+  formatElectionsMarkdown,
   buildElectionsGeneralPrompt,
   buildFilteringPrompt,
   parseFilteringResponse,
@@ -28,7 +29,6 @@ import {
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type {
   ElectionsData,
-  UvodData,
   CuratorItem,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type {
@@ -349,18 +349,23 @@ export async function POST(request: Request) {
     // Warn about Úvod specifically — world/national events are critical
     const uvodSection = sections.find((s) => s.id === "uvod");
     if (uvodSection) {
-      const uvodItems = sectionItemsMap.get("uvod") ?? [];
-      const hasWorldOrNational = uvodItems.some(
-        (item) => item.category === "world" || item.category === "national",
-      );
-      if (!hasWorldOrNational) {
-        return NextResponse.json(
-          {
-            error:
-              "Pro sekci Úvod chybí přehled světových a republikových událostí. Nepodařilo se stáhnout data z Wikipedie. Zkontrolujte připojení k internetu a zkuste to znovu.",
-          },
-          { status: 422 },
+      const worldItems = sectionItemsMap.get("uvod-svet") ?? [];
+      const nationalItems = sectionItemsMap.get("uvod-cr") ?? [];
+      if (worldItems.length === 0 && nationalItems.length === 0) {
+        // Also check parent fallback
+        const parentItems = sectionItemsMap.get("uvod") ?? [];
+        const hasWorldOrNational = parentItems.some(
+          (item) => item.category === "world" || item.category === "national",
         );
+        if (!hasWorldOrNational) {
+          return NextResponse.json(
+            {
+              error:
+                "Pro sekci Úvod chybí přehled světových a republikových událostí. Nepodařilo se stáhnout data z Wikipedie. Zkontrolujte připojení k internetu a zkuste to znovu.",
+            },
+            { status: 422 },
+          );
+        }
       }
     }
 
@@ -377,11 +382,7 @@ export async function POST(request: Request) {
 
     const generationUnits: GenerationUnit[] = [];
     for (const section of sections) {
-      if (section.id === "uvod") {
-        // Úvod has its own subsection logic, always generate as single unit
-        generationUnits.push({ section });
-      } else if (section.children?.length) {
-        // Parent with children — generate each selected child individually
+      if (section.children?.length) {
         const selectedChildren = hasIdFilter
           ? section.children.filter((c) => selectedIdSet.has(c.id))
           : section.children;
@@ -390,75 +391,35 @@ export async function POST(request: Request) {
             generationUnits.push({ section: child, parentId: section.id });
           }
         } else {
-          // No children selected but parent is — generate parent as whole
           generationUnits.push({ section });
         }
       } else {
-        // Leaf section — generate as before
         generationUnits.push({ section });
       }
     }
 
     // Count expected sectionStart events so frontend can compute progress.
-    // Every generation unit emits 1 initial sectionStart + 1 validation step.
-    // Úvod also emits one per month×category (world, national, regional) AI call.
+    // Schema-driven: renderAs and groupBy determine step count per unit.
     const GENERATION_ATTEMPTS = env.CHRONICLE_GENERATION_ATTEMPTS;
     const countExpectedSteps = (): number => {
       let steps = 0;
       for (const unit of generationUnits) {
-        // Each non-Úvod section: GENERATION_ATTEMPTS × (generate + validate)
-        // Úvod: 1 initial sectionStart + per-month steps
-        if (unit.section.id !== "uvod") {
-          steps += GENERATION_ATTEMPTS * 2; // generate + validate per attempt
+        const section = unit.section;
+        if (section.renderAs === "elections") {
+          steps += 1;
+        } else if (section.groupBy === "month") {
+          // Count unique months in items
+          const items =
+            sectionItemsMap.get(section.id) ??
+            sectionItemsMap.get(unit.parentId ?? section.id) ??
+            [];
+          const months = new Set<number>();
+          for (const item of items) {
+            months.add(item.date ? new Date(item.date).getMonth() : 0);
+          }
+          steps += Math.max(months.size, 1);
         } else {
-          steps += 1; // initial sectionStart
-        }
-
-        if (unit.section.id === "uvod") {
-          const uvodItems = sectionItemsMap.get("uvod") ?? [];
-          // Derive active Úvod subsections from sectionIds (schema-driven children)
-          const UVOD_CHILD_TO_SUB: Record<string, string> = {
-            "uvod-svet": "world",
-            "uvod-cr": "national",
-            "uvod-kraj": "regional",
-            "uvod-volby": "elections",
-          };
-          const uvodSubs = hasIdFilter
-            ? new Set(
-                Object.entries(UVOD_CHILD_TO_SUB)
-                  .filter(([childId]) => selectedIdSet.has(childId))
-                  .map(([, sub]) => sub),
-              )
-            : new Set(["world", "national", "regional"]);
-
-          const countMonths = (items: typeof uvodItems) => {
-            const months = new Set<number>();
-            for (const item of items) {
-              months.add(item.date ? new Date(item.date).getMonth() : 0);
-            }
-            return months.size;
-          };
-
-          if (uvodSubs.has("world")) {
-            steps += countMonths(
-              uvodItems.filter((i) => i.category === "world"),
-            );
-          }
-          if (uvodSubs.has("national")) {
-            steps += countMonths(
-              uvodItems.filter((i) => i.category === "national"),
-            );
-          }
-          if (uvodSubs.has("regional")) {
-            steps += countMonths(
-              uvodItems.filter(
-                (i) => i.category === "regional" || i.tags?.includes("kraj"),
-              ),
-            );
-          }
-          if (uvodSubs.has("elections")) {
-            steps += 1;
-          }
+          steps += GENERATION_ATTEMPTS * 2; // generate + validate per attempt
         }
       }
       return steps;
@@ -492,6 +453,7 @@ export async function POST(request: Request) {
           );
 
           let fullContent = "";
+          // Safe to mutate from concurrent callbacks — JS is single-threaded
           let totalTokens = 0;
           const startTime = Date.now();
           const isDev = process.env.NODE_ENV === "development";
@@ -851,96 +813,6 @@ export async function POST(request: Request) {
             return parseValidationResponse(result.text);
           };
 
-          // Helper: generate + validate for a single section (multi-attempt, pick best grade)
-          // Each attempt emits 2 step events: sectionStart (generate) + curatingSection (validate).
-          const streamAndValidateSection = async (
-            sectionInput: Parameters<typeof buildSectionDraftPrompt>[0],
-            label: string,
-            sourceItems: {
-              title: string;
-              content: string | null;
-              date: Date | string | null;
-            }[],
-          ) => {
-            const attempts: {
-              content: string;
-              grade: number;
-              issues: string[];
-            }[] = [];
-            let previousIssues: string[] = [];
-
-            for (let attempt = 0; attempt < GENERATION_ATTEMPTS; attempt++) {
-              checkAborted();
-
-              // Build input — first attempt uses original, subsequent get feedback
-              const attemptInput =
-                attempt === 0
-                  ? sectionInput
-                  : {
-                      ...sectionInput,
-                      instructions: [
-                        sectionInput.instructions ?? "",
-                        `DŮLEŽITÉ — Předchozí verze textu obsahovala tyto problémy, které MUSÍŠ opravit:`,
-                        ...previousIssues.map(
-                          (issue, i) => `${i + 1}. ${issue}`,
-                        ),
-                        `Piš STRIKTNĚ jen na základě poskytnutých dat. ŽÁDNÉ domýšlení ani fabulace.`,
-                      ].join("\n"),
-                    };
-
-              const attemptLabel =
-                attempt === 0 ? label : `${label} (pokus ${attempt + 1})`;
-
-              // Step event: generate
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ sectionStart: `Generuji text: ${attemptLabel}`, itemCount: sourceItems.length })}\n\n`,
-                ),
-              );
-
-              const content = await generateSection(attemptInput, attemptLabel);
-
-              // Validate (emits its own curatingSection step)
-              const validation = await validateSection(
-                label,
-                content,
-                sourceItems,
-              );
-              attempts.push({
-                content,
-                grade: validation.grade,
-                issues: validation.issues,
-              });
-
-              // Send grade to client
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({
-                    attemptGraded: {
-                      section: label,
-                      attempt: attempt + 1,
-                      totalAttempts: GENERATION_ATTEMPTS,
-                      grade: validation.grade,
-                      issues: validation.issues,
-                    },
-                  })}\n\n`,
-                ),
-              );
-
-              // Grade 1 = perfect — stop early
-              if (validation.grade === 1) break;
-
-              // Save issues for next attempt's feedback
-              previousIssues = validation.issues;
-            }
-
-            // Pick attempt with best (lowest) grade
-            const best = attempts.reduce((a, b) =>
-              a.grade <= b.grade ? a : b,
-            );
-            fullContent += (fullContent ? "\n\n" : "") + best.content;
-          };
-
           const MONTH_NAMES = [
             "leden",
             "únor",
@@ -956,204 +828,86 @@ export async function POST(request: Request) {
             "prosinec",
           ];
 
-          for (const unit of generationUnits) {
-            checkAborted();
-            const { section } = unit;
-            // Items: prefer curated items, fall back to rule-based mapping
-            const curatedSection = curatedMap.get(section.id);
-            const curatedItems = curatedSection?.selectedItems ?? [];
-            const fallbackItems = (() => {
-              const own = sectionItemsMap.get(section.id) ?? [];
-              return own.length > 0
-                ? own
-                : (sectionItemsMap.get(unit.parentId ?? section.id) ?? []);
-            })();
-
-            const sectionItems =
-              curatedItems.length > 0
-                ? curatedItems.map((ci) => {
-                    const original = itemById.get(ci.itemId);
-                    return {
-                      title: original?.title ?? ci.relevanceNote,
-                      content: ci.cleanedContent,
-                      type: original?.type ?? ("fact" as const),
-                      date: original?.date ?? null,
-                      category: original?.category ?? null,
-                      tags: original?.tags ?? [],
-                      metadata: original?.metadata ?? null,
-                    };
-                  })
-                : fallbackItems;
-
-            // Notify client about section start + send debug info
-            // For non-Úvod sections with data, streamAndValidateSection emits its own step events.
-            const emitInitialSectionStart =
-              sectionItems.length === 0 || section.id === "uvod";
-            if (emitInitialSectionStart) {
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({
-                    sectionStart: `Generuji text: ${section.name}`,
-                    itemCount: sectionItems.length,
-                    debug: sectionItems.map((item) => ({
-                      title: item.title?.substring(0, 80),
-                      type: item.type,
-                      category: item.category,
-                      tags: item.tags,
-                    })),
-                  })}\n\n`,
-                ),
-              );
+          // Helper: group items by month index (0-11)
+          function groupByMonth<T extends { date: Date | string | null }>(
+            items: T[],
+          ): [number, T[]][] {
+            const map = new Map<number, T[]>();
+            for (const item of items) {
+              const month = item.date
+                ? new Date(item.date as string).getMonth()
+                : 0;
+              if (!map.has(month)) map.set(month, []);
+              map.get(month)!.push(item);
             }
+            return [...map.entries()].sort(([a], [b]) => a - b);
+          }
 
-            if (sectionItems.length === 0) {
-              // No data — emit placeholder without AI call
-              const placeholder = buildSectionPlaceholder(
-                section.name,
-                prepared.aiInput.year,
-              );
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ text: placeholder })}\n\n`,
-                ),
-              );
-              fullContent += (fullContent ? "\n\n" : "") + placeholder;
-            } else if (section.id === "uvod") {
-              // Úvod: JSON generation per month, then format
-              // Derive active Úvod subsections from sectionIds (schema-driven children)
-              const UVOD_CHILD_TO_SUB: Record<string, string> = {
-                "uvod-svet": "world",
-                "uvod-cr": "national",
-                "uvod-kraj": "regional",
-                "uvod-volby": "elections",
-              };
-              const requestedIdSet = parsed.data.sectionIds
-                ? new Set(parsed.data.sectionIds)
-                : null;
-              const uvodSubs = requestedIdSet
-                ? new Set(
-                    Object.entries(UVOD_CHILD_TO_SUB)
-                      .filter(([childId]) => requestedIdSet.has(childId))
-                      .map(([, sub]) => sub),
-                  )
-                : new Set(["world", "national", "regional"]);
-              const worldItems = uvodSubs.has("world")
-                ? sectionItems.filter((i) => i.category === "world")
-                : [];
-              const nationalItems = uvodSubs.has("national")
-                ? sectionItems.filter(
-                    (i) =>
-                      i.category === "national" &&
-                      !(uvodSubs.has("elections") && i.tags?.includes("volby")),
-                  )
-                : [];
-              const regionalItems = uvodSubs.has("regional")
-                ? sectionItems.filter(
-                    (i) =>
-                      i.category === "regional" || i.tags?.includes("kraj"),
-                  )
-                : [];
-              const electionsItems = uvodSubs.has("elections")
-                ? sectionItems.filter(
-                    (i) => i.category === "volby" || i.tags?.includes("volby"),
-                  )
-                : [];
-              // Group items by month (0-11)
-              const groupByMonth = (items: typeof sectionItems) => {
-                const map = new Map<number, typeof items>();
-                for (const item of items) {
-                  const month = item.date ? new Date(item.date).getMonth() : 0;
-                  if (!map.has(month)) map.set(month, []);
-                  map.get(month)!.push(item);
-                }
-                return [...map.entries()].sort(([a], [b]) => a - b);
-              };
+          // --- Parallel generation loop ---
+          const sectionResults = await mapConcurrent(
+            generationUnits,
+            async (unit, index) => {
+              checkAborted();
+              const { section } = unit;
 
-              // Process months sequentially: world first, then national
-              const worldByMonth = groupByMonth(worldItems);
-              const nationalByMonth = groupByMonth(nationalItems);
-              const regionalByMonth = groupByMonth(regionalItems);
+              // Get items for this section
+              const curatedSection = curatedMap.get(section.id);
+              const curatedItems = curatedSection?.selectedItems ?? [];
+              const fallbackItems = (() => {
+                const own = sectionItemsMap.get(section.id) ?? [];
+                return own.length > 0
+                  ? own
+                  : (sectionItemsMap.get(unit.parentId ?? section.id) ?? []);
+              })();
 
-              type MonthEvents = {
-                monthName: string;
-                events: import("@/infrastructure/ai/prompts/chronicle-draft").ChronicleEvent[];
-              };
+              const sectionItems =
+                curatedItems.length > 0
+                  ? curatedItems.map((ci) => {
+                      const original = itemById.get(ci.itemId);
+                      return {
+                        title: original?.title ?? ci.relevanceNote,
+                        content: ci.cleanedContent,
+                        type: original?.type ?? ("fact" as const),
+                        date: original?.date ?? null,
+                        category: original?.category ?? null,
+                        tags: original?.tags ?? [],
+                        metadata: original?.metadata ?? null,
+                      };
+                    })
+                  : fallbackItems;
 
-              // Helper to process one category sequentially by month
-              const processCategory = async (
-                byMonth: [number, typeof sectionItems][],
-                categoryLabel: string,
-                sectionLabel: string,
-              ): Promise<MonthEvents[]> => {
-                const months: MonthEvents[] = [];
-                for (const [month, items] of byMonth) {
-                  const monthName = MONTH_NAMES[month];
-                  controller.enqueue(
-                    encoder.encode(
-                      `data: ${JSON.stringify({ sectionStart: `Generuji text: Úvod — ${sectionLabel}, ${monthName}`, itemCount: items.length })}\n\n`,
-                    ),
-                  );
-                  const prompt = buildMonthEventsPrompt(
-                    prepared.aiInput.year,
-                    monthName,
-                    categoryLabel,
-                    items.map((i) => ({ title: i.title, date: i.date })),
-                  );
-                  if (isDev) {
-                    controller.enqueue(
-                      encoder.encode(
-                        `data: ${JSON.stringify({ prompt, agent: `Úvod/Události (${sectionLabel}, ${monthName})`, timestamp: new Date().toISOString() })}\n\n`,
-                      ),
-                    );
-                  }
-                  const result = await generateText({
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    model: registry.languageModel(prepared.modelId as any),
-                    prompt,
-                    maxOutputTokens: 2048,
-                  });
-                  totalTokens += result.usage?.totalTokens ?? 0;
-                  months.push({
-                    monthName,
-                    events: parseEventsJson(result.text),
-                  });
-                }
-                return months;
-              };
-
-              const worldMonths = await processCategory(
-                worldByMonth,
-                "světové události",
-                "svět",
-              );
-              const nationalMonths = await processCategory(
-                nationalByMonth,
-                "české události",
-                "ČR",
-              );
-              const regionalMonths = await processCategory(
-                regionalByMonth,
-                "krajské události",
-                "kraj",
-              );
-
-              // Elections — build structured data from ČSÚ + AI general text
-              let electionsResult: ElectionsData | null = null;
-              if (electionsItems.length > 0) {
+              // No data — placeholder
+              if (sectionItems.length === 0) {
+                const placeholder = buildSectionPlaceholder(
+                  section.name,
+                  prepared.aiInput.year,
+                );
                 controller.enqueue(
                   encoder.encode(
-                    `data: ${JSON.stringify({ sectionStart: "Generuji text: Úvod — volby", itemCount: electionsItems.length })}\n\n`,
+                    `data: ${JSON.stringify({ text: placeholder })}\n\n`,
+                  ),
+                );
+                return { index, content: placeholder };
+              }
+
+              // Dispatch based on renderAs + groupBy
+              let content: string;
+
+              if (section.renderAs === "elections") {
+                // Elections: structured data + AI general text
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ sectionStart: `Generuji text: ${section.name}`, itemCount: sectionItems.length })}\n\n`,
                   ),
                 );
 
-                const wikiMentions = electionsItems.filter(
+                const wikiMentions = sectionItems.filter(
                   (i) => i.type !== "statistic",
                 );
-                const csuResults = electionsItems.filter(
+                const csuResults = sectionItems.filter(
                   (i) => i.type === "statistic" && i.category === "volby",
                 );
 
-                // AI generates only the "general" overview paragraph
                 const generalPrompt = buildElectionsGeneralPrompt(
                   prepared.aiInput.municipalityName,
                   prepared.aiInput.year,
@@ -1163,11 +917,10 @@ export async function POST(request: Request) {
                 if (isDev) {
                   controller.enqueue(
                     encoder.encode(
-                      `data: ${JSON.stringify({ prompt: generalPrompt, agent: "Úvod/Volby", timestamp: new Date().toISOString() })}\n\n`,
+                      `data: ${JSON.stringify({ prompt: generalPrompt, agent: `Volby (${section.name})`, timestamp: new Date().toISOString() })}\n\n`,
                     ),
                   );
                 }
-
                 const generalResult = await generateText({
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   model: registry.languageModel(prepared.modelId as any),
@@ -1181,7 +934,7 @@ export async function POST(request: Request) {
                   votes: number;
                   percentage: number;
                 };
-                electionsResult = {
+                const electionsData: ElectionsData = {
                   general: generalResult.text.trim(),
                   elections: csuResults.map((item) => {
                     const meta = (item as Record<string, unknown>).metadata as
@@ -1199,60 +952,232 @@ export async function POST(request: Request) {
                     };
                   }),
                 };
-              }
-
-              // Single formatter assembles all Úvod data into markdown
-              const uvodData: UvodData = {
-                worldMonths,
-                nationalMonths,
-                regionalMonths,
-                elections: electionsResult,
-              };
-              const uvodMarkdown = formatUvodMarkdown(uvodData);
-
-              if (uvodMarkdown) {
+                content = formatElectionsMarkdown(section.name, electionsData);
                 controller.enqueue(
                   encoder.encode(
-                    `data: ${JSON.stringify({ text: "\n\n" + uvodMarkdown })}\n\n`,
+                    `data: ${JSON.stringify({ text: "\n\n" + content })}\n\n`,
                   ),
                 );
-                fullContent += "\n\n" + uvodMarkdown;
-              }
-            } else {
-              // All other sections — generate + validate + retry
-              const itemsForPrompt = sectionItems.map((item) => ({
-                title: item.title,
-                content: item.content,
-                type: item.type,
-                date: item.date,
-                category: item.category,
-              }));
-              await streamAndValidateSection(
-                {
-                  municipalityName: prepared.aiInput.municipalityName,
-                  year: prepared.aiInput.year,
-                  period: prepared.aiInput.period,
-                  sectionName: section.name,
-                  sectionDescription: section.description,
-                  items: itemsForPrompt,
-                  municipalityContext: section.includeContext
-                    ? prepared.municipalityContext
-                    : null,
-                  styleReference: prepared.aiInput.styleReference,
-                  instructions: prepared.aiInput.instructions,
-                  sectionExemplars: section.exemplars,
-                  sectionTypicalPhrases: section.typicalPhrases,
-                  sectionLengthGuidance: section.lengthGuidance,
-                },
-                section.name,
-                sectionItems.map((item) => ({
+              } else if (
+                section.groupBy === "month" &&
+                section.renderAs === "month-list"
+              ) {
+                // Month-list: JSON events per month, parallel processing
+                const byMonth = groupByMonth(sectionItems);
+                const monthResults = await mapConcurrent(
+                  byMonth,
+                  async ([monthIndex, monthItems]) => {
+                    const monthName = MONTH_NAMES[monthIndex];
+                    controller.enqueue(
+                      encoder.encode(
+                        `data: ${JSON.stringify({ sectionStart: `Generuji text: ${section.name}, ${monthName}`, itemCount: monthItems.length })}\n\n`,
+                      ),
+                    );
+                    const prompt = buildMonthEventsPrompt(
+                      prepared.aiInput.year,
+                      monthName,
+                      section.name,
+                      monthItems.map((i) => ({ title: i.title, date: i.date })),
+                    );
+                    if (isDev) {
+                      controller.enqueue(
+                        encoder.encode(
+                          `data: ${JSON.stringify({ prompt, agent: `Události (${section.name}, ${monthName})`, timestamp: new Date().toISOString() })}\n\n`,
+                        ),
+                      );
+                    }
+                    const result = await generateText({
+                      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                      model: registry.languageModel(prepared.modelId as any),
+                      prompt,
+                      maxOutputTokens: 2048,
+                    });
+                    totalTokens += result.usage?.totalTokens ?? 0;
+                    return {
+                      monthIndex,
+                      events: parseEventsJson(result.text),
+                    };
+                  },
+                  concurrency,
+                );
+                content = formatMonthListMarkdown(section.name, monthResults);
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ text: "\n\n" + content })}\n\n`,
+                  ),
+                );
+              } else if (section.groupBy === "month") {
+                // Month-grouped prose (e.g. verejny-zivot, pocasi, cinnost-zastupitelstva)
+                const byMonth = groupByMonth(sectionItems);
+                const monthParts: string[] = [];
+                for (const [monthIndex, monthItems] of byMonth) {
+                  const monthName = MONTH_NAMES[monthIndex];
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ sectionStart: `Generuji text: ${section.name}, ${monthName}`, itemCount: monthItems.length })}\n\n`,
+                    ),
+                  );
+                  const itemsForPrompt = monthItems.map((item) => ({
+                    title: item.title,
+                    content: item.content,
+                    type: item.type,
+                    date: item.date,
+                    category: item.category,
+                  }));
+                  const monthContent = await generateSection(
+                    {
+                      municipalityName: prepared.aiInput.municipalityName,
+                      year: prepared.aiInput.year,
+                      period: prepared.aiInput.period,
+                      sectionName: `${section.name} — ${monthName}`,
+                      sectionDescription: section.description,
+                      items: itemsForPrompt,
+                      municipalityContext: section.includeContext
+                        ? prepared.municipalityContext
+                        : null,
+                      styleReference: prepared.aiInput.styleReference,
+                      instructions: prepared.aiInput.instructions,
+                      sectionExemplars: section.exemplars,
+                      sectionTypicalPhrases: section.typicalPhrases,
+                      sectionLengthGuidance: section.lengthGuidance,
+                    },
+                    `${section.name} — ${monthName}`,
+                  );
+                  monthParts.push(monthContent);
+                }
+                content = monthParts.join("\n\n");
+              } else {
+                // Default: prose section with multi-attempt validation
+                const itemsForPrompt = sectionItems.map((item) => ({
+                  title: item.title,
+                  content: item.content,
+                  type: item.type,
+                  date: item.date,
+                  category: item.category,
+                }));
+
+                const sourceItems = sectionItems.map((item) => ({
                   title: item.title,
                   content: item.content ?? null,
                   date: item.date,
-                })),
-              );
-            }
-          }
+                }));
+
+                const attempts: {
+                  content: string;
+                  grade: number;
+                  issues: string[];
+                }[] = [];
+                let previousIssues: string[] = [];
+
+                for (
+                  let attempt = 0;
+                  attempt < GENERATION_ATTEMPTS;
+                  attempt++
+                ) {
+                  checkAborted();
+                  const sectionInput =
+                    attempt === 0
+                      ? {
+                          municipalityName: prepared.aiInput.municipalityName,
+                          year: prepared.aiInput.year,
+                          period: prepared.aiInput.period,
+                          sectionName: section.name,
+                          sectionDescription: section.description,
+                          items: itemsForPrompt,
+                          municipalityContext: section.includeContext
+                            ? prepared.municipalityContext
+                            : null,
+                          styleReference: prepared.aiInput.styleReference,
+                          instructions: prepared.aiInput.instructions,
+                          sectionExemplars: section.exemplars,
+                          sectionTypicalPhrases: section.typicalPhrases,
+                          sectionLengthGuidance: section.lengthGuidance,
+                        }
+                      : {
+                          municipalityName: prepared.aiInput.municipalityName,
+                          year: prepared.aiInput.year,
+                          period: prepared.aiInput.period,
+                          sectionName: section.name,
+                          sectionDescription: section.description,
+                          items: itemsForPrompt,
+                          municipalityContext: section.includeContext
+                            ? prepared.municipalityContext
+                            : null,
+                          styleReference: prepared.aiInput.styleReference,
+                          instructions: [
+                            prepared.aiInput.instructions ?? "",
+                            `DŮLEŽITÉ — Předchozí verze textu obsahovala tyto problémy, které MUSÍŠ opravit:`,
+                            ...previousIssues.map(
+                              (issue, i) => `${i + 1}. ${issue}`,
+                            ),
+                            `Piš STRIKTNĚ jen na základě poskytnutých dat. ŽÁDNÉ domýšlení ani fabulace.`,
+                          ].join("\n"),
+                          sectionExemplars: section.exemplars,
+                          sectionTypicalPhrases: section.typicalPhrases,
+                          sectionLengthGuidance: section.lengthGuidance,
+                        };
+
+                  const attemptLabel =
+                    attempt === 0
+                      ? section.name
+                      : `${section.name} (pokus ${attempt + 1})`;
+
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ sectionStart: `Generuji text: ${attemptLabel}`, itemCount: sectionItems.length })}\n\n`,
+                    ),
+                  );
+
+                  const attemptContent = await generateSection(
+                    sectionInput,
+                    attemptLabel,
+                  );
+                  const validation = await validateSection(
+                    section.name,
+                    attemptContent,
+                    sourceItems,
+                  );
+
+                  attempts.push({
+                    content: attemptContent,
+                    grade: validation.grade,
+                    issues: validation.issues,
+                  });
+
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({
+                        attemptGraded: {
+                          section: section.name,
+                          attempt: attempt + 1,
+                          totalAttempts: GENERATION_ATTEMPTS,
+                          grade: validation.grade,
+                          issues: validation.issues,
+                        },
+                      })}\n\n`,
+                    ),
+                  );
+
+                  if (validation.grade === 1) break;
+                  previousIssues = validation.issues;
+                }
+
+                const best = attempts.reduce((a, b) =>
+                  a.grade <= b.grade ? a : b,
+                );
+                content = best.content;
+              }
+
+              return { index, content };
+            },
+            concurrency,
+          );
+
+          // Assemble fullContent in correct section order
+          fullContent = sectionResults
+            .sort((a, b) => a.index - b.index)
+            .map((r) => r.content)
+            .join("\n\n");
 
           // Save AI generation record (aggregate)
           await container.aiGenerationRepository.create({
