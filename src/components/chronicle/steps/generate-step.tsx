@@ -26,7 +26,7 @@ const UVOD_SUBSECTION_LABELS: Record<UvodSubsection, string> = {
 };
 
 export const GENERATION_SESSION_KEY = "dalimil-generating-entry";
-const GENERATION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const GENERATION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes (multi-attempt generation can be slow)
 
 interface GenerateStepProps {
   data: ChronicleWizardData;
@@ -416,8 +416,8 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
               setGeneratedText(fullText);
               onGenerated(fullText, entryIdRef.current);
             }
-          } catch {
-            // Skip malformed events
+          } catch (parseErr) {
+            console.warn("[generate] Failed to parse SSE event:", parseErr);
           }
         }
       }

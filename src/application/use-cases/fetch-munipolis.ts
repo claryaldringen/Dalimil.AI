@@ -88,9 +88,14 @@ export async function fetchMunipolis(
     source.lastFetchAt ?? undefined,
   );
 
-  // Find createdBy user (same pattern as fetch-news)
+  // Find createdBy user (same pattern as fetch-news — throw if none found)
   const users = await deps.userRepository.findByMunicipality(municipalityId);
-  const createdBy = users[0]?.id ?? "system";
+  const createdBy = users[0]?.id;
+  if (!createdBy) {
+    throw new Error(
+      `No user found for municipality ${municipalityId} to attribute items to`,
+    );
+  }
 
   let totalSkippedDuplicate = 0;
   const itemsToCreate: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[] =

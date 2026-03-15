@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import type {
   GenerateDraftInput,
   GenerateSectionInput,
@@ -818,13 +819,8 @@ export function computeItemsHash(
         `${i.id}:${i.updatedAt ? new Date(i.updatedAt).toISOString() : ""}`,
     )
     .join("|");
-  // Simple string hash — no crypto needed, just change detection
-  let hash = 0;
-  for (let i = 0; i < payload.length; i++) {
-    const char = payload.charCodeAt(i);
-    hash = ((hash << 5) - hash + char) | 0;
-  }
-  return hash.toString(36);
+  // Use SHA-256 truncated to 16 hex chars for reliable change detection
+  return createHash("sha256").update(payload).digest("hex").slice(0, 16);
 }
 
 /**

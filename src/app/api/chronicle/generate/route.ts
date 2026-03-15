@@ -468,8 +468,8 @@ export async function POST(request: Request) {
 
           let fullContent = "";
           let totalTokens = 0;
-          let _totalDurationMs = 0;
           const startTime = Date.now();
+          const isDev = process.env.NODE_ENV === "development";
 
           // --- AI Curator Phase ---
           // Load full items from DB for the curator (needs id, updatedAt)
@@ -527,11 +527,13 @@ export async function POST(request: Request) {
             cacheHit,
           };
           console.log("[generate] Cache check:", cacheDebug1);
-          controller.enqueue(
-            encoder.encode(
-              `data: ${JSON.stringify({ cacheDebug: { step: "primary", ...cacheDebug1 } })}\n\n`,
-            ),
-          );
+          if (isDev) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ cacheDebug: { step: "primary", ...cacheDebug1 } })}\n\n`,
+              ),
+            );
+          }
           if (!cacheHit) {
             const prevPrep =
               await container.chroniclePreparationRepository.findLatestWithCuratedData(
@@ -545,11 +547,13 @@ export async function POST(request: Request) {
               match: prevPrep?.curatedData?.itemsHash === itemsHash,
             };
             console.log("[generate] Fallback cache check:", cacheDebug2);
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ cacheDebug: { step: "fallback", ...cacheDebug2 } })}\n\n`,
-              ),
-            );
+            if (isDev) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ cacheDebug: { step: "fallback", ...cacheDebug2 } })}\n\n`,
+                ),
+              );
+            }
             if (prevPrep?.curatedData?.itemsHash === itemsHash) {
               cacheHit = true;
               // Copy cached data to current preparation for future use
@@ -616,11 +620,13 @@ export async function POST(request: Request) {
                   batch,
                   parsed.data.year,
                 );
-                controller.enqueue(
-                  encoder.encode(
-                    `data: ${JSON.stringify({ prompt, agent: `Kurátor/Filtrování (${sec.name}, dávka ${batchNum}/${batchCount})`, timestamp: new Date().toISOString() })}\n\n`,
-                  ),
-                );
+                if (isDev) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ prompt, agent: `Kurátor/Filtrování (${sec.name}, dávka ${batchNum}/${batchCount})`, timestamp: new Date().toISOString() })}\n\n`,
+                    ),
+                  );
+                }
                 const result = await generateText({
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   model: registry.languageModel(prepared.modelId as any),
@@ -661,11 +667,13 @@ export async function POST(request: Request) {
                 assignedItems,
                 parsed.data.year,
               );
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ prompt: cleanPrompt, agent: `Kurátor/Čištění (${sec.name})`, timestamp: new Date().toISOString() })}\n\n`,
-                ),
-              );
+              if (isDev) {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ prompt: cleanPrompt, agent: `Kurátor/Čištění (${sec.name})`, timestamp: new Date().toISOString() })}\n\n`,
+                  ),
+                );
+              }
               const cleanResult = await generateText({
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 model: registry.languageModel(prepared.modelId as any),
@@ -697,24 +705,29 @@ export async function POST(request: Request) {
                 "hash:",
                 itemsHash,
               );
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ cacheDebug: { step: "saved", preparationId: preparation.id, hash: itemsHash, sectionsCount: curatedSections.length } })}\n\n`,
-                ),
-              );
+              if (isDev) {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ cacheDebug: { step: "saved", preparationId: preparation.id, hash: itemsHash, sectionsCount: curatedSections.length } })}\n\n`,
+                  ),
+                );
+              }
             } else {
               console.log("[generate] Cache NOT saved — no preparation object");
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ cacheDebug: { step: "save-skipped", reason: "no preparation" } })}\n\n`,
-                ),
-              );
+              if (isDev)
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ cacheDebug: { step: "save-skipped", reason: "no preparation" } })}\n\n`,
+                  ),
+                );
             }
           }
 
           // Send warnings to client
-          // curatedData is always set at this point (either from cache or from curator run)
-          const allWarnings = curatedData!.sections.flatMap((cs) => {
+          if (!curatedData) {
+            throw new Error("Curated data not available after curator phase");
+          }
+          const allWarnings = curatedData.sections.flatMap((cs) => {
             const sec =
               sections.find((s) => s.id === cs.sectionId) ??
               sections
@@ -745,11 +758,13 @@ export async function POST(request: Request) {
             label: string,
           ): Promise<string> => {
             const prompt = buildSectionDraftPrompt(sectionInput);
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ prompt, agent: `Pisatel (${label})`, timestamp: new Date().toISOString() })}\n\n`,
-              ),
-            );
+            if (isDev) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ prompt, agent: `Pisatel (${label})`, timestamp: new Date().toISOString() })}\n\n`,
+                ),
+              );
+            }
 
             const { textStream, finalResult } =
               container.aiService.streamSectionDraft(
@@ -767,7 +782,6 @@ export async function POST(request: Request) {
 
             const result = await finalResult;
             totalTokens += result.tokensUsed;
-            _totalDurationMs += result.durationMs;
             return sectionContent;
           };
 
@@ -791,11 +805,13 @@ export async function POST(request: Request) {
               generatedText,
               sourceItems,
             );
-            controller.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ prompt, agent: `Validátor (${sectionName})`, timestamp: new Date().toISOString() })}\n\n`,
-              ),
-            );
+            if (isDev) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ prompt, agent: `Validátor (${sectionName})`, timestamp: new Date().toISOString() })}\n\n`,
+                ),
+              );
+            }
             const result = await generateText({
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               model: registry.languageModel(prepared.modelId as any),
@@ -1044,11 +1060,13 @@ export async function POST(request: Request) {
                     categoryLabel,
                     items.map((i) => ({ title: i.title, date: i.date })),
                   );
-                  controller.enqueue(
-                    encoder.encode(
-                      `data: ${JSON.stringify({ prompt, agent: `Úvod/Události (${sectionLabel}, ${monthName})`, timestamp: new Date().toISOString() })}\n\n`,
-                    ),
-                  );
+                  if (isDev) {
+                    controller.enqueue(
+                      encoder.encode(
+                        `data: ${JSON.stringify({ prompt, agent: `Úvod/Události (${sectionLabel}, ${monthName})`, timestamp: new Date().toISOString() })}\n\n`,
+                      ),
+                    );
+                  }
                   const result = await generateText({
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     model: registry.languageModel(prepared.modelId as any),
@@ -1103,11 +1121,13 @@ export async function POST(request: Request) {
                   wikiMentions.map((i) => i.title),
                   csuResults.map((i) => i.title),
                 );
-                controller.enqueue(
-                  encoder.encode(
-                    `data: ${JSON.stringify({ prompt: generalPrompt, agent: "Úvod/Volby", timestamp: new Date().toISOString() })}\n\n`,
-                  ),
-                );
+                if (isDev) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ prompt: generalPrompt, agent: "Úvod/Volby", timestamp: new Date().toISOString() })}\n\n`,
+                    ),
+                  );
+                }
 
                 const generalResult = await generateText({
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1242,12 +1262,13 @@ export async function POST(request: Request) {
                 prepared.entryId,
                 { generatingStatus: null },
               );
-              // Save partial curatedData so next run can reuse completed sections
+              // Save partial curatedData on abort — use "partial:" prefix on hash
+              // so it won't be mistaken for a complete cache hit
               if (preparation && curatedSections.length > 0 && !curatedData) {
                 const partialData: CuratedData = {
                   sections: curatedSections,
                   curatedAt: new Date().toISOString(),
-                  itemsHash,
+                  itemsHash: `partial:${itemsHash}`,
                 };
                 await container.chroniclePreparationRepository.update(
                   preparation.id,
@@ -1256,7 +1277,7 @@ export async function POST(request: Request) {
                 console.log(
                   "[generate] Partial cache saved on abort:",
                   curatedSections.length,
-                  "sections, hash:",
+                  "sections, hash: partial:",
                   itemsHash,
                 );
               }
