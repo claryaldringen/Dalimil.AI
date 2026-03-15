@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { env } from "@/lib/env";
+import { env, getModelConcurrency } from "@/lib/env";
+import { mapConcurrent } from "@/lib/concurrent";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { generateDraftSchema } from "@/application/validators/chronicle-entry";
@@ -113,6 +114,8 @@ export async function POST(request: Request) {
         knowledgeItemIds: parsed.data.knowledgeItemIds ?? [],
       },
     );
+
+    const concurrency = getModelConcurrency(prepared.modelId);
 
     // Guard against concurrent generation for the same entry
     const existingEntry = await container.chronicleEntryRepository.findById(
@@ -617,97 +620,101 @@ export async function POST(request: Request) {
           if (cacheHit) {
             curatedData = preparation!.curatedData;
           } else {
-            for (const sec of sectionsToCurate) {
-              checkAborted();
-              // --- Agent 1: Filter items for this section ---
-              const matchedIds = new Set<string>();
-
-              for (
-                let i = 0;
-                i < itemsForCurator.length;
-                i += CURATOR_BATCH_SIZE
-              ) {
+            const newCuratedSections = await mapConcurrent(
+              sectionsToCurate,
+              async (sec) => {
                 checkAborted();
-                const batch = itemsForCurator.slice(i, i + CURATOR_BATCH_SIZE);
-                const batchNum = Math.floor(i / CURATOR_BATCH_SIZE) + 1;
+                const matchedIds = new Set<string>();
+
+                // Filter batches sequentially within section
+                for (
+                  let i = 0;
+                  i < itemsForCurator.length;
+                  i += CURATOR_BATCH_SIZE
+                ) {
+                  checkAborted();
+                  const batch = itemsForCurator.slice(
+                    i,
+                    i + CURATOR_BATCH_SIZE,
+                  );
+                  const batchNum = Math.floor(i / CURATOR_BATCH_SIZE) + 1;
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ curatingSection: `Hledám data pro sekci „${sec.name}" (dávka ${batchNum}/${batchCount})` })}\n\n`,
+                    ),
+                  );
+
+                  const prompt = buildFilteringPrompt(
+                    sec.name,
+                    sec.description,
+                    batch,
+                    parsed.data.year,
+                  );
+                  if (isDev) {
+                    controller.enqueue(
+                      encoder.encode(
+                        `data: ${JSON.stringify({ prompt, agent: `Kurátor/Filtrování (${sec.name}, dávka ${batchNum}/${batchCount})`, timestamp: new Date().toISOString() })}\n\n`,
+                      ),
+                    );
+                  }
+                  const result = await generateText({
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    model: registry.languageModel(prepared.modelId as any),
+                    prompt,
+                    maxOutputTokens: 2048,
+                  });
+                  totalTokens += result.usage?.totalTokens ?? 0;
+                  for (const id of parseFilteringResponse(result.text)) {
+                    matchedIds.add(id);
+                  }
+                }
+
+                const assignedItems = [...matchedIds]
+                  .map((id) => curatorItemById.get(id))
+                  .filter((item): item is CuratorItem => item !== undefined);
+
+                // Clean matched items
+                checkAborted();
                 controller.enqueue(
                   encoder.encode(
-                    `data: ${JSON.stringify({ curatingSection: `Hledám data pro sekci „${sec.name}" (dávka ${batchNum}/${batchCount})` })}\n\n`,
+                    `data: ${JSON.stringify({ curatingSection: `Čistím data pro sekci „${sec.name}" (${assignedItems.length} položek)` })}\n\n`,
                   ),
                 );
 
-                const prompt = buildFilteringPrompt(
+                if (assignedItems.length === 0) {
+                  return {
+                    sectionId: sec.id,
+                    selectedItems: [],
+                    missingDataWarnings: [],
+                  } as CuratedSection;
+                }
+
+                const cleanPrompt = buildCleaningPrompt(
                   sec.name,
                   sec.description,
-                  batch,
+                  assignedItems,
                   parsed.data.year,
                 );
                 if (isDev) {
                   controller.enqueue(
                     encoder.encode(
-                      `data: ${JSON.stringify({ prompt, agent: `Kurátor/Filtrování (${sec.name}, dávka ${batchNum}/${batchCount})`, timestamp: new Date().toISOString() })}\n\n`,
+                      `data: ${JSON.stringify({ prompt: cleanPrompt, agent: `Kurátor/Čištění (${sec.name})`, timestamp: new Date().toISOString() })}\n\n`,
                     ),
                   );
                 }
-                const result = await generateText({
+                const cleanResult = await generateText({
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   model: registry.languageModel(prepared.modelId as any),
-                  prompt,
-                  maxOutputTokens: 2048,
+                  prompt: cleanPrompt,
+                  maxOutputTokens: 4096,
                 });
-                totalTokens += result.usage?.totalTokens ?? 0;
+                totalTokens += cleanResult.usage?.totalTokens ?? 0;
+                return parseCleaningResponse(cleanResult.text, sec.id);
+              },
+              concurrency,
+            );
 
-                for (const id of parseFilteringResponse(result.text)) {
-                  matchedIds.add(id);
-                }
-              }
-
-              const assignedItems = [...matchedIds]
-                .map((id) => curatorItemById.get(id))
-                .filter((item): item is CuratorItem => item !== undefined);
-
-              // --- Agent 2: Clean matched items ---
-              checkAborted();
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ curatingSection: `Čistím data pro sekci „${sec.name}" (${assignedItems.length} položek)` })}\n\n`,
-                ),
-              );
-
-              if (assignedItems.length === 0) {
-                curatedSections.push({
-                  sectionId: sec.id,
-                  selectedItems: [],
-                  missingDataWarnings: [],
-                });
-                continue;
-              }
-
-              const cleanPrompt = buildCleaningPrompt(
-                sec.name,
-                sec.description,
-                assignedItems,
-                parsed.data.year,
-              );
-              if (isDev) {
-                controller.enqueue(
-                  encoder.encode(
-                    `data: ${JSON.stringify({ prompt: cleanPrompt, agent: `Kurátor/Čištění (${sec.name})`, timestamp: new Date().toISOString() })}\n\n`,
-                  ),
-                );
-              }
-              const cleanResult = await generateText({
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                model: registry.languageModel(prepared.modelId as any),
-                prompt: cleanPrompt,
-                maxOutputTokens: 4096,
-              });
-              totalTokens += cleanResult.usage?.totalTokens ?? 0;
-
-              curatedSections.push(
-                parseCleaningResponse(cleanResult.text, sec.id),
-              );
-            }
+            curatedSections.push(...newCuratedSections);
 
             curatedData = {
               sections: curatedSections,
