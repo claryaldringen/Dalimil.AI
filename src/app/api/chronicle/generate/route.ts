@@ -349,23 +349,24 @@ export async function POST(request: Request) {
     // Warn about Úvod specifically — world/national events are critical
     const uvodSection = sections.find((s) => s.id === "uvod");
     if (uvodSection) {
-      const worldItems = sectionItemsMap.get("uvod-svet") ?? [];
-      const nationalItems = sectionItemsMap.get("uvod-cr") ?? [];
-      if (worldItems.length === 0 && nationalItems.length === 0) {
-        // Also check parent fallback
-        const parentItems = sectionItemsMap.get("uvod") ?? [];
-        const hasWorldOrNational = parentItems.some(
-          (item) => item.category === "world" || item.category === "national",
+      // Collect all items from parent + all children
+      const allUvodItems = [
+        ...(sectionItemsMap.get("uvod") ?? []),
+        ...(uvodSection.children ?? []).flatMap(
+          (ch) => sectionItemsMap.get(ch.id) ?? [],
+        ),
+      ];
+      const hasWorldOrNational = allUvodItems.some(
+        (item) => item.category === "world" || item.category === "national",
+      );
+      if (!hasWorldOrNational) {
+        return NextResponse.json(
+          {
+            error:
+              "Pro sekci Úvod chybí přehled světových a republikových událostí. Nepodařilo se stáhnout data z Wikipedie. Zkontrolujte připojení k internetu a zkuste to znovu.",
+          },
+          { status: 422 },
         );
-        if (!hasWorldOrNational) {
-          return NextResponse.json(
-            {
-              error:
-                "Pro sekci Úvod chybí přehled světových a republikových událostí. Nepodařilo se stáhnout data z Wikipedie. Zkontrolujte připojení k internetu a zkuste to znovu.",
-            },
-            { status: 422 },
-          );
-        }
       }
     }
 

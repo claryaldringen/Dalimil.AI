@@ -859,16 +859,46 @@ function normalizeForMatch(s: string): string {
   return s.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Keyword aliases for fuzzy matching section names.
+ * Maps default section IDs to additional keywords that should match.
+ */
+const SECTION_KEYWORD_ALIASES: Record<string, string[]> = {
+  "uvod-svet": ["svět", "světov", "world"],
+  "uvod-cr": [
+    "česk",
+    "republik",
+    "národní",
+    "national",
+    "nejdůležitější událost",
+  ],
+  "uvod-kraj": ["kraj", "regional"],
+  "uvod-volby": ["volby", "voleb"],
+};
+
 /** Fuzzy-match a custom section name against default sections. */
 function findDefaultMatch(
   name: string,
   defaults: ChronicleSection[],
 ): ChronicleSection | undefined {
   const norm = normalizeForMatch(name);
-  return defaults.find((def) => {
+
+  // 1. Substring match (original logic)
+  const substringMatch = defaults.find((def) => {
     const defNorm = normalizeForMatch(def.name);
     return norm.includes(defNorm) || defNorm.includes(norm);
   });
+  if (substringMatch) return substringMatch;
+
+  // 2. Keyword-based fallback for common variations
+  for (const def of defaults) {
+    const aliases = SECTION_KEYWORD_ALIASES[def.id];
+    if (aliases?.some((kw) => norm.includes(kw))) {
+      return def;
+    }
+  }
+
+  return undefined;
 }
 
 interface SectionTreeNode {
