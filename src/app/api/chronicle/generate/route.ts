@@ -413,9 +413,20 @@ export async function POST(request: Request) {
 
         if (unit.section.id === "uvod") {
           const uvodItems = sectionItemsMap.get("uvod") ?? [];
-          const uvodSubs = new Set(
-            parsed.data.uvodSubsections ?? ["world", "national", "regional"],
-          );
+          // Derive active Úvod subsections from sectionIds (schema-driven children)
+          const UVOD_CHILD_TO_SUB: Record<string, string> = {
+            "uvod-svet": "world",
+            "uvod-cr": "national",
+            "uvod-kraj": "regional",
+            "uvod-volby": "elections",
+          };
+          const uvodSubs = hasIdFilter
+            ? new Set(
+                Object.entries(UVOD_CHILD_TO_SUB)
+                  .filter(([childId]) => selectedIdSet.has(childId))
+                  .map(([, sub]) => sub),
+              )
+            : new Set(["world", "national", "regional"]);
 
           const countMonths = (items: typeof uvodItems) => {
             const months = new Set<number>();
@@ -1002,13 +1013,23 @@ export async function POST(request: Request) {
               fullContent += (fullContent ? "\n\n" : "") + placeholder;
             } else if (section.id === "uvod") {
               // Úvod: JSON generation per month, then format
-              const uvodSubs = new Set(
-                parsed.data.uvodSubsections ?? [
-                  "world",
-                  "national",
-                  "regional",
-                ],
-              );
+              // Derive active Úvod subsections from sectionIds (schema-driven children)
+              const UVOD_CHILD_TO_SUB: Record<string, string> = {
+                "uvod-svet": "world",
+                "uvod-cr": "national",
+                "uvod-kraj": "regional",
+                "uvod-volby": "elections",
+              };
+              const requestedIdSet = parsed.data.sectionIds
+                ? new Set(parsed.data.sectionIds)
+                : null;
+              const uvodSubs = requestedIdSet
+                ? new Set(
+                    Object.entries(UVOD_CHILD_TO_SUB)
+                      .filter(([childId]) => requestedIdSet.has(childId))
+                      .map(([, sub]) => sub),
+                  )
+                : new Set(["world", "national", "regional"]);
               const worldItems = uvodSubs.has("world")
                 ? sectionItems.filter((i) => i.category === "world")
                 : [];

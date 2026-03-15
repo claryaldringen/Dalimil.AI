@@ -26,8 +26,6 @@ const YEAR_OPTIONS = Array.from(
 const PAGE_SIZE = 20;
 const ALL_VALUE = "__all__";
 
-import type { UvodSubsection } from "../chronicle-wizard";
-
 interface KnowledgeItem {
   id: string;
   title: string;
@@ -46,7 +44,6 @@ interface DataReviewStepProps {
     selectedIds: string[],
     instructions: string,
     year: number,
-    availableUvodSubsections: UvodSubsection[],
   ) => void;
 }
 
@@ -385,28 +382,7 @@ export function DataReviewStep({ year, onConfirm }: DataReviewStepProps) {
       <div className="flex justify-end">
         <Button
           onClick={() => {
-            // Detect which Úvod sub-sections have data
-            const available: UvodSubsection[] = [];
-            const hasCategory = (cat: string) =>
-              items.some(
-                (i) =>
-                  selectedIds.has(i.id) &&
-                  (i.category === cat || i.tags?.includes(cat)),
-              );
-            // World and national are always available (auto-fetched from Wikipedia)
-            available.push("world", "national");
-            if (hasCategory("regional") || hasCategory("kraj")) {
-              available.push("regional");
-            }
-            if (hasCategory("volby")) {
-              available.push("elections");
-            }
-            onConfirm(
-              Array.from(selectedIds),
-              instructions,
-              selectedYear,
-              available,
-            );
+            onConfirm(Array.from(selectedIds), instructions, selectedYear);
           }}
           disabled={selectedIds.size === 0}
         >

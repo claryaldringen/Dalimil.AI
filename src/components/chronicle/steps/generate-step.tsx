@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { useAnimatedProgress } from "@/hooks/use-animated-progress";
 import { Loader2, Sparkles, X } from "lucide-react";
-import type { ChronicleWizardData, UvodSubsection } from "../chronicle-wizard";
+import type { ChronicleWizardData } from "../chronicle-wizard";
 
 interface ResolvedSection {
   id: string;
@@ -17,13 +17,6 @@ interface ResolvedSection {
   description: string;
   children?: ResolvedSection[];
 }
-
-const UVOD_SUBSECTION_LABELS: Record<UvodSubsection, string> = {
-  world: "Světové události",
-  national: "Republikové události",
-  regional: "Krajské události",
-  elections: "Volby",
-};
 
 export const GENERATION_SESSION_KEY = "dalimil-generating-entry";
 const GENERATION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes (multi-attempt generation can be slow)
@@ -45,9 +38,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
   const [sectionsLoading, setSectionsLoading] = useState(true);
   const [selectedSectionIds, setSelectedSectionIds] = useState<Set<string>>(
     new Set(),
-  );
-  const [selectedUvodSubs, setSelectedUvodSubs] = useState<Set<UvodSubsection>>(
-    () => new Set(data.availableUvodSubsections),
   );
   const [warnings, setWarnings] = useState<
     { section: string; warning: string }[]
@@ -184,18 +174,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
     });
   };
 
-  const toggleUvodSub = (sub: UvodSubsection) => {
-    setSelectedUvodSubs((prev) => {
-      const next = new Set(prev);
-      if (next.has(sub)) {
-        next.delete(sub);
-      } else {
-        next.add(sub);
-      }
-      return next;
-    });
-  };
-
   const allIds = collectAllIds(sections);
 
   // Count sections that will actually be generated:
@@ -252,16 +230,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             ? undefined
             : Array.from(selectedSectionIds);
 
-      const activeSectionSet =
-        data.preparationId && data.selectedSectionIds
-          ? new Set(data.selectedSectionIds)
-          : selectedSectionIds;
-
-      const uvodSubsections =
-        activeSectionSet.has("uvod") && selectedUvodSubs.size > 0
-          ? Array.from(selectedUvodSubs)
-          : undefined;
-
       // When preparationId is available, send it instead of knowledgeItemIds —
       // the server will load items from the preparation.
       const requestBody = data.preparationId
@@ -271,7 +239,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             instructions: data.instructions || undefined,
             chronicleEntryId: data.entryId || undefined,
             sectionIds,
-            uvodSubsections,
           }
         : {
             year: data.year,
@@ -279,7 +246,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
             instructions: data.instructions || undefined,
             chronicleEntryId: data.entryId || undefined,
             sectionIds,
-            uvodSubsections,
           };
       console.log("[generate] Request:", requestBody);
 
@@ -451,7 +417,6 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
     data.instructions,
     data.entryId,
     selectedSectionIds,
-    selectedUvodSubs,
     selectedGeneratableCount,
     allIds.length,
   ]);
@@ -570,30 +535,8 @@ export function GenerateStep({ data, onGenerated, onBack }: GenerateStepProps) {
                     </p>
                   </div>
                 </label>
-                {/* Úvod sub-section checkboxes */}
-                {section.id === "uvod" &&
-                  selectedSectionIds.has("uvod") &&
-                  data.availableUvodSubsections.length > 0 && (
-                    <div className="mt-1 ml-10 grid gap-1">
-                      {data.availableUvodSubsections.map((sub) => (
-                        <label
-                          key={sub}
-                          className="hover:bg-muted/50 flex items-center gap-2 rounded px-2 py-1 transition-colors"
-                        >
-                          <Checkbox
-                            checked={selectedUvodSubs.has(sub)}
-                            onCheckedChange={() => toggleUvodSub(sub)}
-                          />
-                          <span className="text-sm">
-                            {UVOD_SUBSECTION_LABELS[sub]}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                {/* Children subsections (skip for Úvod — has its own subsection system) */}
-                {section.id !== "uvod" &&
-                  section.children &&
+                {/* Children subsections */}
+                {section.children &&
                   section.children.length > 0 &&
                   selectedSectionIds.has(section.id) && (
                     <div className="mt-1 ml-10 grid gap-1">

@@ -41,9 +41,6 @@ export const generateDraftSchema = z
     preparationId: z.string().optional(),
     instructions: z.string().max(1000).optional(),
     sectionIds: z.array(z.string()).optional(),
-    uvodSubsections: z
-      .array(z.enum(["world", "national", "regional", "elections"]))
-      .optional(),
   })
   .refine(
     (data) =>

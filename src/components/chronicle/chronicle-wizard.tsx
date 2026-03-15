@@ -17,8 +17,6 @@ const STEP_LABELS: Record<WizardStep, string> = {
   edit: "Úpravy",
 };
 
-export type UvodSubsection = "world" | "national" | "regional" | "elections";
-
 export interface ChronicleWizardData {
   year: number;
   preparationId: string | null;
@@ -27,7 +25,6 @@ export interface ChronicleWizardData {
   instructions: string;
   generatedContent: string | null;
   entryId: string | null;
-  availableUvodSubsections: UvodSubsection[];
 }
 
 export function ChronicleWizard() {
@@ -49,7 +46,6 @@ export function ChronicleWizard() {
     instructions: "",
     generatedContent: null,
     entryId: null,
-    availableUvodSubsections: [],
   });
 
   const currentIndex = STEPS.indexOf(currentStep);
@@ -96,22 +92,10 @@ export function ChronicleWizard() {
         tags: string[];
       }> = json.items ?? [];
 
-      // Detect available Úvod subsections
-      const available: UvodSubsection[] = ["world", "national"]; // auto-fetched
-      const hasCategory = (cat: string) =>
-        items.some((i) => i.category === cat || i.tags?.includes(cat));
-      if (hasCategory("regional") || hasCategory("kraj")) {
-        available.push("regional");
-      }
-      if (hasCategory("volby")) {
-        available.push("elections");
-      }
-
       setData((prev) => ({
         ...prev,
         selectedItemIds: items.map((i) => i.id),
         preparationId: null,
-        availableUvodSubsections: available,
       }));
       goNext();
     } catch {
