@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { env, getModelConcurrency } from "@/lib/env";
+
+// Allow long-running generation (Ollama on CPU can take hours)
+export const maxDuration = 3600; // 1 hour
 import { mapConcurrent } from "@/lib/concurrent";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
@@ -625,6 +628,7 @@ export async function POST(request: Request) {
                     model: registry.languageModel(prepared.modelId as any),
                     prompt,
                     maxOutputTokens: 2048,
+                    abortSignal,
                   });
                   totalTokens += result.usage?.totalTokens ?? 0;
                   for (const id of parseFilteringResponse(result.text)) {
@@ -670,6 +674,7 @@ export async function POST(request: Request) {
                   model: registry.languageModel(prepared.modelId as any),
                   prompt: cleanPrompt,
                   maxOutputTokens: 4096,
+                  abortSignal,
                 });
                 totalTokens += cleanResult.usage?.totalTokens ?? 0;
                 return parseCleaningResponse(cleanResult.text, sec.id);
@@ -809,6 +814,7 @@ export async function POST(request: Request) {
               model: registry.languageModel(prepared.modelId as any),
               prompt,
               maxOutputTokens: 2048,
+              abortSignal,
             });
             totalTokens += result.usage?.totalTokens ?? 0;
             return parseValidationResponse(result.text);
@@ -927,6 +933,7 @@ export async function POST(request: Request) {
                   model: registry.languageModel(prepared.modelId as any),
                   prompt: generalPrompt,
                   maxOutputTokens: 1024,
+                  abortSignal,
                 });
                 totalTokens += generalResult.usage?.totalTokens ?? 0;
 
@@ -992,6 +999,7 @@ export async function POST(request: Request) {
                       model: registry.languageModel(prepared.modelId as any),
                       prompt,
                       maxOutputTokens: 2048,
+                      abortSignal,
                     });
                     totalTokens += result.usage?.totalTokens ?? 0;
                     return {
