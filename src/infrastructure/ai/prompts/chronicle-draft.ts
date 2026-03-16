@@ -963,6 +963,8 @@ function treeToSections(tree: SectionTreeNode[]): ChronicleSection[] {
       exemplars: node.exemplars,
       typicalPhrases: node.typicalPhrases,
       lengthGuidance: node.lengthGuidance,
+      renderAs: directMatch?.renderAs ?? parentMatch?.renderAs,
+      groupBy: directMatch?.groupBy ?? parentMatch?.groupBy,
       children: node.children?.map((c) =>
         convert(c, directMatch ?? parentMatch, id),
       ),
@@ -1011,6 +1013,8 @@ export function resolveSections(styleReference?: string): ChronicleSection[] {
           description: customSection.description,
           itemRules: match?.itemRules ?? [],
           includeContext: match?.includeContext,
+          renderAs: match?.renderAs,
+          groupBy: match?.groupBy,
         };
       });
     }
