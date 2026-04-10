@@ -38,6 +38,8 @@ export interface GenerateSectionInput {
   sectionTypicalPhrases?: string[];
   /** Length guidance for this section. */
   sectionLengthGuidance?: string;
+  /** When true, instruct the model to organize content chronologically by months. */
+  organizeByMonths?: boolean;
 }
 
 export interface GenerateDraftResult {

@@ -1,4 +1,4 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, ne, or, isNull } from "drizzle-orm";
 import type { ChronicleEntry } from "@/domain/entities";
 import type { ChronicleEntryRepository } from "@/domain/repositories";
 import type { EntryStatus } from "@/domain/value-objects";
@@ -65,6 +65,23 @@ export class ChronicleEntryRepositoryImpl implements ChronicleEntryRepository {
       .where(eq(chronicleEntries.id, id))
       .returning();
     return this.toEntity(row);
+  }
+
+  async claimGenerating(id: string): Promise<boolean> {
+    const rows = await this.db
+      .update(chronicleEntries)
+      .set({ generatingStatus: "generating" })
+      .where(
+        and(
+          eq(chronicleEntries.id, id),
+          or(
+            isNull(chronicleEntries.generatingStatus),
+            ne(chronicleEntries.generatingStatus, "generating"),
+          ),
+        ),
+      )
+      .returning({ id: chronicleEntries.id });
+    return rows.length > 0;
   }
 
   async delete(id: string): Promise<void> {

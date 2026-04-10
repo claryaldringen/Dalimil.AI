@@ -464,7 +464,7 @@ ${input.instructions ? `Pokyny: ${input.instructions}\n\n` : ""}PRAVIDLA:
 - NIKDY nevymýšlej konkrétní data, místa, částky ani jména, která nejsou v podkladech.
 - Pokud pro nějakou oblast nemáš data, jednoduše ji vynech — NEPŘIDÁVEJ žádné "[Doplnit:]" nebo podobné zástupné texty.
 - Formální kronikářský jazyk, minulý čas, třetí osoba, spisovná čeština.
-- Odrážky pro události, tabulky pro čísla.`;
+- Odrážky pro události, tabulky pro čísla.${input.organizeByMonths ? `\n- Rozděl text chronologicky po měsících. Pro každý měsíc, který obsahuje události, vytvoř podnadpis (## název měsíce). Měsíce bez dat vynech.` : ""}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -482,7 +482,10 @@ export interface CuratorItem {
   date: Date | string | null;
 }
 
-/** Batch size for filtering phase (keeps prompts small for local models). */
+/**
+ * @deprecated Use `getModelProfile(modelId).curatorBatchSize` instead.
+ * Kept for compatibility with development scripts.
+ */
 export const CURATOR_BATCH_SIZE = 30;
 
 /**
@@ -1102,6 +1105,90 @@ export function parseEventsJson(text: string): ChronicleEvent[] {
         typeof (e as ChronicleEvent).date === "string" &&
         typeof (e as ChronicleEvent).text === "string",
     );
+  } catch {
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Consolidated year-level month events (for cloud models)
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a prompt that asks the AI to rephrase ALL months' events in one call.
+ * Returns JSON grouped by month index — eliminates 12 per-month calls.
+ */
+export function buildYearEventsPrompt(
+  year: number,
+  categoryLabel: string,
+  itemsByMonth: {
+    monthIndex: number;
+    monthName: string;
+    items: { title: string; date: Date | string | null }[];
+  }[],
+): string {
+  const monthBlocks = itemsByMonth
+    .map(({ monthName, items }) => {
+      const itemsText = items
+        .map((item) => {
+          const day = item.date ? new Date(item.date).getDate() : null;
+          return `- ${day ? `${day}. ` : ""}${item.title}`;
+        })
+        .join("\n");
+      return `### ${monthName}\n${itemsText}`;
+    })
+    .join("\n\n");
+
+  return `Přepiš následující ${categoryLabel} za rok ${year} do kronikářského stylu. Události jsou rozdělené po měsících.
+
+${monthBlocks}
+
+Odpověz POUZE validním JSON polem. Žádný markdown, žádný komentář, žádný další text.
+Formát: [{"month":0,"events":[{"date":"${year}-MM-DD","text":"Kronikářský text."},...]},...] kde "month" je číslo měsíce (0=leden, 11=prosinec).
+
+Pravidla:
+- Uveď POUZE události z roku ${year}. Nepřidávej žádné jiné.
+- Český jazyk, formální kronikářský styl, minulý čas.
+- Zachovej všechna fakta, data a jména.
+- Nevymýšlej nic navíc.
+- Každou událost zkrať na 1–2 věty.
+- Zachovej rozdělení do měsíců přesně jak je v zadání.`;
+}
+
+export interface YearEventsResponse {
+  month: number;
+  events: ChronicleEvent[];
+}
+
+/**
+ * Parse year-level events response — returns events grouped by month.
+ */
+export function parseYearEventsResponse(text: string): YearEventsResponse[] {
+  let cleaned = text.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
+  }
+  try {
+    const parsed = JSON.parse(cleaned) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (entry): entry is YearEventsResponse =>
+          typeof entry === "object" &&
+          entry !== null &&
+          typeof (entry as YearEventsResponse).month === "number" &&
+          Array.isArray((entry as YearEventsResponse).events),
+      )
+      .map((entry) => ({
+        month: entry.month,
+        events: entry.events.filter(
+          (e: unknown): e is ChronicleEvent =>
+            typeof e === "object" &&
+            e !== null &&
+            typeof (e as ChronicleEvent).date === "string" &&
+            typeof (e as ChronicleEvent).text === "string",
+        ),
+      }));
   } catch {
     return [];
   }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
+import { resolveChronicleSections } from "@/application/use-cases/resolve-chronicle-sections";
 
 export async function GET() {
   const session = await auth();
@@ -17,12 +17,9 @@ export async function GET() {
   }
 
   const container = getContainer();
-  const municipality = await container.municipalityRepository.findById(
+  const sections = await resolveChronicleSections(
+    { municipalityRepository: container.municipalityRepository },
     session.user.municipalityId,
-  );
-
-  const sections = resolveSections(
-    municipality?.chronicleStyleText ?? undefined,
   );
 
   return NextResponse.json(sections);

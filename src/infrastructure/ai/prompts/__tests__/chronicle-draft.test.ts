@@ -3,6 +3,9 @@ import {
   parseEventsJson,
   formatMonthListMarkdown,
   formatElectionsMarkdown,
+  buildYearEventsPrompt,
+  parseYearEventsResponse,
+  buildSectionDraftPrompt,
 } from "../chronicle-draft";
 import type { ElectionsData } from "../chronicle-draft";
 
@@ -216,5 +219,161 @@ describe("formatElectionsMarkdown", () => {
 
     const result = formatElectionsMarkdown("Volby v obci", data);
     expect(result).toContain("## Volby v obci");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildYearEventsPrompt
+// ---------------------------------------------------------------------------
+
+describe("buildYearEventsPrompt", () => {
+  it("includes all months in the prompt", () => {
+    const prompt = buildYearEventsPrompt(2024, "Světové události", [
+      {
+        monthIndex: 0,
+        monthName: "leden",
+        items: [{ title: "Event A", date: "2024-01-15" }],
+      },
+      {
+        monthIndex: 5,
+        monthName: "červen",
+        items: [{ title: "Event B", date: "2024-06-10" }],
+      },
+    ]);
+    expect(prompt).toContain("### leden");
+    expect(prompt).toContain("### červen");
+    expect(prompt).toContain("Event A");
+    expect(prompt).toContain("Event B");
+    expect(prompt).toContain("2024");
+  });
+
+  it("includes day number when date is available", () => {
+    const prompt = buildYearEventsPrompt(2024, "Test", [
+      {
+        monthIndex: 2,
+        monthName: "březen",
+        items: [{ title: "March event", date: "2024-03-25" }],
+      },
+    ]);
+    expect(prompt).toContain("25.");
+  });
+
+  it("handles items without dates", () => {
+    const prompt = buildYearEventsPrompt(2024, "Test", [
+      {
+        monthIndex: 0,
+        monthName: "leden",
+        items: [{ title: "No date event", date: null }],
+      },
+    ]);
+    expect(prompt).toContain("No date event");
+    expect(prompt).not.toContain("undefined");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// parseYearEventsResponse
+// ---------------------------------------------------------------------------
+
+describe("parseYearEventsResponse", () => {
+  it("parses valid JSON array grouped by month", () => {
+    const input = JSON.stringify([
+      {
+        month: 0,
+        events: [{ date: "2024-01-15", text: "January event." }],
+      },
+      {
+        month: 5,
+        events: [{ date: "2024-06-10", text: "June event." }],
+      },
+    ]);
+    const result = parseYearEventsResponse(input);
+    expect(result).toHaveLength(2);
+    expect(result[0].month).toBe(0);
+    expect(result[0].events).toHaveLength(1);
+    expect(result[1].month).toBe(5);
+  });
+
+  it("strips markdown code block wrapper", () => {
+    const input =
+      "```json\n" + JSON.stringify([{ month: 0, events: [] }]) + "\n```";
+    const result = parseYearEventsResponse(input);
+    expect(result).toHaveLength(1);
+  });
+
+  it("returns empty array for malformed JSON", () => {
+    expect(parseYearEventsResponse("not json")).toEqual([]);
+  });
+
+  it("returns empty array for non-array JSON", () => {
+    expect(parseYearEventsResponse('{"month": 0}')).toEqual([]);
+  });
+
+  it("filters out entries with missing month", () => {
+    const input = JSON.stringify([
+      { events: [{ date: "2024-01-01", text: "Test" }] },
+      { month: 3, events: [{ date: "2024-04-01", text: "April" }] },
+    ]);
+    const result = parseYearEventsResponse(input);
+    expect(result).toHaveLength(1);
+    expect(result[0].month).toBe(3);
+  });
+
+  it("filters out invalid events within a month", () => {
+    const input = JSON.stringify([
+      {
+        month: 0,
+        events: [
+          { date: "2024-01-15", text: "Valid" },
+          { date: 123, text: "Invalid date type" },
+          { date: "2024-01-20" },
+        ],
+      },
+    ]);
+    const result = parseYearEventsResponse(input);
+    expect(result[0].events).toHaveLength(1);
+    expect(result[0].events[0].text).toBe("Valid");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildSectionDraftPrompt — organizeByMonths
+// ---------------------------------------------------------------------------
+
+describe("buildSectionDraftPrompt organizeByMonths", () => {
+  const baseInput = {
+    municipalityName: "Testovice",
+    year: 2024,
+    period: null,
+    sectionName: "Počasí",
+    sectionDescription: "Přehled počasí",
+    items: [
+      {
+        title: "Teplo",
+        content: "Bylo teplo",
+        type: "weather",
+        date: null,
+        category: null,
+      },
+    ],
+  };
+
+  it("includes month organization instruction when organizeByMonths is true", () => {
+    const prompt = buildSectionDraftPrompt({
+      ...baseInput,
+      organizeByMonths: true,
+    });
+    expect(prompt).toContain("chronologicky po měsících");
+  });
+
+  it("does not include month instruction when organizeByMonths is false/undefined", () => {
+    const prompt = buildSectionDraftPrompt({ ...baseInput });
+    expect(prompt).not.toContain("chronologicky po měsících");
+
+    const prompt2 = buildSectionDraftPrompt({
+      ...baseInput,
+      organizeByMonths: false,
+    });
+    expect(prompt2).not.toContain("chronologicky po měsících");
   });
 });

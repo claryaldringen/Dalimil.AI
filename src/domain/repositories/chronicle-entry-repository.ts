@@ -11,6 +11,8 @@ export interface ChronicleEntryRepository {
     entry: Omit<ChronicleEntry, "id" | "createdAt" | "updatedAt">,
   ): Promise<ChronicleEntry>;
   update(id: string, data: Partial<ChronicleEntry>): Promise<ChronicleEntry>;
+  /** Atomically set generatingStatus only if it is not already 'generating'. Returns true if claimed. */
+  claimGenerating(id: string): Promise<boolean>;
   delete(id: string): Promise<void>;
   linkSourceEvents(entryId: string, eventIds: string[]): Promise<void>;
   unlinkSourceEvents(entryId: string, eventIds: string[]): Promise<void>;
