@@ -9,7 +9,10 @@
  */
 
 import type { UIMessage } from "ai";
+import { z } from "zod";
 import { ValidationError } from "@/domain/errors";
+import { shouldSendAutomatically } from "@/lib/chat-continuation";
+import { MAX_USER_TEXT_CHARS } from "@/lib/chat-parts";
 
 export class InvalidChatMessageError extends ValidationError {
   constructor(message = "Invalid chat message") {
@@ -21,8 +24,162 @@ export class InvalidChatMessageError extends ValidationError {
 /** Upper bound for a client tool output, as JSON. */
 const MAX_CLIENT_OUTPUT_CHARS = 10_000;
 const MAX_REASON_CHARS = 500;
+const MAX_FILES_PER_MESSAGE = 20;
+
+const TEXT_ANSWER_REASON =
+  "The user answered in the chat instead of pressing the button.";
+const INTERRUPTED_ERROR = "Interrupted before it finished.";
 
 type AnyPart = Record<string, unknown> & { type: string };
+
+/**
+ * What a user message may contain. Anything else (files with URLs, tool
+ * parts, unknown data) is refused: the model would fetch file URLs on the
+ * server, and the history is resent on every turn.
+ */
+const userPartSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("text"),
+    text: z.string().max(MAX_USER_TEXT_CHARS),
+  }),
+  z.object({
+    type: z.literal("data-attachments"),
+    data: z.object({
+      files: z
+        .array(
+          z.object({
+            uploadId: z.string().min(1).max(100),
+            fileName: z.string().min(1).max(255),
+            mimeType: z.string().max(200),
+            fileSize: z.number().int().min(0),
+          }),
+        )
+        .min(1)
+        .max(MAX_FILES_PER_MESSAGE),
+    }),
+  }),
+  z.object({
+    type: z.literal("data-trigger"),
+    data: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("kickoff") }),
+      z.object({
+        kind: z.literal("uploads-processed"),
+        uploadIds: z
+          .array(z.string().min(1).max(100))
+          .min(1)
+          .max(MAX_FILES_PER_MESSAGE),
+      }),
+    ]),
+  }),
+]);
+type UserPart = z.infer<typeof userPartSchema>;
+
+/** Upload ids attached in `history`, and those already reported as done. */
+function uploadsIn(history: UIMessage[]) {
+  const attached = new Set<string>();
+  const reported = new Set<string>();
+  for (const message of history) {
+    for (const part of message.parts as unknown as AnyPart[]) {
+      const data = part.data as
+        | {
+            files?: { uploadId?: unknown }[];
+            kind?: unknown;
+            uploadIds?: unknown;
+          }
+        | undefined;
+      if (part.type === "data-attachments") {
+        for (const f of data?.files ?? []) {
+          if (typeof f.uploadId === "string") attached.add(f.uploadId);
+        }
+      } else if (
+        part.type === "data-trigger" &&
+        data?.kind === "uploads-processed" &&
+        Array.isArray(data.uploadIds)
+      ) {
+        for (const id of data.uploadIds) reported.add(String(id));
+      }
+    }
+  }
+  return { attached, reported };
+}
+
+/** The parts of a user message, checked and stripped to known fields. */
+function checkUserParts(parts: unknown, history: UIMessage[]): UserPart[] {
+  const parsed = z.array(userPartSchema).min(1).safeParse(parts);
+  if (!parsed.success) throw new InvalidChatMessageError();
+  const result = parsed.data;
+
+  const triggers = result.filter((p) => p.type === "data-trigger");
+  if (triggers.length > 0 && result.length > 1) {
+    throw new InvalidChatMessageError();
+  }
+  if (
+    result.every((p) => p.type === "text" && !p.text.trim()) ||
+    result.some(
+      (p) => p.type === "text" && !p.text.trim() && result.length === 1,
+    )
+  ) {
+    throw new InvalidChatMessageError();
+  }
+
+  const trigger = triggers[0]?.data;
+  if (trigger?.kind === "kickoff" && history.length > 0) {
+    // Dalimil greets only an empty conversation.
+    throw new InvalidChatMessageError();
+  }
+  if (trigger?.kind === "uploads-processed") {
+    const { attached, reported } = uploadsIn(history);
+    if (trigger.uploadIds.some((id) => !attached.has(id) || reported.has(id))) {
+      throw new InvalidChatMessageError();
+    }
+  }
+  return result;
+}
+
+const FINAL_STATES = new Set([
+  "output-available",
+  "output-error",
+  "output-denied",
+]);
+
+/**
+ * Tool calls a new user message leaves behind can no longer be answered: an
+ * approval card the user answered by typing counts as declined, anything
+ * else unfinished as interrupted. Keeps the history valid for the model.
+ */
+function closeUnfinishedTools<M extends UIMessage>(messages: M[]): M[] {
+  return messages.map((message) => {
+    if (message.role !== "assistant") return message;
+    let changed = false;
+    const parts = (message.parts as unknown as AnyPart[]).map((part) => {
+      if (toolName(part) === null || FINAL_STATES.has(String(part.state))) {
+        return part;
+      }
+      changed = true;
+      const approval = part.approval as
+        | { id: string; approved?: boolean; reason?: string }
+        | undefined;
+      if (part.state === "approval-requested" && approval) {
+        return {
+          ...part,
+          state: "output-denied",
+          approval: {
+            id: approval.id,
+            approved: false,
+            reason: TEXT_ANSWER_REASON,
+          },
+        };
+      }
+      if (part.state === "approval-responded" && approval?.approved === false) {
+        return { ...part, state: "output-denied" };
+      }
+      return { ...part, state: "output-error", errorText: INTERRUPTED_ERROR };
+    });
+    return changed
+      ? ({ ...message, parts: parts as unknown as M["parts"] } as M)
+      : message;
+  });
+}
 
 function toolName(part: AnyPart): string | null {
   return part.type.startsWith("tool-") ? part.type.slice(5) : null;
@@ -99,9 +256,23 @@ export function mergeIncomingMessage<M extends UIMessage>(
   const index = history.findIndex((m) => m.id === incoming.id);
 
   if (incoming.role === "user") {
-    return index === -1
-      ? [...history, incoming]
-      : [...history.slice(0, index), incoming];
+    // Only the last user message can be sent again (a retry); it replaces
+    // itself and the answer that followed.
+    if (
+      index !== -1 &&
+      history.slice(index + 1).some((m) => m.role === "user")
+    ) {
+      throw new InvalidChatMessageError();
+    }
+    const before = index === -1 ? history : history.slice(0, index);
+    if (index !== -1 && history[index].role !== "user") {
+      throw new InvalidChatMessageError();
+    }
+    const parts = checkUserParts(incoming.parts, before);
+    return [
+      ...closeUnfinishedTools(before),
+      { ...incoming, parts: parts as unknown as M["parts"] },
+    ];
   }
 
   if (incoming.role !== "assistant") {
@@ -131,8 +302,13 @@ export function mergeIncomingMessage<M extends UIMessage>(
       : part,
   );
 
-  return [
+  const merged = [
     ...history.slice(0, index),
     { ...stored, parts: parts as unknown as M["parts"] },
   ];
+  // Nothing new answered: there is nothing for the server to continue.
+  if (!shouldSendAutomatically(merged, options.clientTools)) {
+    throw new InvalidChatMessageError();
+  }
+  return merged;
 }

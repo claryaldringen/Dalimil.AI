@@ -108,4 +108,18 @@ describe("resolveMimeType", () => {
   it("keeps an unknown extension's empty type so validation refuses it", () => {
     expect(resolveMimeType("archiv.zip", "")).toBe("");
   });
+
+  it("uses the extension when the browser's type is not one we read", () => {
+    // Windows with Excel installed labels CSV files as Excel files.
+    expect(resolveMimeType("obyvatele.csv", "application/vnd.ms-excel")).toBe(
+      "text/csv",
+    );
+    expect(resolveMimeType("foto.heic", "image/heic-sequence")).toBe(
+      "image/heic",
+    );
+  });
+
+  it("keeps a type we read even when the extension says otherwise", () => {
+    expect(resolveMimeType("sken.jpg", "image/png")).toBe("image/png");
+  });
 });

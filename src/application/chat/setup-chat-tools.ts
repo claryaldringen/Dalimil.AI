@@ -302,13 +302,19 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
             year,
           });
           state.createdEntryId = entry.id;
-          await startMunicipalityBackgroundWork(
-            c,
-            state.municipalityId,
-            ctx.userId,
-            ctx.scheduleBackground,
-          );
           emit(ctx, { kind: "chronicle-created", entryId: entry.id });
+          // The chronicle exists: a failure to start the background work
+          // must not keep the user from moving into it.
+          try {
+            await startMunicipalityBackgroundWork(
+              c,
+              state.municipalityId,
+              ctx.userId,
+              ctx.scheduleBackground,
+            );
+          } catch (e) {
+            console.error("[setup] could not start background work", e);
+          }
           return { ok: true as const, entryId: entry.id, year };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };

@@ -5,6 +5,7 @@ import { getContainer } from "@/container";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
 import { AppSidebar } from "@/components/workspace/app-sidebar";
 import { ChronicleListProvider } from "@/components/workspace/chronicle-list-context";
+import { SessionSync } from "@/components/workspace/session-sync";
 import {
   EXPIRED_LOGIN,
   getCurrentUser,
@@ -33,6 +34,7 @@ export default async function DashboardLayout({
 
   return (
     <SessionProvider session={session}>
+      <SessionSync municipalityId={municipalityId} />
       <ChronicleListProvider initialChronicles={chronicles}>
         <div className="flex h-dvh overflow-hidden">
           <AppSidebar

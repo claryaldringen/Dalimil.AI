@@ -9,6 +9,9 @@
  */
 import type { UIMessage } from "ai";
 
+/** Upper bound for the text of one user message (checked by the server). */
+export const MAX_USER_TEXT_CHARS = 10_000;
+
 export type ChatTrigger =
   | { kind: "kickoff" }
   | { kind: "uploads-processed"; uploadIds: string[] };

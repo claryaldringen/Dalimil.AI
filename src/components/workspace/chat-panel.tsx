@@ -24,11 +24,15 @@ import {
   ACCEPT_ATTRIBUTE,
   MAX_FILE_SIZE,
 } from "@/application/validators/upload";
-import { isHiddenMessage, type AttachmentRef } from "@/lib/chat-parts";
+import {
+  isHiddenMessage,
+  MAX_USER_TEXT_CHARS,
+  type AttachmentRef,
+} from "@/lib/chat-parts";
 import { AttachmentTile, type TileState } from "./attachment-tile";
 import { attachmentsOf, uploadsReadyTrigger } from "./attachments";
 import { useUploadStatuses, type UploadInfo } from "./use-upload-statuses";
-import { shouldSendAutomatically } from "./auto-send";
+import { shouldSendAutomatically } from "@/lib/chat-continuation";
 import { chatErrorText } from "./chat-error";
 
 export interface ToolLabel {
@@ -130,17 +134,26 @@ function StatusLine({
   );
 }
 
+const FINISHED_STATES = new Set([
+  "output-available",
+  "output-error",
+  "output-denied",
+]);
+
 function ToolStatus({
   part,
   labels: allLabels,
   approval,
   detail,
+  inLastMessage,
   onApprovalResponse,
 }: {
   part: ToolPart;
   labels: Record<string, ToolLabel>;
   approval?: ApprovalConfig;
   detail?: ReactNode;
+  /** Only the last message can still be waiting for an answer. */
+  inLastMessage: boolean;
   onApprovalResponse: (
     approvalId: string,
     approved: boolean,
@@ -150,11 +163,14 @@ function ToolStatus({
   const name = getToolName(part);
   const labels = allLabels[name] ?? { running: "Pracuji…", done: "Hotovo" };
   const failedText = labels.failed ?? `${labels.done} – nepovedlo se`;
+  // An unfinished call the conversation moved past will not finish.
+  const abandoned = !inLastMessage && !FINISHED_STATES.has(part.state);
   const running =
-    part.state === "input-streaming" ||
-    part.state === "input-available" ||
-    (part.state === "approval-responded" && part.approval.approved);
-  const failed = toolFailed(part);
+    !abandoned &&
+    (part.state === "input-streaming" ||
+      part.state === "input-available" ||
+      (part.state === "approval-responded" && part.approval.approved));
+  const failed = abandoned || toolFailed(part);
 
   if (
     approval &&
@@ -163,13 +179,14 @@ function ToolStatus({
   ) {
     const denied =
       part.state === "output-denied" ||
-      (part.state === "approval-responded" && !part.approval.approved);
+      (part.state === "approval-responded" && !part.approval.approved) ||
+      (abandoned && part.state === "approval-requested");
     return (
       <div className="bg-background max-w-md rounded-xl border px-4 py-3.5 shadow-xs">
         <p className="font-serif text-lg leading-snug font-semibold">
           {approval.title(part.input)}
         </p>
-        {part.state === "approval-requested" ? (
+        {part.state === "approval-requested" && !abandoned ? (
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -217,6 +234,7 @@ function ToolStatus({
 
 function MessageView({
   message,
+  isLast,
   uploads,
   toolLabels,
   approvals,
@@ -224,6 +242,7 @@ function MessageView({
   onApprovalResponse,
 }: {
   message: UIMessage;
+  isLast: boolean;
   uploads: Record<string, UploadInfo>;
   toolLabels: Record<string, ToolLabel>;
   approvals?: Record<string, ApprovalConfig>;
@@ -289,6 +308,7 @@ function MessageView({
               labels={toolLabels}
               approval={approvals?.[name]}
               detail={toolDetail?.(name)}
+              inLastMessage={isLast}
               onApprovalResponse={onApprovalResponse}
             />
           );
@@ -621,10 +641,11 @@ export function ChatPanel({
               )}
             </div>
           ) : (
-            messages.map((m) => (
+            messages.map((m, i) => (
               <MessageView
                 key={m.id}
                 message={m}
+                isLast={i === messages.length - 1}
                 uploads={uploads}
                 toolLabels={toolLabels}
                 approvals={approvals}
@@ -747,6 +768,7 @@ export function ChatPanel({
                   send(input);
                 }
               }}
+              maxLength={MAX_USER_TEXT_CHARS}
               placeholder="Napište Dalimilovi…"
               className="placeholder:text-muted-foreground max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-relaxed outline-none"
             />

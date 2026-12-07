@@ -234,6 +234,22 @@ describe("setup chat tools", () => {
     );
   });
 
+  it("createFirstChronicle succeeds even when background work cannot start", async () => {
+    startBackground.mockRejectedValueOnce(new Error("after() unavailable"));
+    const { tools, written, state } = setup("m1");
+    const result = await run(tools.createFirstChronicle, { year: 2025 });
+
+    // The chronicle exists, so the user must be taken to it.
+    expect(result).toEqual({ ok: true, entryId: "e1", year: 2025 });
+    expect(state.createdEntryId).toBe("e1");
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-setup",
+        data: { kind: "chronicle-created", entryId: "e1" },
+      }),
+    );
+  });
+
   it("createFirstChronicle refuses a year in the future", async () => {
     const { tools, container } = setup("m1");
     const result = await run(tools.createFirstChronicle, {

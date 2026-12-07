@@ -282,6 +282,55 @@ describe("runSetupChat", () => {
     );
   });
 
+  it("continues when the user types instead of pressing the button", async () => {
+    script = [
+      () =>
+        toolStep("confirmMunicipality", {
+          ico: "00248363",
+          name: "Kaliště",
+          district: "Pelhřimov",
+        }),
+      () => textStep("Potvrďte prosím obec tlačítkem."),
+    ];
+    const { container, fake, stored } = fakeContainer({});
+    const callsBefore = model.doStreamCalls.length;
+
+    await drain(
+      await runSetupChat(
+        container,
+        input({
+          id: "u1",
+          role: "user",
+          parts: [{ type: "text", text: "Kaliště" }],
+        }),
+      ),
+    );
+    await vi.waitFor(() => expect(stored()).toHaveLength(2));
+
+    await drain(
+      await runSetupChat(
+        container,
+        input({
+          id: "u2",
+          role: "user",
+          parts: [{ type: "text", text: "ano, to je ona" }],
+        }),
+      ),
+    );
+
+    // The model got a consistent history: the request was declined.
+    expect(model.doStreamCalls).toHaveLength(callsBefore + 2);
+    expect(JSON.stringify(model.doStreamCalls.at(-1)!.prompt)).toContain(
+      "instead of pressing the button",
+    );
+    await vi.waitFor(() => expect(stored()).toHaveLength(4));
+    const card = stored()[1].parts.find(
+      (p) => p.type === "tool-confirmMunicipality",
+    ) as { state: string };
+    expect(card.state).toBe("output-denied");
+    expect(fake.municipalityRepository.create).not.toHaveBeenCalled();
+  });
+
   it("moves the conversation into the first chronicle", async () => {
     script = [
       () => toolStep("createFirstChronicle", { year: 2025 }),

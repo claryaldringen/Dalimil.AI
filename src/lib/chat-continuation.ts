@@ -7,9 +7,11 @@ import {
 } from "ai";
 
 /**
- * Whether the chat should send the conversation back to the server without
- * the user typing: after the user answered an approval card, or after the
- * browser answered a client tool (e.g. the location).
+ * Whether the last assistant message carries an answer the server has not
+ * acted on yet: the user answered an approval card, or the browser answered
+ * a client tool (e.g. the location). The chat client then sends the
+ * conversation back without the user typing; the server accepts an
+ * assistant message from the client only in this state.
  *
  * The SDK's own check would also continue a turn whose last step was a
  * server tool (e.g. one stopped at the step limit), which repeats paid turns

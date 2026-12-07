@@ -48,11 +48,12 @@ export const UNSUPPORTED_FORMAT_MESSAGE =
   "Tento typ souboru neumím přečíst. Nahrajte prosím PDF, Word (DOCX), Excel (XLSX), OpenDocument (ODT, ODS), PowerPoint (PPTX), text (TXT, CSV) nebo obrázek (JPG, PNG, WEBP, HEIC). Starší soubory .doc uložte jako PDF nebo DOCX.";
 
 /**
- * MIME type of an uploaded file. Browsers often send an empty or generic type
- * for HEIC photos and some office files; then the extension decides.
+ * MIME type of an uploaded file. A type we read is kept. Browsers often send
+ * an empty, generic or different type (no type for HEIC photos, an Excel
+ * type for CSV on Windows with Excel installed); then the extension decides.
  */
 export function resolveMimeType(fileName: string, browserType: string): string {
-  if (browserType && browserType !== "application/octet-stream") {
+  if ((ALLOWED_MIME_TYPES as readonly string[]).includes(browserType)) {
     return browserType;
   }
   const dot = fileName.lastIndexOf(".");

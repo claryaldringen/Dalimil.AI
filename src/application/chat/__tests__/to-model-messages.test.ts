@@ -155,4 +155,33 @@ describe("toModelMessages", () => {
     });
     expect(result.map((m) => m.role)).toEqual(["user", "user"]);
   });
+
+  it("skips unfinished tool calls in earlier messages", async () => {
+    const tools = { confirmMunicipality: tool({ inputSchema: z.object({}) }) };
+    const messages = [
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          { type: "text", text: "Je to vaše obec?" },
+          {
+            type: "tool-confirmMunicipality",
+            toolCallId: "c1",
+            state: "approval-requested",
+            input: {},
+            approval: { id: "ap1" },
+          },
+        ],
+      },
+      { id: "u1", role: "user", parts: [{ type: "text", text: "ano" }] },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools,
+      describeUploads: async () => new Map(),
+    });
+
+    expect(JSON.stringify(result)).not.toContain("c1");
+    expect(JSON.stringify(result)).toContain("Je to vaše obec?");
+  });
 });

@@ -5,6 +5,8 @@
  *   into the history; the model reads them on demand with `readUpload`).
  * - Tool parts of tools this chat does not have are dropped, so a setup
  *   conversation moved into a chronicle still converts cleanly.
+ * - Unfinished tool calls in earlier messages are dropped (a call without a
+ *   result breaks the model input); only the last message may wait for one.
  */
 
 import {
@@ -39,8 +41,21 @@ function uploadIdsIn(messages: UIMessage[]): string[] {
   return ids;
 }
 
-function keepPart(part: AnyPart, tools: ToolSet): boolean {
-  if (part.type.startsWith("tool-")) return part.type.slice(5) in tools;
+const FINISHED_TOOL_STATES = new Set([
+  "output-available",
+  "output-error",
+  "output-denied",
+]);
+
+function keepPart(
+  part: AnyPart & { state?: string },
+  tools: ToolSet,
+  isLast: boolean,
+): boolean {
+  if (part.type.startsWith("tool-")) {
+    if (!(part.type.slice(5) in tools)) return false;
+    return isLast || FINISHED_TOOL_STATES.has(part.state ?? "");
+  }
   if (part.type === "dynamic-tool") return false;
   return true;
 }
@@ -64,10 +79,10 @@ export async function toModelMessages(
     notes.get(id) ?? `Attachment (upload ${id}): not available`;
 
   const filtered = messages
-    .map((m) => ({
+    .map((m, i) => ({
       ...m,
       parts: (m.parts as AnyPart[]).filter((p) =>
-        keepPart(p, options.tools),
+        keepPart(p, options.tools, i === messages.length - 1),
       ) as UIMessage["parts"],
     }))
     .filter(hasContent);

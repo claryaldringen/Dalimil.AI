@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { UIMessage } from "ai";
-import { shouldSendAutomatically } from "../auto-send";
+import { shouldSendAutomatically } from "../chat-continuation";
 
 const CLIENT = ["requestLocation"] as const;
 

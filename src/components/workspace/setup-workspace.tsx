@@ -38,7 +38,7 @@ const APPROVALS: Record<string, ApprovalConfig> = {
     approveLabel: "Ano, je to naše obec",
     denyLabel: "Ne, jiná obec",
     denyReason: "The user says it is a different municipality.",
-    deniedText: "Jiná obec",
+    deniedText: "Nepotvrzeno",
   },
 };
 
