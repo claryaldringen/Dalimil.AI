@@ -80,7 +80,7 @@ type ContextSchema = z.infer<typeof municipalityContextSchema>;
 
 /**
  * Try generateObject first (works with models supporting structured output / tool use).
- * Fall back to generateText + manual JSON parse for models like Ollama that don't.
+ * Fall back to generateText + manual JSON parse for models that don't.
  */
 async function extractWithStructuredOutput(
   model: ReturnType<typeof registry.languageModel>,

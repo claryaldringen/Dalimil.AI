@@ -519,7 +519,7 @@ export async function executeChronicleGeneration(
 
       curatedSections.push(...newCuratedSections);
     } else {
-      // --- Per-section filtering with batches (Ollama/local models) ---
+      // --- Per-section filtering with batches (conservative profile) ---
       const newCuratedSections = await mapConcurrent(
         sectionsToCurate,
         async (sec) => {

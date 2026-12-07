@@ -59,8 +59,8 @@ Copy `.env.example` to `.env.local` and fill in values:
 
 - `DATABASE_URL` — PostgreSQL connection string
 - `AUTH_SECRET` — Random string (min 32 chars)
-- `ANTHROPIC_API_KEY` — Optional, for Claude models
-- `OPENAI_API_KEY` — Optional, for GPT models
+- `ANTHROPIC_API_KEY` — Required for AI (conversations always use Claude)
+- `OPENAI_API_KEY` — Optional, when a municipality writes with a GPT model
 - `PORT` — Dev server port (default: 3007)
 
 ## Struktura projektu — Clean Architecture
@@ -110,7 +110,7 @@ app → application → domain ← infrastructure
 - Kód, komentáře, commit messages a dokumentace jsou v angličtině
 - Pojmenování větví: `feature/`, `fix/`, `chore/`
 - All authenticated users have full access (no role-based restrictions)
-- AI model se konfiguruje per obec v DB (string `"anthropic:claude-sonnet-4-20250514"`); když ho obec nemá, platí `getDefaultAiModelId()` (`src/lib/default-ai-model.ts`) – Claude při `ANTHROPIC_API_KEY`, jinak GPT při `OPENAI_API_KEY`, jinak lokální Ollama
+- Modely mají role (`src/lib/constants.ts`): rozhovory běží na `CHAT_MODEL_ID` (Claude Haiku), pomocné úlohy na pozadí na `HELPER_MODEL_ID` (Haiku) a text kroniky píše model z nastavení obce (`resolveWritingModelId()` v `src/lib/ai-models.ts`, výchozí Claude Sonnet). Lokální modely aplikace nepodporuje; `ANTHROPIC_API_KEY` je pro AI nutný
 - Registrace bez pozvánky zakládá uživatele bez obce (obec vznikne v onboardingu); s pozvánkou (`/register?invite=…`) se uživatel připojí k obci a onboarding přeskočí
 - Kronika se tvoří v chatu: agent (`src/application/use-cases/run-chronicle-chat.ts`) má nástroje v `src/application/chat/chronicle-chat-tools.ts`, které obalují existující use casy; průběh posílá do pravého sloupce jako transientní `data-chronicle` části (typy v `src/lib/chronicle-chat.ts`)
 - AI zatím běží jen přes API klíče; napojení na předplatné uživatele (Claude Code / Codex) je plánované přes MCP – viz `docs/plans/2026-12-07-chat-workspace-design.md`

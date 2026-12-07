@@ -7,7 +7,7 @@ import {
   type ProgressEvent,
 } from "@/application/use-cases/execute-chronicle-generation";
 
-// Allow long-running generation (Ollama on CPU can take hours)
+// Allow long-running generation (a whole chronicle can take many minutes)
 export const maxDuration = 3600; // 1 hour
 
 export async function POST(request: Request) {

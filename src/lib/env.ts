@@ -22,7 +22,6 @@ export const env = createEnv({
       .default(3),
     AI_CONCURRENCY_ANTHROPIC: z.coerce.number().int().min(1).max(20).default(5),
     AI_CONCURRENCY_OPENAI: z.coerce.number().int().min(1).max(20).default(8),
-    AI_CONCURRENCY_OLLAMA: z.coerce.number().int().min(1).max(20).default(1),
     AI_CONCURRENCY_DEFAULT: z.coerce.number().int().min(1).max(20).default(3),
   },
   client: {},
@@ -41,7 +40,6 @@ export const env = createEnv({
     CHRONICLE_GENERATION_ATTEMPTS: process.env.CHRONICLE_GENERATION_ATTEMPTS,
     AI_CONCURRENCY_ANTHROPIC: process.env.AI_CONCURRENCY_ANTHROPIC,
     AI_CONCURRENCY_OPENAI: process.env.AI_CONCURRENCY_OPENAI,
-    AI_CONCURRENCY_OLLAMA: process.env.AI_CONCURRENCY_OLLAMA,
     AI_CONCURRENCY_DEFAULT: process.env.AI_CONCURRENCY_DEFAULT,
   },
 });
@@ -57,8 +55,6 @@ export function getModelConcurrency(modelId: string): number {
       return env.AI_CONCURRENCY_ANTHROPIC;
     case "OPENAI":
       return env.AI_CONCURRENCY_OPENAI;
-    case "OLLAMA":
-      return env.AI_CONCURRENCY_OLLAMA;
     default:
       return env.AI_CONCURRENCY_DEFAULT;
   }

@@ -16,16 +16,12 @@ describe("getModelProfile", () => {
     expect(profile.generationAttempts).toBe(2);
   });
 
-  it("returns Ollama profile for ollama: prefix", () => {
+  it("treats the removed ollama: provider like an unknown one", () => {
     const profile = getModelProfile("ollama:qwen2.5:14b");
-    expect(profile.curatorStrategy).toBe("per-section");
-    expect(profile.curatorBatchSize).toBe(30);
-    expect(profile.monthListStrategy).toBe("per-month");
-    expect(profile.monthGroupedStrategy).toBe("per-month");
-    expect(profile.generationAttempts).toBe(3);
+    expect(profile).toEqual(getModelProfile("unknown:some-model"));
   });
 
-  it("returns default (Ollama-like) profile for unknown provider", () => {
+  it("returns the conservative profile for an unknown provider", () => {
     const profile = getModelProfile("unknown:some-model");
     expect(profile.curatorStrategy).toBe("per-section");
     expect(profile.generationAttempts).toBe(3);
@@ -46,14 +42,14 @@ describe("getModelProfile", () => {
     expect(profile2.maxOutputTokens.sectionDraft).toBe(8192);
   });
 
-  it("Anthropic has higher maxOutputTokens than Ollama", () => {
+  it("Anthropic has higher maxOutputTokens than the conservative profile", () => {
     const anthropic = getModelProfile("anthropic:claude-sonnet-4-20250514");
-    const ollama = getModelProfile("ollama:llama3.1");
+    const conservative = getModelProfile("unknown:model");
     expect(anthropic.maxOutputTokens.sectionDraft).toBeGreaterThan(
-      ollama.maxOutputTokens.sectionDraft,
+      conservative.maxOutputTokens.sectionDraft,
     );
     expect(anthropic.maxOutputTokens.curatorClassification).toBeGreaterThan(
-      ollama.maxOutputTokens.curatorClassification,
+      conservative.maxOutputTokens.curatorClassification,
     );
   });
 });

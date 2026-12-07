@@ -2,7 +2,7 @@
  * Per-model generation profiles.
  *
  * Cloud providers (Anthropic, OpenAI) use fewer, larger AI calls.
- * Local models (Ollama) use many small calls to stay within context limits.
+ * Unknown providers get a conservative profile with many small calls.
  */
 
 // ---------------------------------------------------------------------------
@@ -44,7 +44,8 @@ export interface ModelGenerationProfile {
 // Provider defaults
 // ---------------------------------------------------------------------------
 
-const OLLAMA_PROFILE: ModelGenerationProfile = {
+/** Conservative profile: many small calls, for providers we know nothing about. */
+const CONSERVATIVE_PROFILE: ModelGenerationProfile = {
   curatorStrategy: "per-section",
   curatorBatchSize: 30,
   monthListStrategy: "per-month",
@@ -98,24 +99,23 @@ const OPENAI_PROFILE: ModelGenerationProfile = {
   },
 };
 
-/** Fallback for unknown providers — conservative like Ollama. */
-const DEFAULT_PROFILE: ModelGenerationProfile = { ...OLLAMA_PROFILE };
+/** Fallback for unknown providers. */
+const DEFAULT_PROFILE: ModelGenerationProfile = { ...CONSERVATIVE_PROFILE };
 
 // ---------------------------------------------------------------------------
 // Provider detection & profile resolution
 // ---------------------------------------------------------------------------
 
-type ProviderKey = "anthropic" | "openai" | "ollama";
+type ProviderKey = "anthropic" | "openai";
 
 const PROVIDER_PROFILES: Record<ProviderKey, ModelGenerationProfile> = {
   anthropic: ANTHROPIC_PROFILE,
   openai: OPENAI_PROFILE,
-  ollama: OLLAMA_PROFILE,
 };
 
 function detectProvider(modelId: string): ProviderKey | null {
   const prefix = modelId.split(":")[0]?.toLowerCase();
-  if (prefix === "anthropic" || prefix === "openai" || prefix === "ollama") {
+  if (prefix === "anthropic" || prefix === "openai") {
     return prefix;
   }
   return null;

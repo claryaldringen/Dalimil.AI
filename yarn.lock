@@ -57,18 +57,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@ai-sdk/openai-compatible@npm:2.0.35":
-  version: 2.0.35
-  resolution: "@ai-sdk/openai-compatible@npm:2.0.35"
-  dependencies:
-    "@ai-sdk/provider": "npm:3.0.8"
-    "@ai-sdk/provider-utils": "npm:4.0.19"
-  peerDependencies:
-    zod: ^3.25.76 || ^4.1.8
-  checksum: 10c0/7f2e1721b183fdee0f307a9aeb5763ba4e5c631df7a6ab9cd08c398bb1ce72d0c3529663ed1521fc0a27a7383d47ae9f603b9838917f7e0fd63e0b42354371b3
-  languageName: node
-  linkType: hard
-
 "@ai-sdk/openai@npm:^3.0.39":
   version: 3.0.39
   resolution: "@ai-sdk/openai@npm:3.0.39"
@@ -5251,7 +5239,6 @@ __metadata:
   dependencies:
     "@ai-sdk/anthropic": "npm:^3.0.53"
     "@ai-sdk/openai": "npm:^3.0.39"
-    "@ai-sdk/openai-compatible": "npm:2.0.35"
     "@ai-sdk/react": "npm:3.0.118"
     "@auth/drizzle-adapter": "npm:^1.11.1"
     "@hookform/resolvers": "npm:^5.2.2"

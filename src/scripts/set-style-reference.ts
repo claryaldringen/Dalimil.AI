@@ -7,6 +7,7 @@ import { PDFParse } from "pdf-parse";
 import * as schema from "../infrastructure/database/schema";
 import { registry } from "../infrastructure/ai/provider-registry";
 import { buildStyleProfilePrompt } from "../infrastructure/ai/prompts/extract-style-profile";
+import { resolveWritingModelId } from "../lib/ai-models";
 
 if (!process.env.DATABASE_URL) {
   try {
@@ -38,7 +39,7 @@ async function main() {
     process.exit(1);
   }
 
-  const modelId = municipality.aiModelId ?? "ollama:llama3.1";
+  const modelId = resolveWritingModelId(municipality.aiModelId);
 
   // Extract text from the uploaded PDF
   const file = readFileSync(
