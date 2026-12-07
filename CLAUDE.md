@@ -86,7 +86,7 @@ src/
 │   └── auth/               # Auth.js config, type augmentation
 ├── components/             # UI komponenty
 │   ├── ui/                 # shadcn/ui (button, card, input, label, form, separator, dropdown-menu)
-│   ├── workspace/          # Pracovní plocha: seznam kronik (vlevo), chat (uprostřed), stránka kroniky (vpravo)
+│   ├── workspace/          # Pracovní plocha: seznam kronik (vlevo), chat (uprostřed), stránka kroniky nebo karta obce při nastavení (vpravo)
 │   └── layout/             # Header (stránky Podklady, Obec, Uživatelé)
 ├── container/              # DI container (factory pattern)
 ├── hooks/                  # React hooks
@@ -111,6 +111,8 @@ app → application → domain ← infrastructure
 - Pojmenování větví: `feature/`, `fix/`, `chore/`
 - All authenticated users have full access (no role-based restrictions)
 - Modely mají role (`src/lib/constants.ts`): rozhovory běží na `CHAT_MODEL_ID` (Claude Haiku), pomocné úlohy na pozadí na `HELPER_MODEL_ID` (Haiku) a text kroniky píše model z nastavení obce (`resolveWritingModelId()` v `src/lib/ai-models.ts`, výchozí Claude Sonnet). Lokální modely aplikace nepodporuje; `ANTHROPIC_API_KEY` je pro AI nutný
-- Registrace bez pozvánky zakládá uživatele bez obce (obec vznikne v onboardingu); s pozvánkou (`/register?invite=…`) se uživatel připojí k obci a onboarding přeskočí
+- Registrace bez pozvánky zakládá uživatele bez obce; s pozvánkou (`/register?invite=…`) se uživatel připojí k obci a nastavení přeskočí
+- Nový uživatel nastaví obec v rozhovoru s Dalimilem na `/` (režim nastavení): poloha z prohlížeče → obec z ARES (potvrzuje se tlačítkem, data se berou z ARES podle IČO, ne od modelu) → web obce → první kronika. Use case `src/application/use-cases/run-setup-chat.ts`, nástroje `src/application/chat/setup-chat-tools.ts`, UI `src/components/workspace/setup-workspace.tsx`. Rozhovor se ukládá do `setup_messages` a po založení první kroniky se přesune do jejích zpráv. Serverové stránky berou obec uživatele z DB (`src/app/(dashboard)/require-municipality.ts`), protože JWT ji zná až po `update()`
+- Soubory (PDF, Office, obrázky vč. HEIC, …) se přikládají přímo v chatu (tlačítko se sponkou nebo přetažení); zpracují se na pozadí (`process-upload`), obrázky a skenovaná PDF čte model. Až jsou hotové, chat sám pošle skrytou zprávu a Dalimil soubory shrne; obsah čte nástrojem `readUpload`. Skryté spouštěcí zprávy (`data-trigger`) a přílohy (`data-attachments`) popisuje `src/lib/chat-parts.ts`
 - Kronika se tvoří v chatu: agent (`src/application/use-cases/run-chronicle-chat.ts`) má nástroje v `src/application/chat/chronicle-chat-tools.ts`, které obalují existující use casy; průběh posílá do pravého sloupce jako transientní `data-chronicle` části (typy v `src/lib/chronicle-chat.ts`)
 - AI zatím běží jen přes API klíče; napojení na předplatné uživatele (Claude Code / Codex) je plánované přes MCP – viz `docs/plans/2026-12-07-chat-workspace-design.md`

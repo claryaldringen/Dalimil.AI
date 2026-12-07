@@ -3,6 +3,10 @@
 Date: 2026-12-07 · Branch: `feature/chat-workspace` · Builds on
 `2026-12-07-chat-workspace-design.md`
 
+Status: implemented on `feature/chat-workspace` (plan
+`2026-12-07-chat-onboarding-plan.md`, Tasks 1–13); the end-to-end run with
+real Haiku is pending approval.
+
 ## Intent
 
 A user who registers without an invite no longer goes through the 5-step
