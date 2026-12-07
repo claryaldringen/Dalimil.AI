@@ -20,6 +20,7 @@ import { registry } from "@/infrastructure/ai/provider-registry";
 import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
 import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools";
+import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
 import { NotFoundError } from "@/domain/errors";
 
 const MAX_AGENT_STEPS = 12;
@@ -93,11 +94,9 @@ export async function runChronicleChat(
   const preparationId = await ensurePreparation(container, entry, input.userId);
 
   const history = await loadChronicleConversation(container, entry.id);
-  const existingIndex = history.findIndex((m) => m.id === input.message.id);
-  const messages =
-    existingIndex === -1
-      ? [...history, input.message]
-      : [...history.slice(0, existingIndex), input.message];
+  const messages = mergeIncomingMessage(history, input.message, {
+    clientTools: [],
+  });
 
   // Persist the user's message right away so it survives a failed turn.
   await container.chronicleMessageRepository.saveConversation(

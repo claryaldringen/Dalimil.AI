@@ -5,6 +5,7 @@ import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { runChronicleChat } from "@/application/use-cases/run-chronicle-chat";
 import { NotFoundError } from "@/domain/errors";
+import { InvalidChatMessageError } from "@/application/chat/merge-incoming-message";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 
 // Writing the whole chronicle runs inside a tool call and can take long.
@@ -14,7 +15,7 @@ const bodySchema = z.object({
   message: z
     .object({
       id: z.string().min(1),
-      role: z.literal("user"),
+      role: z.enum(["user", "assistant"]),
       parts: z.array(z.unknown()).min(1),
     })
     .passthrough(),
@@ -57,6 +58,9 @@ export async function POST(
     });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
+    if (error instanceof InvalidChatMessageError) {
+      return NextResponse.json({ error: "Neplatná zpráva" }, { status: 400 });
+    }
     if (error instanceof NotFoundError) {
       return NextResponse.json(
         { error: "Kronika nenalezena" },
