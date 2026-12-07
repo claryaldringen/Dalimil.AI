@@ -21,6 +21,7 @@ import {
   findMissingPublicSources,
 } from "@/application/use-cases/chronicle-sources";
 import { executeChronicleGeneration } from "@/application/use-cases/execute-chronicle-generation";
+import { createReadUploadTool } from "./read-upload-tool";
 import {
   createExtractFromUrlTool,
   createSaveKnowledgeItemsTool,
@@ -308,6 +309,8 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         };
       },
     }),
+
+    readUpload: createReadUploadTool(c, () => ctx.municipalityId),
 
     writeSection: tool({
       description:

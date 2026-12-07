@@ -49,6 +49,7 @@ export const CHAT_TOOL_LABELS: Record<
     running: "Čtu webovou stránku…",
     done: "Stránka zpracována",
   },
+  readUpload: { running: "Čtu soubor…", done: "Soubor přečten" },
   readChronicle: { running: "Čtu kroniku…", done: "Kronika přečtena" },
   generateChronicle: {
     running: "Píšu kroniku…",
