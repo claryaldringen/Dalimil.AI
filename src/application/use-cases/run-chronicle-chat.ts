@@ -15,6 +15,7 @@ import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { listSections } from "@/lib/markdown-sections";
 import { CHAT_MODEL_ID } from "@/lib/constants";
+import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
@@ -135,6 +136,10 @@ export async function runChronicleChat(
           year: entry.year,
           period: entry.period,
           preparationId,
+          writingModelId: resolveWritingModelId(municipality.aiModelId),
+          municipalityName: municipality.name,
+          styleReference,
+          municipalityContext: municipality.context?.summary ?? null,
           container,
           writer,
         }),

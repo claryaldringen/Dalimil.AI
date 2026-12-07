@@ -33,6 +33,11 @@ export interface ChronicleChatToolContext {
   year: number;
   period: string | null;
   preparationId: string;
+  /** Model that writes chronicle text (the municipality's choice). */
+  writingModelId: string;
+  municipalityName: string;
+  styleReference?: string;
+  municipalityContext?: string | null;
   container: Container;
   writer: UIMessageStreamWriter<ChronicleUIMessage>;
 }
@@ -306,26 +311,67 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     writeSection: tool({
       description:
-        "Replaces one section of the chronicle with new text (markdown, starting with the same heading). If the heading does not exist, the section is appended at the end. Use for edits the user asked for; read the section first.",
+        "Has the chronicle writer rewrite one section, or write a new one at the end when the heading does not exist. Pass what should change and any new facts; the writer sees the current text of the section. Use for edits the user asked for.",
       inputSchema: z.object({
         heading: z
           .string()
-          .describe("Heading of the section to replace, without # marks."),
-        content: z
+          .describe("Heading of the section, without # marks."),
+        instructions: z
           .string()
           .describe(
-            "Complete new markdown of the section including its heading line.",
+            "What the new text should do, in the user's terms: what to add, shorten, fix or change.",
           ),
+        facts: z
+          .array(z.string())
+          .optional()
+          .describe("New facts the section must contain, one per item."),
       }),
-      execute: async ({ heading, content }) => {
+      execute: async ({ heading, instructions, facts }) => {
         try {
           const current = await loadContent(ctx);
-          const replaced = replaceSection(current, heading, content);
+          const existing = getSection(current, heading);
+          const level =
+            listSections(current).find(
+              (s) => s.heading.toLowerCase() === heading.toLowerCase(),
+            )?.level ?? 1;
+
+          const { finalResult } = c.aiService.streamSectionDraft(
+            ctx.writingModelId,
+            {
+              municipalityName: ctx.municipalityName,
+              year: ctx.year,
+              period: ctx.period,
+              sectionName: heading,
+              sectionDescription: `Section "${heading}" of the chronicle.`,
+              items: (facts ?? []).map((fact) => ({
+                title: fact,
+                content: null,
+                type: "fact",
+                date: null,
+                category: null,
+              })),
+              municipalityContext: ctx.municipalityContext,
+              styleReference: ctx.styleReference,
+              instructions: existing
+                ? `${instructions}\n\nCurrent text of the section:\n${existing}`
+                : instructions,
+            },
+          );
+          const generated = (await finalResult).content.trim();
+          if (!generated) {
+            return {
+              ok: false as const,
+              error: "The writer returned no text.",
+            };
+          }
+          const section = /^#{1,6}\s/.test(generated)
+            ? generated
+            : `${"#".repeat(level)} ${heading}\n\n${generated}`;
+
+          const replaced = replaceSection(current, heading, section);
           const next =
             replaced ??
-            (current.trim()
-              ? `${current.trim()}\n\n${content.trim()}`
-              : content.trim());
+            (current.trim() ? `${current.trim()}\n\n${section}` : section);
           await saveContent(ctx, next);
           return {
             ok: true as const,

@@ -6,7 +6,10 @@ import { buildChronicleChatTools } from "../chronicle-chat-tools";
 
 const INITIAL = "# Úvod\n\nStarý úvod.\n\n# Různé\n\nNic dalšího.";
 
-function setup(content = INITIAL) {
+function setup(
+  content = INITIAL,
+  draft: Promise<string> = Promise.resolve("# Úvod\n\nNový úvod."),
+) {
   const entry = { id: "e1", municipalityId: "m1", content };
   const chronicleEntryRepository = {
     findById: vi.fn(async () => ({ ...entry })),
@@ -14,6 +17,17 @@ function setup(content = INITIAL) {
       if (data.content !== undefined) entry.content = data.content;
       return { ...entry };
     }),
+  };
+  const aiService = {
+    streamSectionDraft: vi.fn(() => ({
+      textStream: (async function* () {})(),
+      finalResult: draft.then((text) => ({
+        content: text,
+        tokensUsed: 0,
+        model: "m",
+        durationMs: 0,
+      })),
+    })),
   };
   const written: unknown[] = [];
   const writer = {
@@ -29,23 +43,37 @@ function setup(content = INITIAL) {
     year: 2025,
     period: null,
     preparationId: "p1",
-    container: { chronicleEntryRepository } as unknown as Container,
+    writingModelId: "anthropic:claude-sonnet-5-5",
+    municipalityName: "Testov",
+    container: { chronicleEntryRepository, aiService } as unknown as Container,
     writer,
   });
-  return { entry, tools, written };
+  return { entry, tools, written, aiService };
 }
 
 const callOptions = { toolCallId: "t1", messages: [] };
 
 describe("writeSection tool", () => {
-  it("replaces one section and keeps the rest", async () => {
-    const { entry, tools, written } = setup();
+  it("asks the writing model and replaces one section", async () => {
+    const { entry, tools, written, aiService } = setup();
     const result = await tools.writeSection.execute!(
-      { heading: "Úvod", content: "# Úvod\n\nNový úvod." },
+      { heading: "Úvod", instructions: "Zmiň výročí", facts: ["700 let obce"] },
       callOptions,
     );
 
     expect(result).toEqual({ ok: true, action: "replaced" });
+    expect(aiService.streamSectionDraft).toHaveBeenCalledTimes(1);
+    const [modelId, input] = aiService.streamSectionDraft.mock
+      .calls[0] as unknown as [
+      string,
+      { sectionName: string; instructions: string; items: { title: string }[] },
+    ];
+    expect(modelId).toBe("anthropic:claude-sonnet-5-5");
+    expect(input.sectionName).toBe("Úvod");
+    expect(input.instructions).toContain("Zmiň výročí");
+    expect(input.instructions).toContain("Starý úvod.");
+    expect(input.items[0].title).toBe("700 let obce");
+
     expect(entry.content).toContain("Nový úvod.");
     expect(entry.content).not.toContain("Starý úvod.");
     expect(entry.content).toContain("# Různé\n\nNic dalšího.");
@@ -57,9 +85,9 @@ describe("writeSection tool", () => {
   });
 
   it("appends a section that does not exist yet", async () => {
-    const { entry, tools } = setup();
+    const { entry, tools } = setup(INITIAL, Promise.resolve("Pouť."));
     const result = await tools.writeSection.execute!(
-      { heading: "Kultura", content: "# Kultura\n\nPouť." },
+      { heading: "Kultura", instructions: "Napiš o pouti" },
       callOptions,
     );
 
@@ -69,12 +97,26 @@ describe("writeSection tool", () => {
   });
 
   it("writes the first section into an empty chronicle", async () => {
-    const { entry, tools } = setup("");
+    const { entry, tools } = setup("", Promise.resolve("# Úvod\n\nText."));
     await tools.writeSection.execute!(
-      { heading: "Úvod", content: "# Úvod\n\nText." },
+      { heading: "Úvod", instructions: "Napiš úvod" },
       callOptions,
     );
     expect(entry.content).toBe("# Úvod\n\nText.");
+  });
+
+  it("leaves the chronicle unchanged when the writing model fails", async () => {
+    const failing = Promise.reject(new Error("overloaded"));
+    failing.catch(() => {});
+    const { entry, tools, written } = setup(INITIAL, failing);
+    const result = await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+
+    expect(result).toMatchObject({ ok: false });
+    expect(entry.content).toBe(INITIAL);
+    expect(written).toEqual([]);
   });
 });
 

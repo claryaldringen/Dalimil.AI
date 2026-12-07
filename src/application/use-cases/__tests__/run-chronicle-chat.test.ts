@@ -29,7 +29,8 @@ const steps = (): StreamResult[] => [
           toolName: "writeSection",
           input: JSON.stringify({
             heading: "Úvod",
-            content: "# Úvod\n\nObec v roce 2025 slavila 700 let.",
+            instructions: "Doplň výročí obce.",
+            facts: ["Obec v roce 2025 slavila 700 let."],
           }),
         },
         {
@@ -98,6 +99,17 @@ function fakeContainer() {
         aiModelId: "mock:model",
         chronicleStyleText: null,
         context: null,
+      })),
+    },
+    aiService: {
+      streamSectionDraft: vi.fn(() => ({
+        textStream: (async function* () {})(),
+        finalResult: Promise.resolve({
+          content: "# Úvod\n\nObec v roce 2025 slavila 700 let.",
+          tokensUsed: 0,
+          model: "mock",
+          durationMs: 0,
+        }),
       })),
     },
     chroniclePreparationRepository: {
@@ -191,8 +203,16 @@ describe("runChronicleChat", () => {
       ),
     ).toBe(true);
 
-    // The conversation runs on Haiku, whatever model writes the text.
+    // The conversation runs on Haiku; the text is written by the
+    // municipality's writing model.
     expect(languageModel).toHaveBeenCalledWith("anthropic:claude-haiku-5-5");
+    expect(
+      (
+        container as unknown as {
+          aiService: { streamSectionDraft: ReturnType<typeof vi.fn> };
+        }
+      ).aiService.streamSectionDraft,
+    ).toHaveBeenCalledWith("mock:model", expect.anything());
 
     // A preparation was created for the chronicle.
     expect(entry.preparationId).toBe("prep-1");
