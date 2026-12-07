@@ -1,7 +1,10 @@
 import { NextResponse, after } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { uploadFileSchema } from "@/application/validators/upload";
+import {
+  resolveMimeType,
+  uploadFileSchema,
+} from "@/application/validators/upload";
 import { initiateUpload } from "@/application/use-cases/initiate-upload";
 import { processUpload } from "@/application/use-cases/process-upload";
 import { getUploads } from "@/application/use-cases/get-uploads";
@@ -25,10 +28,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
 
+  const mimeType = resolveMimeType(file.name, file.type);
   const parsed = uploadFileSchema.safeParse({
     fileName: file.name,
     fileSize: file.size,
-    mimeType: file.type,
+    mimeType,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -49,7 +53,7 @@ export async function POST(request: Request) {
     session.user.id,
     buffer,
     file.name,
-    file.type,
+    parsed.data.mimeType,
   );
 
   after(async () => {

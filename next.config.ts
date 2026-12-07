@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     "yauzl-promise",
     "@node-rs/crc32",
     "csv-parse",
+    "officeparser",
+    "heic-convert",
   ],
 };
 

@@ -28,9 +28,11 @@ export async function processUpload(
       processingStep: "extracting",
     });
     const fileBuffer = await deps.fileStorageService.read(upload.storagePath);
+    // Photos and scans are read by the helper model.
     const { text } = await deps.documentExtractorService.extractText(
       fileBuffer,
       upload.mimeType,
+      HELPER_MODEL_ID,
     );
 
     await deps.uploadRepository.update(uploadId, { extractedText: text });

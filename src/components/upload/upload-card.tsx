@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { useAnimatedProgress } from "@/hooks/use-animated-progress";
 import { Upload, FileText, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { ACCEPT_ATTRIBUTE } from "@/application/validators/upload";
 
 interface UploadItem {
   id: string;
@@ -178,8 +179,8 @@ export function UploadCard() {
           Nahrání dokumentů
         </CardTitle>
         <CardDescription>
-          Nahrajte dokumenty (PDF, DOCX, obrázky) pro automatickou extrakci
-          událostí
+          Nahrajte dokumenty a fotky (PDF, Word, Excel, OpenDocument,
+          PowerPoint, JPG, PNG, HEIC) pro automatickou extrakci událostí
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -204,7 +205,7 @@ export function UploadCard() {
             <input
               type="file"
               className="hidden"
-              accept=".pdf,.docx,.txt,.csv,.jpg,.jpeg,.png,.webp"
+              accept={ACCEPT_ATTRIBUTE}
               onChange={handleFileSelect}
               disabled={uploading}
             />

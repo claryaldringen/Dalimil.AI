@@ -1,0 +1,51 @@
+import { describe, it, expect, vi } from "vitest";
+import { processUpload } from "../process-upload";
+
+function deps(text: string) {
+  const upload = {
+    id: "up1",
+    municipalityId: "m1",
+    fileName: "pout.jpg",
+    mimeType: "image/jpeg",
+    storagePath: "x",
+    uploadedBy: "user-1",
+  };
+  return {
+    uploadRepository: {
+      findById: vi.fn(async () => upload),
+      update: vi.fn(async () => upload),
+    },
+    knowledgeItemRepository: {
+      createMany: vi.fn(async () => []),
+      create: vi.fn(),
+    },
+    municipalityRepository: {},
+    documentExtractorService: {
+      extractText: vi.fn(async () => ({ text, method: "vision" as const })),
+    },
+    documentProcessorService: {
+      processDocument: vi.fn(async () => ({
+        documentType: "photo",
+        items: [{ title: "Pouť" }],
+      })),
+    },
+    fileStorageService: { read: vi.fn(async () => Buffer.from("img")) },
+  };
+}
+
+describe("processUpload", () => {
+  it("lets the helper model read photos and scans", async () => {
+    const d = deps("Pouť na návsi");
+    await processUpload(d as never, "up1");
+
+    expect(d.documentExtractorService.extractText).toHaveBeenCalledWith(
+      Buffer.from("img"),
+      "image/jpeg",
+      "anthropic:claude-haiku-5-5",
+    );
+    expect(d.uploadRepository.update).toHaveBeenLastCalledWith(
+      "up1",
+      expect.objectContaining({ status: "completed", itemsCreated: 1 }),
+    );
+  });
+});
