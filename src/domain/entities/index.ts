@@ -22,3 +22,4 @@ export type {
   CuratedData,
 } from "./chronicle-preparation";
 export type { ChronicleMessage } from "./chronicle-message";
+export type { SetupMessage } from "./setup-message";

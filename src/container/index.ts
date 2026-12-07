@@ -10,6 +10,7 @@ import { KnowledgeItemRepositoryImpl } from "@/infrastructure/database/repositor
 import { MunicipalitySourceRepositoryImpl } from "@/infrastructure/database/repositories/municipality-source-repository-impl";
 import { ChroniclePreparationRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-preparation-repository-impl";
 import { ChronicleMessageRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-message-repository-impl";
+import { SetupMessageRepositoryImpl } from "@/infrastructure/database/repositories/setup-message-repository-impl";
 import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
 import { AresServiceImpl } from "@/infrastructure/ares/ares-service-impl";
 import { WebsiteDiscoveryServiceImpl } from "@/infrastructure/scraping/website-discovery-service-impl";
@@ -43,6 +44,7 @@ import type { UploadRepository } from "@/domain/repositories/upload-repository";
 import type { InviteRepository } from "@/domain/repositories/invite-repository";
 import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
+import type { SetupMessageRepository } from "@/domain/repositories/setup-message-repository";
 import type {
   AiService,
   AresService,
@@ -78,6 +80,7 @@ export interface Container {
   inviteRepository: InviteRepository;
   chroniclePreparationRepository: ChroniclePreparationRepository;
   chronicleMessageRepository: ChronicleMessageRepository;
+  setupMessageRepository: SetupMessageRepository;
   aiService: AiService;
   aresService: AresService;
   websiteDiscoveryService: WebsiteDiscoveryService;
@@ -118,6 +121,7 @@ export function getContainer(): Container {
         db,
       ),
       chronicleMessageRepository: new ChronicleMessageRepositoryImpl(db),
+      setupMessageRepository: new SetupMessageRepositoryImpl(db),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
       websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),
