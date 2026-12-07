@@ -9,6 +9,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema, type LoginInput } from "@/application/validators";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   Card,
   CardContent,
@@ -64,7 +65,7 @@ export default function LoginPage() {
     if (result?.error) {
       setError("Nesprávný email nebo heslo");
     } else {
-      router.push("/chronicle");
+      router.push("/");
     }
   }
 
@@ -100,7 +101,7 @@ export default function LoginPage() {
                 <FormItem>
                   <FormLabel>Heslo</FormLabel>
                   <FormControl>
-                    <Input type="password" {...field} />
+                    <PasswordInput autoComplete="current-password" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -130,9 +131,7 @@ export default function LoginPage() {
                   key={provider.id}
                   variant="outline"
                   className="w-full"
-                  onClick={() =>
-                    signIn(provider.id, { callbackUrl: "/chronicle" })
-                  }
+                  onClick={() => signIn(provider.id, { callbackUrl: "/" })}
                 >
                   {PROVIDER_LABELS[provider.id] ??
                     `Přihlásit se přes ${provider.name}`}

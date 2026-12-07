@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { db } from "@/infrastructure/database/client";
-import { users, municipalities } from "@/infrastructure/database/schema";
+import { z } from "zod";
 import { registerSchema } from "@/application/validators";
+import {
+  RegistrationError,
+  registerUser,
+} from "@/application/use-cases/register-user";
 import { getContainer } from "@/container";
-import { eq } from "drizzle-orm";
+
+const inviteTokenSchema = z.object({
+  inviteToken: z.string().min(1).max(200).optional(),
+});
 
 export async function POST(request: Request) {
   let body;
@@ -17,79 +23,47 @@ export async function POST(request: Request) {
     );
   }
 
+  const parsed = registerSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0].message },
+      { status: 400 },
+    );
+  }
+  const invite = inviteTokenSchema.safeParse(body);
+  if (!invite.success) {
+    return NextResponse.json(
+      { error: "Neplatná nebo vypršená pozvánka" },
+      { status: 400 },
+    );
+  }
+
+  const container = getContainer();
   try {
-    const parsed = registerSchema.safeParse(body);
-
-    if (!parsed.success) {
+    const result = await registerUser(
+      {
+        userRepository: container.userRepository,
+        inviteRepository: container.inviteRepository,
+        hashPassword: (password) => bcrypt.hash(password, 12),
+      },
+      {
+        name: parsed.data.name,
+        email: parsed.data.email,
+        password: parsed.data.password,
+        inviteToken: invite.data.inviteToken,
+      },
+    );
+    return NextResponse.json(
+      { success: true, joinedMunicipality: result.joinedMunicipality },
+      { status: 201 },
+    );
+  } catch (error) {
+    if (error instanceof RegistrationError) {
       return NextResponse.json(
-        { error: parsed.error.issues[0].message },
-        { status: 400 },
+        { error: error.message },
+        { status: error.code === "EMAIL_TAKEN" ? 409 : 400 },
       );
     }
-
-    const { name, email, password } = parsed.data;
-    const inviteToken = (body as { inviteToken?: string }).inviteToken;
-
-    const [existingUser] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
-
-    if (existingUser) {
-      return NextResponse.json(
-        { error: "Email je již registrován" },
-        { status: 409 },
-      );
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 12);
-    const container = getContainer();
-
-    // Invite-based registration
-    if (inviteToken) {
-      const invite = await container.inviteRepository.findByToken(inviteToken);
-
-      if (!invite || invite.usedAt || invite.expiresAt < new Date()) {
-        return NextResponse.json(
-          { error: "Neplatná nebo vypršená pozvánka" },
-          { status: 400 },
-        );
-      }
-
-      const [newUser] = await db
-        .insert(users)
-        .values({
-          name,
-          email,
-          hashedPassword,
-          municipalityId: invite.municipalityId,
-        })
-        .returning();
-
-      await container.inviteRepository.markUsed(invite.id, newUser.id);
-
-      return NextResponse.json({ success: true }, { status: 201 });
-    }
-
-    // Open registration (no invite) — original flow
-    let [municipality] = await db.select().from(municipalities).limit(1);
-    if (!municipality) {
-      [municipality] = await db
-        .insert(municipalities)
-        .values({ name: "Výchozí obec" })
-        .returning();
-    }
-
-    await db.insert(users).values({
-      name,
-      email,
-      hashedPassword,
-      municipalityId: municipality.id,
-    });
-
-    return NextResponse.json({ success: true }, { status: 201 });
-  } catch {
     return NextResponse.json(
       { error: "Interní chyba serveru" },
       { status: 500 },

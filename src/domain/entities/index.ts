@@ -21,3 +21,4 @@ export type {
   CuratedSection,
   CuratedData,
 } from "./chronicle-preparation";
+export type { ChronicleMessage } from "./chronicle-message";

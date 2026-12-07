@@ -9,7 +9,7 @@ import type {
   NewsLevel,
 } from "@/domain/services/news-filter-service";
 import type { KnowledgeItem } from "@/domain/entities";
-import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
 import {
   getDefaultFeeds,
   type NewsFeed,
@@ -79,7 +79,7 @@ export async function fetchNews(
     await deps.municipalityRepository.findById(municipalityId);
   if (!municipality) throw new Error("Municipality not found");
 
-  const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
+  const modelId = municipality.aiModelId ?? getDefaultAiModelId();
 
   // Find createdBy user
   const users = await deps.userRepository.findByMunicipality(municipalityId);

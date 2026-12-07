@@ -85,8 +85,9 @@ src/
 │   ├── ai/                 # Provider registry, AiServiceImpl, prompts
 │   └── auth/               # Auth.js config, type augmentation
 ├── components/             # UI komponenty
-│   ├── ui/                 # shadcn/ui (button, card, input, label, form, separator)
-│   └── layout/             # Sidebar, Header
+│   ├── ui/                 # shadcn/ui (button, card, input, label, form, separator, dropdown-menu)
+│   ├── workspace/          # Pracovní plocha: seznam kronik (vlevo), chat (uprostřed), stránka kroniky (vpravo)
+│   └── layout/             # Header (stránky Podklady, Obec, Uživatelé)
 ├── container/              # DI container (factory pattern)
 ├── hooks/                  # React hooks
 └── lib/                    # Utils, env config
@@ -109,4 +110,7 @@ app → application → domain ← infrastructure
 - Kód, komentáře, commit messages a dokumentace jsou v angličtině
 - Pojmenování větví: `feature/`, `fix/`, `chore/`
 - All authenticated users have full access (no role-based restrictions)
-- AI model se konfiguruje per obec v DB (string `"anthropic:claude-sonnet-4-20250514"`)
+- AI model se konfiguruje per obec v DB (string `"anthropic:claude-sonnet-4-20250514"`); když ho obec nemá, platí `getDefaultAiModelId()` (`src/lib/default-ai-model.ts`) – Claude při `ANTHROPIC_API_KEY`, jinak GPT při `OPENAI_API_KEY`, jinak lokální Ollama
+- Registrace bez pozvánky zakládá uživatele bez obce (obec vznikne v onboardingu); s pozvánkou (`/register?invite=…`) se uživatel připojí k obci a onboarding přeskočí
+- Kronika se tvoří v chatu: agent (`src/application/use-cases/run-chronicle-chat.ts`) má nástroje v `src/application/chat/chronicle-chat-tools.ts`, které obalují existující use casy; průběh posílá do pravého sloupce jako transientní `data-chronicle` části (typy v `src/lib/chronicle-chat.ts`)
+- AI zatím běží jen přes API klíče; napojení na předplatné uživatele (Claude Code / Codex) je plánované přes MCP – viz `docs/plans/2026-12-07-chat-workspace-design.md`

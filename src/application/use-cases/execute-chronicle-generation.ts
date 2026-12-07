@@ -8,6 +8,7 @@
 import { getModelConcurrency } from "@/lib/env";
 import { mapConcurrent } from "@/lib/concurrent";
 import { groupByMonth } from "@/lib/group-by-month";
+import { mergeSections } from "@/lib/markdown-sections";
 import { generateText } from "ai";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { getModelProfile } from "@/infrastructure/ai/model-profiles";
@@ -1168,9 +1169,16 @@ export async function executeChronicleGeneration(
       createdBy: userId,
     });
 
+    // When only some sections were regenerated, keep the rest of the text.
+    const existingContent = prepared.aiInput.existingContent;
+    const finalContent =
+      resolvedInput.sectionIds?.length && existingContent?.trim()
+        ? mergeSections(existingContent, fullContent)
+        : fullContent;
+
     // Update entry with full content and clear generating status
     await deps.chronicleEntryRepository.update(prepared.entryId, {
-      content: fullContent,
+      content: finalContent,
       generatingStatus: null,
     });
 

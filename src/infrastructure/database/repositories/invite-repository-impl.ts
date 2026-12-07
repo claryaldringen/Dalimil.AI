@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import type { Invite } from "@/domain/entities";
 import type { InviteRepository } from "@/domain/repositories";
 import type { Database } from "../client";
@@ -39,13 +39,20 @@ export class InviteRepositoryImpl implements InviteRepository {
     return invite;
   }
 
-  async markUsed(id: string, usedBy: string): Promise<Invite> {
-    const [invite] = await this.db
+  async claim(id: string, usedBy: string): Promise<boolean> {
+    const now = new Date();
+    const claimed = await this.db
       .update(invites)
-      .set({ usedAt: new Date(), usedBy })
-      .where(eq(invites.id, id))
-      .returning();
-    return invite;
+      .set({ usedAt: now, usedBy })
+      .where(
+        and(
+          eq(invites.id, id),
+          isNull(invites.usedAt),
+          gt(invites.expiresAt, now),
+        ),
+      )
+      .returning({ id: invites.id });
+    return claimed.length > 0;
   }
 
   async delete(id: string): Promise<void> {

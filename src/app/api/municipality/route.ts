@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
 
 const updateMunicipalitySchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -49,7 +50,10 @@ export async function GET() {
     );
   }
 
-  return NextResponse.json({ municipality });
+  return NextResponse.json({
+    municipality,
+    defaultAiModelId: getDefaultAiModelId(),
+  });
 }
 
 export async function PATCH(request: Request) {

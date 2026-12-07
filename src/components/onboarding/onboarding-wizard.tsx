@@ -93,7 +93,7 @@ export function OnboardingWizard() {
 
   const handleComplete = useCallback(async () => {
     await update({ onboardingCompleted: true });
-    window.location.href = "/chronicle";
+    window.location.href = "/";
   }, [update]);
 
   return (

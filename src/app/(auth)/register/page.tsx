@@ -1,14 +1,8 @@
-"use client";
-
-import { useState, useEffect } from "react";
-import { signIn, getProviders } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { registerSchema, type RegisterInput } from "@/application/validators";
+import { getContainer } from "@/container";
+import { getInviteStatus } from "@/application/use-cases/register-user";
+import { RegisterForm } from "@/components/auth/register-form";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Card,
   CardContent,
@@ -16,168 +10,52 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Separator } from "@/components/ui/separator";
 
-const PROVIDER_LABELS: Record<string, string> = {
-  google: "Registrovat přes Google",
-  bankid: "Registrovat přes BankID",
-  eidentita: "Registrovat přes eIdentitu",
-};
+const INVITE_PROBLEMS = {
+  "not-found":
+    "Tuhle pozvánku jsme nenašli. Zkontrolujte, že jste zkopírovali celý odkaz.",
+  used: "Tuhle pozvánku už někdo použil.",
+  expired: "Platnost pozvánky vypršela.",
+} as const;
 
-export default function RegisterPage() {
-  const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [oauthProviders, setOauthProviders] = useState<
-    { id: string; name: string }[]
-  >([]);
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ invite?: string | string[] }>;
+}) {
+  const { invite } = await searchParams;
+  const token = typeof invite === "string" ? invite.trim().slice(0, 200) : "";
 
-  const form = useForm<RegisterInput>({
-    resolver: zodResolver(registerSchema),
-    defaultValues: { name: "", email: "", password: "", confirmPassword: "" },
-  });
+  if (!token) return <RegisterForm invite={null} />;
 
-  useEffect(() => {
-    void getProviders().then((providers) => {
-      if (!providers) return;
-      setOauthProviders(
-        Object.values(providers).filter((p) => p.id !== "credentials"),
-      );
-    });
-  }, []);
-
-  async function onSubmit(data: RegisterInput) {
-    setError(null);
-    const res = await fetch("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
-
-    if (!res.ok) {
-      const body = await res.json();
-      setError(body.error ?? "Registrace se nezdařila");
-      return;
-    }
-
-    router.push("/login");
+  const result = await getInviteStatus(getContainer(), token);
+  if (result.status === "valid") {
+    return (
+      <RegisterForm
+        invite={{ token, municipalityName: result.municipalityName }}
+      />
+    );
   }
 
   return (
     <Card>
       <CardHeader className="text-center">
-        <CardTitle className="text-2xl">Registrace</CardTitle>
-        <CardDescription>Vytvořte si účet v Dalimil.AI</CardDescription>
+        <CardTitle className="text-2xl">Pozvánka neplatí</CardTitle>
+        <CardDescription>{INVITE_PROBLEMS[result.status]}</CardDescription>
       </CardHeader>
-      <CardContent>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            {error && (
-              <p className="text-destructive text-center text-sm">{error}</p>
-            )}
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Jméno</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Jan Novák" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="email"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Email</FormLabel>
-                  <FormControl>
-                    <Input type="email" placeholder="jan@obec.cz" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="password"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Heslo</FormLabel>
-                  <FormControl>
-                    <Input type="password" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="confirmPassword"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Potvrzení hesla</FormLabel>
-                  <FormControl>
-                    <Input type="password" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={form.formState.isSubmitting}
-            >
-              {form.formState.isSubmitting
-                ? "Registrace..."
-                : "Zaregistrovat se"}
-            </Button>
-          </form>
-        </Form>
-
-        {oauthProviders.length > 0 && (
-          <>
-            <div className="relative my-4">
-              <Separator />
-              <span className="bg-card text-muted-foreground absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-2 text-xs">
-                nebo
-              </span>
-            </div>
-            <div className="space-y-2">
-              {oauthProviders.map((provider) => (
-                <Button
-                  key={provider.id}
-                  variant="outline"
-                  className="w-full"
-                  onClick={() =>
-                    signIn(provider.id, { callbackUrl: "/chronicle" })
-                  }
-                >
-                  {PROVIDER_LABELS[provider.id] ??
-                    `Registrovat přes ${provider.name}`}
-                </Button>
-              ))}
-            </div>
-          </>
-        )}
-
-        <p className="text-muted-foreground mt-4 text-center text-sm">
-          Máte účet?{" "}
-          <Link href="/login" className="text-primary underline">
-            Přihlásit se
-          </Link>
+      <CardContent className="space-y-4">
+        <p className="text-muted-foreground text-center text-sm">
+          Požádejte toho, kdo vás pozval, o nový odkaz. Pokud chcete začít
+          kroniku pro svou obec, zaregistrujte se bez pozvánky.
         </p>
+        <div className="flex flex-col gap-2">
+          <Button asChild variant="outline">
+            <Link href="/register">Zaregistrovat se bez pozvánky</Link>
+          </Button>
+          <Button asChild variant="ghost">
+            <Link href="/login">Přihlásit se</Link>
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

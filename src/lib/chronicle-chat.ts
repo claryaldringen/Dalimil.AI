@@ -1,0 +1,57 @@
+/**
+ * Types shared by the chronicle chat endpoint and the workspace UI.
+ *
+ * Besides the normal chat messages, the server streams transient
+ * `data-chronicle` parts that drive the live chronicle column on the right.
+ */
+import type { UIMessage } from "ai";
+
+export type ChronicleEvent =
+  /** The AI started (re)generating the chronicle or some of its sections. */
+  | { kind: "generation-started"; sectionIds: string[] | null }
+  /** Human-readable step of the running generation. */
+  | { kind: "generation-step"; label: string; totalSteps?: number }
+  /** Streamed chunk of the text being written. */
+  | { kind: "generation-text"; text: string }
+  /** Generation ended (successfully or not). */
+  | { kind: "generation-finished"; ok: boolean; error?: string }
+  /** Chronicle text changed on the server; the document should reload. */
+  | { kind: "content-updated"; content: string }
+  /** Progress of a public-data download. */
+  | {
+      kind: "fetch-progress";
+      label: string;
+      ok: boolean;
+      created?: number;
+    };
+
+export type ChronicleUIMessage = UIMessage<
+  never,
+  { chronicle: ChronicleEvent }
+>;
+
+/** Czech labels for chat tool calls shown in the conversation. */
+export const CHAT_TOOL_LABELS: Record<
+  string,
+  { running: string; done: string }
+> = {
+  getSources: {
+    running: "Zjišťuji, jaké podklady máme…",
+    done: "Přehled podkladů",
+  },
+  fetchPublicData: {
+    running: "Stahuji veřejná data…",
+    done: "Veřejná data stažena",
+  },
+  saveFacts: { running: "Ukládám informace…", done: "Informace uloženy" },
+  extractFromUrl: {
+    running: "Čtu webovou stránku…",
+    done: "Stránka zpracována",
+  },
+  readChronicle: { running: "Čtu kroniku…", done: "Kronika přečtena" },
+  generateChronicle: {
+    running: "Píšu kroniku…",
+    done: "Kronika napsána",
+  },
+  writeSection: { running: "Upravuji kroniku…", done: "Kronika upravena" },
+};

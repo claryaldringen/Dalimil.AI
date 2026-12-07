@@ -49,3 +49,13 @@ export const generateDraftSchema = z
     { message: "Vyberte položky nebo dokončete přípravu dat" },
   );
 export type GenerateDraftInput = z.infer<typeof generateDraftSchema>;
+
+export const createChronicleSchema = z.object({
+  year: z
+    .number()
+    .int()
+    .min(1900, "Neplatný rok")
+    .max(new Date().getFullYear() + 1, "Neplatný rok"),
+  title: z.string().max(200).optional(),
+});
+export type CreateChronicleInput = z.infer<typeof createChronicleSchema>;

@@ -9,7 +9,7 @@ export default auth((req) => {
   if (pathname.startsWith("/login") || pathname.startsWith("/register")) {
     if (isLoggedIn) {
       const onboardingCompleted = req.auth?.user?.onboardingCompleted ?? false;
-      const target = onboardingCompleted ? "/chronicle" : "/onboarding";
+      const target = onboardingCompleted ? "/" : "/onboarding";
       return NextResponse.redirect(new URL(target, req.url));
     }
     return NextResponse.next();
@@ -25,7 +25,7 @@ export default auth((req) => {
   // Onboarding route: redirect away if already completed
   if (pathname.startsWith("/onboarding")) {
     if (onboardingCompleted) {
-      return NextResponse.redirect(new URL("/chronicle", req.url));
+      return NextResponse.redirect(new URL("/", req.url));
     }
     return NextResponse.next();
   }

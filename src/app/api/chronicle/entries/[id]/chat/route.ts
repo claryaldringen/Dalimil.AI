@@ -1,0 +1,68 @@
+import { NextResponse } from "next/server";
+import { createUIMessageStreamResponse } from "ai";
+import { z } from "zod";
+import { auth } from "@/infrastructure/auth/auth";
+import { getContainer } from "@/container";
+import { runChronicleChat } from "@/application/use-cases/run-chronicle-chat";
+import { NotFoundError } from "@/domain/errors";
+import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
+
+// Writing the whole chronicle runs inside a tool call and can take long.
+export const maxDuration = 3600;
+
+const bodySchema = z.object({
+  message: z
+    .object({
+      id: z.string().min(1),
+      role: z.literal("user"),
+      parts: z.array(z.unknown()).min(1),
+    })
+    .passthrough(),
+});
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const session = await auth();
+  if (!session?.user?.municipalityId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Neplatný formát požadavku" },
+      { status: 400 },
+    );
+  }
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Chybí zpráva pro asistenta" },
+      { status: 400 },
+    );
+  }
+
+  const { id } = await params;
+  try {
+    const stream = await runChronicleChat(getContainer(), {
+      entryId: id,
+      municipalityId: session.user.municipalityId,
+      userId: session.user.id,
+      message: parsed.data.message as unknown as ChronicleUIMessage,
+      abortSignal: request.signal,
+    });
+    return createUIMessageStreamResponse({ stream });
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      return NextResponse.json(
+        { error: "Kronika nenalezena" },
+        { status: 404 },
+      );
+    }
+    throw error;
+  }
+}

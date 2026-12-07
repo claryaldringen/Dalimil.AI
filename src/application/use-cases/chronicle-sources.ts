@@ -1,0 +1,334 @@
+/**
+ * Data sources behind a chronicle year: what public data is missing, fetching
+ * it, and how well each chronicle section is covered by knowledge items.
+ *
+ * Moved out of the former /api/chronicle/prepare/auto-fetch route so the chat
+ * agent can call it as a tool.
+ */
+
+import { createHash } from "crypto";
+import type { KnowledgeItem } from "@/domain/entities";
+import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
+import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
+import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
+import type { UserRepository } from "@/domain/repositories/user-repository";
+import type {
+  BudgetService,
+  ChmuService,
+  MunipolisService,
+  PopulationService,
+} from "@/domain/services";
+import {
+  resolveSections,
+  mapItemsToSections,
+} from "@/infrastructure/ai/prompts/chronicle-draft";
+import { fetchWikipediaEvents } from "./fetch-wikipedia-events";
+import { fetchWeather } from "./fetch-weather";
+import { fetchElectionResults } from "./fetch-election-results";
+import { fetchPopulationBulk } from "./fetch-population";
+import { fetchMunipolis } from "./fetch-munipolis";
+
+export const PUBLIC_SOURCES = [
+  "wikipedia",
+  "weather",
+  "elections",
+  "budget",
+  "population",
+  "munipolis",
+] as const;
+export type PublicSource = (typeof PUBLIC_SOURCES)[number];
+
+export const PUBLIC_SOURCE_LABELS: Record<PublicSource, string> = {
+  wikipedia: "Události v ČR a ve světě (Wikipedie)",
+  weather: "Počasí (ČHMÚ)",
+  elections: "Výsledky voleb (ČSÚ)",
+  budget: "Rozpočet obce (Monitor státní pokladny)",
+  population: "Počet obyvatel (ČSÚ)",
+  munipolis: "Hlášení obce (Munipolis)",
+};
+
+export interface ChronicleSourcesDeps {
+  knowledgeItemRepository: KnowledgeItemRepository;
+  municipalityRepository: MunicipalityRepository;
+  municipalitySourceRepository: MunicipalitySourceRepository;
+  userRepository: UserRepository;
+  chmuService: ChmuService;
+  budgetService: BudgetService;
+  populationService: PopulationService;
+  munipolisService: MunipolisService;
+}
+
+export interface SectionCoverageRow {
+  id: string;
+  name: string;
+  status: "complete" | "partial" | "empty";
+  itemCount: number;
+}
+
+export interface FetchResult {
+  source: PublicSource;
+  label: string;
+  ok: boolean;
+  created?: number;
+  error?: string;
+}
+
+/** Items relevant to a chronicle year (undated items, ±2 years window). */
+export function filterItemsForYear<T extends { date: Date | null }>(
+  items: T[],
+  year: number,
+): T[] {
+  return items.filter(
+    (i) => !i.date || Math.abs(i.date.getFullYear() - year) <= 2,
+  );
+}
+
+function hasContent(item: KnowledgeItem, minLength: number): boolean {
+  return (item.content?.length ?? 0) > minLength;
+}
+
+function isUsableBudget(item: KnowledgeItem): boolean {
+  const meta = item.metadata as Record<string, unknown> | null;
+  if (meta?.totalRevenue && Number(meta.totalRevenue) > 0) return true;
+  return hasContent(item, 50);
+}
+
+/**
+ * Returns public sources that have no usable data for the year yet. Removes
+ * stale empty budget items so that they do not block a re-fetch.
+ */
+export async function findMissingPublicSources(
+  deps: Pick<
+    ChronicleSourcesDeps,
+    "knowledgeItemRepository" | "municipalityRepository"
+  >,
+  municipalityId: string,
+  year: number,
+): Promise<PublicSource[]> {
+  const municipality =
+    await deps.municipalityRepository.findById(municipalityId);
+  if (!municipality) throw new Error("Obec nenalezena");
+
+  const items = filterItemsForYear(
+    await deps.knowledgeItemRepository.findByMunicipality(municipalityId),
+    year,
+  );
+
+  const budgetItems = items.filter(
+    (i) => i.category === "finance" || i.tags?.includes("rozpocet"),
+  );
+  for (const stale of budgetItems.filter((i) => !isUsableBudget(i))) {
+    await deps.knowledgeItemRepository.delete(stale.id);
+  }
+
+  const has = {
+    wikipedia: items.some(
+      (i) => i.tags?.includes("wikipedie") && hasContent(i, 20),
+    ),
+    weather: items.some(
+      (i) =>
+        (i.category === "pocasi" || i.tags?.includes("pocasi")) &&
+        hasContent(i, 20),
+    ),
+    elections: items.some(
+      (i) =>
+        (i.category === "volby" || i.tags?.includes("volby")) &&
+        hasContent(i, 20),
+    ),
+    budget: budgetItems.some(isUsableBudget),
+    population: items.some(
+      (i) => i.category === "population" && hasContent(i, 20),
+    ),
+    munipolis: items.some(
+      (i) => i.tags?.includes("munipolis") && hasContent(i, 10),
+    ),
+  };
+
+  const missing: PublicSource[] = [];
+  if (!has.wikipedia) missing.push("wikipedia");
+  if (!has.weather) missing.push("weather");
+  if (!has.elections) missing.push("elections");
+  if (!has.budget && municipality.ico) missing.push("budget");
+  if (!has.population && municipality.cisObce) missing.push("population");
+  if (!has.munipolis && municipality.munipolisSlug) missing.push("munipolis");
+  return missing;
+}
+
+async function fetchBudget(
+  deps: ChronicleSourcesDeps,
+  year: number,
+  fallbackUserId: string,
+): Promise<number> {
+  // One download serves all registered municipalities.
+  const eligible = (await deps.municipalityRepository.findAll()).filter(
+    (m) => m.ico,
+  );
+  if (eligible.length === 0) return 0;
+
+  const budgets = await deps.budgetService.fetchBudgetsForIcos(
+    eligible.map((m) => m.ico!),
+    year,
+  );
+  const fmt = (n: number) =>
+    new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 }).format(n);
+  const topLines = (rows: { nazev: string; skutecnost: number }[]) =>
+    rows
+      .filter((r) => r.skutecnost !== 0)
+      .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
+      .slice(0, 10)
+      .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`);
+
+  let created = 0;
+  for (const m of eligible) {
+    const budget = budgets.get(m.ico!);
+    if (!budget || (budget.totalRevenue === 0 && budget.totalExpenditure === 0))
+      continue;
+
+    const existing = await deps.knowledgeItemRepository.findByMunicipality(
+      m.id,
+      { category: "finance", type: "statistic" },
+    );
+    if (existing.some(isUsableBudget)) continue;
+
+    const users = await deps.userRepository.findByMunicipality(m.id);
+    await deps.knowledgeItemRepository.createMany([
+      {
+        municipalityId: m.id,
+        title: `Rozpočet obce ${year} — souhrn`,
+        content: [
+          `Celkové příjmy: ${fmt(budget.totalRevenue)} Kč`,
+          `Celkové výdaje: ${fmt(budget.totalExpenditure)} Kč`,
+          `Saldo: ${fmt(budget.balance)} Kč`,
+          "",
+          "Hlavní příjmy:",
+          ...topLines(budget.revenue),
+          "",
+          "Hlavní výdaje:",
+          ...topLines(budget.expenditure),
+        ].join("\n"),
+        type: "statistic",
+        category: "finance",
+        sourceType: "api",
+        sourceId: null,
+        sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${m.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
+        contentHash: createHash("sha256")
+          .update(`budget:${m.ico}:${year}`)
+          .digest("hex"),
+        date: new Date(`${year}-12-31`),
+        dateEnd: null,
+        confidence: 1.0,
+        verified: true,
+        relevance: 0.9,
+        tags: ["rozpocet", "monitor-sp"],
+        metadata: {
+          totalRevenue: budget.totalRevenue,
+          totalExpenditure: budget.totalExpenditure,
+          balance: budget.balance,
+        },
+        createdBy: users[0]?.id ?? fallbackUserId,
+      },
+    ]);
+    created++;
+  }
+  return created;
+}
+
+async function fetchOne(
+  deps: ChronicleSourcesDeps,
+  source: PublicSource,
+  municipalityId: string,
+  year: number,
+  userId: string,
+): Promise<number> {
+  switch (source) {
+    case "wikipedia":
+      return (await fetchWikipediaEvents(deps, municipalityId, year))
+        .totalCreated;
+    case "weather":
+      return (await fetchWeather(deps, municipalityId, year)).created;
+    case "elections":
+      return (await fetchElectionResults(deps, municipalityId, year))
+        .totalCreated;
+    case "budget":
+      return fetchBudget(deps, year, userId);
+    case "population":
+      return (await fetchPopulationBulk(deps, year)).totalCreated;
+    case "munipolis":
+      return (await fetchMunipolis(deps, municipalityId)).totalCreated;
+  }
+}
+
+/** Fetches the given public sources one after another; never throws. */
+export async function fetchPublicSources(
+  deps: ChronicleSourcesDeps,
+  input: {
+    municipalityId: string;
+    year: number;
+    userId: string;
+    sources: PublicSource[];
+  },
+  onProgress?: (result: FetchResult) => void,
+): Promise<FetchResult[]> {
+  const results: FetchResult[] = [];
+  for (const source of input.sources) {
+    let result: FetchResult;
+    try {
+      const created = await fetchOne(
+        deps,
+        source,
+        input.municipalityId,
+        input.year,
+        input.userId,
+      );
+      result = {
+        source,
+        label: PUBLIC_SOURCE_LABELS[source],
+        ok: true,
+        created,
+      };
+    } catch (e) {
+      result = {
+        source,
+        label: PUBLIC_SOURCE_LABELS[source],
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+    results.push(result);
+    onProgress?.(result);
+  }
+  return results;
+}
+
+/** How many knowledge items feed each top-level chronicle section. */
+export async function computeSectionCoverage(
+  deps: Pick<
+    ChronicleSourcesDeps,
+    "knowledgeItemRepository" | "municipalityRepository"
+  >,
+  municipalityId: string,
+  year: number,
+): Promise<SectionCoverageRow[]> {
+  const municipality =
+    await deps.municipalityRepository.findById(municipalityId);
+  if (!municipality) throw new Error("Obec nenalezena");
+
+  const items = filterItemsForYear(
+    await deps.knowledgeItemRepository.findByMunicipality(municipalityId),
+    year,
+  );
+  const sections = resolveSections(
+    municipality.chronicleStyleText ?? undefined,
+  );
+  const sectionMap = mapItemsToSections(items, sections);
+
+  return sections.map((s) => {
+    let itemCount = (sectionMap.get(s.id) ?? []).length;
+    for (const child of s.children ?? []) {
+      itemCount += (sectionMap.get(child.id) ?? []).length;
+    }
+    const status: SectionCoverageRow["status"] =
+      itemCount > 3 ? "complete" : itemCount >= 1 ? "partial" : "empty";
+    return { id: s.id, name: s.name, status, itemCount };
+  });
+}

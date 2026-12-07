@@ -1,0 +1,164 @@
+/**
+ * Runs one turn of the chronicle chat: loads the stored conversation, appends
+ * the user's message, streams the agent's answer (with tools) and persists the
+ * whole conversation when the turn finishes.
+ */
+
+import {
+  convertToModelMessages,
+  createIdGenerator,
+  createUIMessageStream,
+  stepCountIs,
+  streamText,
+} from "ai";
+import type { Container } from "@/container";
+import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
+import { listSections } from "@/lib/markdown-sections";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { registry } from "@/infrastructure/ai/provider-registry";
+import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
+import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
+import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools";
+import { NotFoundError } from "@/domain/errors";
+
+const MAX_AGENT_STEPS = 12;
+
+const generateMessageId = createIdGenerator({ prefix: "msg", size: 16 });
+
+export interface RunChronicleChatInput {
+  entryId: string;
+  municipalityId: string;
+  userId: string;
+  message: ChronicleUIMessage;
+  abortSignal: AbortSignal;
+}
+
+/** Stored conversation of a chronicle, in order. */
+export async function loadChronicleConversation(
+  container: Pick<Container, "chronicleMessageRepository">,
+  entryId: string,
+): Promise<ChronicleUIMessage[]> {
+  const rows = await container.chronicleMessageRepository.findByEntry(entryId);
+  return rows.map((r) => r.message as ChronicleUIMessage);
+}
+
+/** Makes sure the chronicle has a preparation row (used as curator cache). */
+async function ensurePreparation(
+  container: Container,
+  entry: {
+    id: string;
+    municipalityId: string;
+    year: number;
+    preparationId?: string | null;
+  },
+  userId: string,
+): Promise<string> {
+  if (entry.preparationId) return entry.preparationId;
+  const prep = await container.chroniclePreparationRepository.create({
+    municipalityId: entry.municipalityId,
+    year: entry.year,
+    userId,
+    sectionCoverage: null,
+    chatHistory: null,
+    curatedData: null,
+    status: "in_progress",
+  });
+  await container.chronicleEntryRepository.update(entry.id, {
+    preparationId: prep.id,
+  });
+  return prep.id;
+}
+
+function toStored(messages: ChronicleUIMessage[]) {
+  return messages.map((m) => ({ id: m.id, role: m.role, message: m }));
+}
+
+export async function runChronicleChat(
+  container: Container,
+  input: RunChronicleChatInput,
+): Promise<ReadableStream> {
+  const entry = await container.chronicleEntryRepository.findById(
+    input.entryId,
+  );
+  if (!entry || entry.municipalityId !== input.municipalityId) {
+    throw new NotFoundError("ChronicleEntry", input.entryId);
+  }
+  const municipality = await container.municipalityRepository.findById(
+    input.municipalityId,
+  );
+  if (!municipality)
+    throw new NotFoundError("Municipality", input.municipalityId);
+
+  const preparationId = await ensurePreparation(container, entry, input.userId);
+
+  const history = await loadChronicleConversation(container, entry.id);
+  const existingIndex = history.findIndex((m) => m.id === input.message.id);
+  const messages =
+    existingIndex === -1
+      ? [...history, input.message]
+      : [...history.slice(0, existingIndex), input.message];
+
+  // Persist the user's message right away so it survives a failed turn.
+  await container.chronicleMessageRepository.saveConversation(
+    entry.id,
+    toStored(messages),
+  );
+
+  const styleReference = municipality.chronicleStyleText ?? undefined;
+  const system = buildChronicleChatSystemPrompt({
+    municipalityName: municipality.name,
+    year: entry.year,
+    period: entry.period,
+    sections: resolveSections(styleReference),
+    outline: listSections(entry.content ?? "").map(
+      (s) => `${"#".repeat(s.level)} ${s.heading}`,
+    ),
+    styleReference,
+    municipalitySummary: municipality.context?.summary ?? null,
+  });
+  const modelId = municipality.aiModelId ?? getDefaultAiModelId();
+  const modelMessages = await convertToModelMessages(messages);
+
+  return createUIMessageStream<ChronicleUIMessage>({
+    originalMessages: messages,
+    generateId: generateMessageId,
+    execute: ({ writer }) => {
+      const result = streamText({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        model: registry.languageModel(modelId as any),
+        system,
+        messages: modelMessages,
+        tools: buildChronicleChatTools({
+          entryId: entry.id,
+          municipalityId: input.municipalityId,
+          userId: input.userId,
+          year: entry.year,
+          period: entry.period,
+          preparationId,
+          container,
+          writer,
+        }),
+        stopWhen: stepCountIs(MAX_AGENT_STEPS),
+        abortSignal: input.abortSignal,
+        maxRetries: 2,
+      });
+      writer.merge(result.toUIMessageStream({ sendReasoning: false }));
+    },
+    onError: (error) => {
+      console.error("[chronicle-chat]", error);
+      return error instanceof Error
+        ? `Omlouvám se, něco se pokazilo: ${error.message}`
+        : "Omlouvám se, něco se pokazilo.";
+    },
+    onFinish: async ({ messages: finalMessages }) => {
+      try {
+        await container.chronicleMessageRepository.saveConversation(
+          entry.id,
+          toStored(finalMessages),
+        );
+      } catch (e) {
+        console.error("[chronicle-chat] failed to save conversation", e);
+      }
+    },
+  });
+}

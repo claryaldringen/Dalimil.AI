@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Literata, Source_Sans_3 } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const uiSans = Source_Sans_3({
+  variable: "--font-ui",
+  subsets: ["latin", "latin-ext"],
+});
+
+const bookSerif = Literata({
+  variable: "--font-book",
   subsets: ["latin", "latin-ext"],
 });
 
@@ -27,7 +32,7 @@ export default function RootLayout({
   return (
     <html lang="cs">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
+        className={`${uiSans.variable} ${bookSerif.variable} ${geistMono.variable} font-sans antialiased`}
       >
         {children}
         <Toaster richColors position="top-right" />

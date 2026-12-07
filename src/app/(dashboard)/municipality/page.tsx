@@ -153,7 +153,7 @@ interface MunicipalityData {
   nutsOkres: string | null;
   websiteUrl: string | null;
   munipolisSlug: string | null;
-  aiModelId: string;
+  aiModelId: string | null;
   aiConfig: Record<string, unknown> | null;
   chronicleStyleText: string | null;
   styleProcessingStep: string | null;
@@ -258,8 +258,9 @@ export default function MunicipalityPage() {
       if (!res.ok) {
         throw new Error("Nepodařilo se načíst údaje o obci");
       }
-      const { municipality } = (await res.json()) as {
+      const { municipality, defaultAiModelId } = (await res.json()) as {
         municipality: MunicipalityData;
+        defaultAiModelId?: string;
       };
       setName(municipality.name);
       setRegion(municipality.region);
@@ -271,7 +272,9 @@ export default function MunicipalityPage() {
       setContextDetail(municipality.contextDiscoveryDetail);
       setWebsiteUrl(municipality.websiteUrl ?? "");
       setMunipolisSlug(municipality.munipolisSlug ?? "");
-      setAiModelId(municipality.aiModelId ?? DEFAULT_AI_MODEL_ID);
+      setAiModelId(
+        municipality.aiModelId ?? defaultAiModelId ?? DEFAULT_AI_MODEL_ID,
+      );
       setHasStyleReference(!!municipality.chronicleStyleText);
       setChronicleStyleText(municipality.chronicleStyleText);
       setStyleStep(municipality.styleProcessingStep);

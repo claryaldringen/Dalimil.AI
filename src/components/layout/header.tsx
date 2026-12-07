@@ -1,5 +1,7 @@
 "use client";
 
+import { SidebarToggle } from "@/components/workspace/app-sidebar";
+
 interface HeaderProps {
   title: string;
   description?: string;
@@ -8,12 +10,15 @@ interface HeaderProps {
 
 export function Header({ title, description, children }: HeaderProps) {
   return (
-    <div className="flex items-center justify-between border-b px-6 py-4">
-      <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {description && (
-          <p className="text-muted-foreground text-sm">{description}</p>
-        )}
+    <div className="flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-6">
+      <div className="flex min-w-0 items-center gap-2">
+        <SidebarToggle className="-ml-2" />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold">{title}</h1>
+          {description && (
+            <p className="text-muted-foreground text-sm">{description}</p>
+          )}
+        </div>
       </div>
       {children && <div className="flex items-center gap-2">{children}</div>}
     </div>

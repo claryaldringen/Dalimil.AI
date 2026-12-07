@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { processStyleReference } from "@/application/use-cases/process-style-reference";
-import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   // Get municipality's AI model
   const municipality =
     await container.municipalityRepository.findById(municipalityId);
-  const modelId = municipality?.aiModelId ?? DEFAULT_AI_MODEL_ID;
+  const modelId = municipality?.aiModelId ?? getDefaultAiModelId();
 
   // Mark as processing and return immediately
   await container.municipalityRepository.update(municipalityId, {

@@ -4,7 +4,7 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { DocumentExtractorService } from "@/domain/services/document-extractor-service";
 import type { DocumentProcessorService } from "@/domain/services/document-processor-service";
 import type { FileStorageService } from "@/domain/services/file-storage-service";
-import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
 
 interface ProcessUploadDeps {
   uploadRepository: UploadRepository;
@@ -52,7 +52,7 @@ export async function processUpload(
     const municipality = await deps.municipalityRepository.findById(
       upload.municipalityId,
     );
-    const modelId = municipality?.aiModelId ?? DEFAULT_AI_MODEL_ID;
+    const modelId = municipality?.aiModelId ?? getDefaultAiModelId();
 
     try {
       const result = await deps.documentProcessorService.processDocument(

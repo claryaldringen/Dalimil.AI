@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
 
 export async function GET() {
   const session = await auth();
@@ -20,7 +21,7 @@ export async function GET() {
     session.user.municipalityId,
   );
 
-  const modelId = municipality?.aiModelId ?? "";
+  const modelId = municipality?.aiModelId ?? getDefaultAiModelId();
   const provider = modelId.split(":")[0];
 
   const hasKey =

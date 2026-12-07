@@ -9,7 +9,7 @@ import type { CategorizerService } from "@/domain/services/categorizer-service";
 import type { CouncilExtractorService } from "@/domain/services/council-extractor-service";
 import type { ExtractedItem } from "@/domain/services/content-extractor-service";
 import type { KnowledgeItem } from "@/domain/entities";
-import { DEFAULT_AI_MODEL_ID } from "@/lib/constants";
+import { getDefaultAiModelId } from "@/lib/default-ai-model";
 import { isCouncilPage } from "@/infrastructure/scraping/council-page-detector";
 
 interface ExecuteCrawlDeps {
@@ -53,7 +53,7 @@ export async function executeCrawl(
 
   try {
     const baseUrl = municipality.websiteUrl;
-    const modelId = municipality.aiModelId ?? DEFAULT_AI_MODEL_ID;
+    const modelId = municipality.aiModelId ?? getDefaultAiModelId();
 
     // Determine createdBy: use initiatedBy or first municipality user
     let createdBy = job.initiatedBy;

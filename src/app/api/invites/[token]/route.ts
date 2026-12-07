@@ -1,41 +1,29 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
+import { getInviteStatus } from "@/application/use-cases/register-user";
 
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
-  const container = getContainer();
-  const invite = await container.inviteRepository.findByToken(token);
+  const result = await getInviteStatus(getContainer(), token);
 
-  if (!invite) {
-    return NextResponse.json(
-      { error: "Pozvánka nebyla nalezena" },
-      { status: 404 },
-    );
-  }
-
-  if (invite.usedAt) {
-    return NextResponse.json(
-      { error: "Pozvánka byla již použita" },
-      { status: 410 },
-    );
-  }
-
-  if (invite.expiresAt < new Date()) {
-    return NextResponse.json({ error: "Pozvánka vypršela" }, { status: 410 });
+  if (result.status !== "valid") {
+    const errors = {
+      "not-found": { error: "Pozvánka nebyla nalezena", status: 404 },
+      used: { error: "Pozvánka byla již použita", status: 410 },
+      expired: { error: "Pozvánka vypršela", status: 410 },
+    } as const;
+    const { error, status } = errors[result.status];
+    return NextResponse.json({ error }, { status });
   }
 
   // Return safe info (no internal IDs)
-  const municipality = await container.municipalityRepository.findById(
-    invite.municipalityId,
-  );
-
   return NextResponse.json({
     valid: true,
-    municipalityName: municipality?.name ?? "Neznámá obec",
+    municipalityName: result.municipalityName,
   });
 }
 
