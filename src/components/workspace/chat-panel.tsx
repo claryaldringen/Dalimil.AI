@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, getToolName, isToolUIPart } from "ai";
+import {
+  DefaultChatTransport,
+  getToolName,
+  isToolUIPart,
+  type UIMessage,
+} from "ai";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -11,6 +16,7 @@ import {
   Check,
   Loader2,
   Paperclip,
+  RotateCcw,
   Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,21 +28,50 @@ import { isHiddenMessage, type AttachmentRef } from "@/lib/chat-parts";
 import { AttachmentTile, type TileState } from "./attachment-tile";
 import { attachmentsOf, uploadsReadyTrigger } from "./attachments";
 import { useUploadStatuses, type UploadInfo } from "./use-upload-statuses";
-import {
-  CHAT_TOOL_LABELS,
-  type ChronicleEvent,
-  type ChronicleUIMessage,
-} from "@/lib/chronicle-chat";
+import { shouldSendAutomatically } from "./auto-send";
+import { chatErrorText } from "./chat-error";
 
-interface ChatPanelProps {
-  entryId: string;
-  year: number;
-  initialMessages: ChronicleUIMessage[];
-  fetchLog: { label: string; ok: boolean }[];
-  onEvent: (event: ChronicleEvent) => void;
-  onTurnFinished: () => void;
+export interface ToolLabel {
+  running: string;
+  done: string;
+  /** Shown when the tool reports a failure (default: "{done} – nepovedlo se"). */
+  failed?: string;
+}
+
+/** A tool the user confirms with buttons before it runs on the server. */
+export interface ApprovalConfig {
+  /** Card heading built from the tool input, e.g. "Kaliště, okres Pelhřimov". */
+  title: (input: unknown) => string;
+  approveLabel: string;
+  denyLabel: string;
+  /** Reason passed to the model when the user declines. */
+  denyReason: string;
+  /** Shown on the card after the user declined. */
+  deniedText: string;
+}
+
+export interface ChatPanelProps {
+  /** Chat endpoint; also identifies the conversation. */
+  api: string;
+  initialMessages: UIMessage[];
   /** Files can be attached (off until the user has a municipality). */
   uploadsEnabled: boolean;
+  toolLabels: Record<string, ToolLabel>;
+  /** Shown while the conversation has no visible message (without kickoff). */
+  emptyState?: ReactNode;
+  /** Prompts offered under the empty state. */
+  suggestions?: string[];
+  /** Send a hidden kickoff once when the conversation is empty. */
+  kickoff?: boolean;
+  /** Tools answered in the browser via `onClientToolCall`. */
+  clientTools?: readonly string[];
+  approvals?: Record<string, ApprovalConfig>;
+  onData?: (part: { type: string; data: unknown }) => void;
+  onTurnFinished?: () => void;
+  onClientToolCall?: (toolName: string, input: unknown) => Promise<unknown>;
+  /** Extra progress shown under a running tool. */
+  toolDetail?: (toolName: string) => ReactNode;
+  footnote?: string;
 }
 
 /** A file attached to the message being written, not sent yet. */
@@ -59,80 +94,145 @@ function tileState(
   return infos[uploadId]?.status ?? "processing";
 }
 
-function suggestions(year: number): string[] {
-  return [
-    `Co už o roce ${year} víme?`,
-    `Stáhni veřejné údaje za rok ${year}`,
-    "Chci doplnit, co se v obci dělo",
-    "Napiš celou kroniku",
-  ];
+type MessagePart = UIMessage["parts"][number];
+
+type ToolPart = Extract<MessagePart, { toolCallId: string }>;
+
+function toolFailed(part: ToolPart): boolean {
+  if (part.state === "output-error") return true;
+  if (part.state !== "output-available") return false;
+  const output = part.output as
+    | { ok?: boolean; success?: boolean; error?: unknown }
+    | undefined;
+  return (
+    output?.ok === false ||
+    output?.success === false ||
+    (output?.ok === undefined && typeof output?.error === "string")
+  );
 }
 
-type MessagePart = ChronicleUIMessage["parts"][number];
+function StatusLine({
+  icon,
+  text,
+}: {
+  icon: "running" | "done" | "failed" | "none";
+  text: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      {icon === "running" && (
+        <Loader2 className="text-primary size-4 animate-spin" />
+      )}
+      {icon === "failed" && <AlertTriangle className="size-4 text-amber-600" />}
+      {icon === "done" && <Check className="size-4 text-emerald-700" />}
+      <span>{text}</span>
+    </div>
+  );
+}
 
 function ToolStatus({
   part,
-  fetchLog,
+  labels: allLabels,
+  approval,
+  detail,
+  onApprovalResponse,
 }: {
-  part: MessagePart;
-  fetchLog: { label: string; ok: boolean }[];
+  part: ToolPart;
+  labels: Record<string, ToolLabel>;
+  approval?: ApprovalConfig;
+  detail?: ReactNode;
+  onApprovalResponse: (
+    approvalId: string,
+    approved: boolean,
+    reason?: string,
+  ) => void;
 }) {
-  if (!isToolUIPart(part)) return null;
   const name = getToolName(part);
-  const labels = CHAT_TOOL_LABELS[name] ?? {
-    running: "Pracuji…",
-    done: "Hotovo",
-  };
+  const labels = allLabels[name] ?? { running: "Pracuji…", done: "Hotovo" };
+  const failedText = labels.failed ?? `${labels.done} – nepovedlo se`;
   const running =
-    part.state === "input-streaming" || part.state === "input-available";
-  const output =
-    part.state === "output-available"
-      ? (part.output as { ok?: boolean; success?: boolean } | undefined)
-      : undefined;
-  const failed =
-    part.state === "output-error" ||
-    output?.ok === false ||
-    output?.success === false;
+    part.state === "input-streaming" ||
+    part.state === "input-available" ||
+    (part.state === "approval-responded" && part.approval.approved);
+  const failed = toolFailed(part);
+
+  if (
+    approval &&
+    part.state !== "input-streaming" &&
+    part.state !== "input-available"
+  ) {
+    const denied =
+      part.state === "output-denied" ||
+      (part.state === "approval-responded" && !part.approval.approved);
+    return (
+      <div className="bg-background max-w-md rounded-xl border px-4 py-3.5 shadow-xs">
+        <p className="font-serif text-lg leading-snug font-semibold">
+          {approval.title(part.input)}
+        </p>
+        {part.state === "approval-requested" ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => onApprovalResponse(part.approval.id, true)}
+            >
+              {approval.approveLabel}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                onApprovalResponse(part.approval.id, false, approval.denyReason)
+              }
+            >
+              {approval.denyLabel}
+            </Button>
+          </div>
+        ) : (
+          <div className="text-muted-foreground mt-2 text-sm">
+            {denied ? (
+              <StatusLine icon="none" text={approval.deniedText} />
+            ) : running ? (
+              <StatusLine icon="running" text={labels.running} />
+            ) : failed ? (
+              <StatusLine icon="failed" text={failedText} />
+            ) : (
+              <StatusLine icon="done" text={labels.done} />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="text-muted-foreground flex flex-col gap-1 text-sm">
-      <div className="flex items-center gap-2">
-        {running ? (
-          <Loader2 className="text-primary size-4 animate-spin" />
-        ) : failed ? (
-          <AlertTriangle className="size-4 text-amber-600" />
-        ) : (
-          <Check className="size-4 text-emerald-700" />
-        )}
-        <span>
-          {running
-            ? labels.running
-            : failed
-              ? `${labels.done} – nepovedlo se`
-              : labels.done}
-        </span>
-      </div>
-      {running && name === "fetchPublicData" && fetchLog.length > 0 && (
-        <ul className="ml-6 space-y-0.5 text-xs">
-          {fetchLog.map((f) => (
-            <li key={f.label}>
-              {f.ok ? "Hotovo" : "Nepodařilo se"}: {f.label}
-            </li>
-          ))}
-        </ul>
-      )}
+      <StatusLine
+        icon={running ? "running" : failed ? "failed" : "done"}
+        text={running ? labels.running : failed ? failedText : labels.done}
+      />
+      {running && detail}
     </div>
   );
 }
 
 function MessageView({
   message,
-  fetchLog,
   uploads,
+  toolLabels,
+  approvals,
+  toolDetail,
+  onApprovalResponse,
 }: {
-  message: ChronicleUIMessage;
-  fetchLog: { label: string; ok: boolean }[];
+  message: UIMessage;
   uploads: Record<string, UploadInfo>;
+  toolLabels: Record<string, ToolLabel>;
+  approvals?: Record<string, ApprovalConfig>;
+  toolDetail?: (toolName: string) => ReactNode;
+  onApprovalResponse: (
+    approvalId: string,
+    approved: boolean,
+    reason?: string,
+  ) => void;
 }) {
   if (isHiddenMessage(message)) return null;
 
@@ -181,7 +281,17 @@ function MessageView({
           );
         }
         if (isToolUIPart(part)) {
-          return <ToolStatus key={i} part={part} fetchLog={fetchLog} />;
+          const name = getToolName(part);
+          return (
+            <ToolStatus
+              key={i}
+              part={part}
+              labels={toolLabels}
+              approval={approvals?.[name]}
+              detail={toolDetail?.(name)}
+              onApprovalResponse={onApprovalResponse}
+            />
+          );
         }
         return null;
       })}
@@ -190,13 +300,20 @@ function MessageView({
 }
 
 export function ChatPanel({
-  entryId,
-  year,
+  api,
   initialMessages,
-  fetchLog,
-  onEvent,
-  onTurnFinished,
   uploadsEnabled,
+  toolLabels,
+  emptyState,
+  suggestions = [],
+  kickoff = false,
+  clientTools = [],
+  approvals,
+  onData,
+  onTurnFinished,
+  onClientToolCall,
+  toolDetail,
+  footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -209,29 +326,92 @@ export function ChatPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
 
+  // The chat keeps the callbacks it was created with; read the latest props.
+  const callbacks = useRef({ onData, onTurnFinished, onClientToolCall });
+  useEffect(() => {
+    callbacks.current = { onData, onTurnFinished, onClientToolCall };
+  });
+
   const transport = useMemo(
     () =>
-      new DefaultChatTransport<ChronicleUIMessage>({
-        api: `/api/chronicle/entries/${entryId}/chat`,
+      new DefaultChatTransport<UIMessage>({
+        api,
         prepareSendMessagesRequest: ({ messages }) => ({
           body: { message: messages[messages.length - 1] },
         }),
       }),
-    [entryId],
+    [api],
   );
 
-  const { messages, sendMessage, status, stop, error } =
-    useChat<ChronicleUIMessage>({
-      id: entryId,
-      messages: initialMessages,
-      transport,
-      onData: (part) => {
-        if (part.type === "data-chronicle") {
-          onEvent(part.data as ChronicleEvent);
+  const {
+    messages,
+    sendMessage,
+    regenerate,
+    status,
+    stop,
+    error,
+    addToolOutput,
+    addToolApprovalResponse,
+  } = useChat<UIMessage>({
+    id: api,
+    messages: initialMessages,
+    transport,
+    sendAutomaticallyWhen: ({ messages }) =>
+      shouldSendAutomatically(messages, clientTools),
+    onToolCall: ({ toolCall }) => {
+      const handler = callbacks.current.onClientToolCall;
+      if (toolCall.dynamic || !handler) return;
+      if (!clientTools.includes(toolCall.toolName)) return;
+      // Not awaited: the stream must not wait for the browser.
+      void (async () => {
+        try {
+          const output = await handler(toolCall.toolName, toolCall.input);
+          await addToolOutput({
+            tool: toolCall.toolName,
+            toolCallId: toolCall.toolCallId,
+            output,
+          });
+        } catch (e) {
+          await addToolOutput({
+            state: "output-error",
+            tool: toolCall.toolName,
+            toolCallId: toolCall.toolCallId,
+            errorText: e instanceof Error ? e.message : String(e),
+          });
         }
-      },
-      onFinish: () => onTurnFinished(),
+      })();
+    },
+    onData: (part) => callbacks.current.onData?.(part),
+    onFinish: () => callbacks.current.onTurnFinished?.(),
+  });
+
+  // An empty conversation starts with Dalimil speaking first.
+  const kickedOff = useRef(false);
+  useEffect(() => {
+    if (!kickoff || kickedOff.current || initialMessages.length > 0) return;
+    kickedOff.current = true;
+    sendMessage({
+      parts: [{ type: "data-trigger", data: { kind: "kickoff" } }],
     });
+  }, [kickoff, initialMessages.length, sendMessage]);
+
+  // After a failed turn: an answer the server has not taken yet (an approval
+  // or the browser's location) is sent again as it is; otherwise the last
+  // user message is asked again.
+  const retry = () => {
+    stickToBottom.current = true;
+    if (shouldSendAutomatically(messages, clientTools)) void sendMessage();
+    else void regenerate();
+  };
+
+  const respondToApproval = (
+    approvalId: string,
+    approved: boolean,
+    reason?: string,
+  ) => {
+    stickToBottom.current = true;
+    void addToolApprovalResponse({ id: approvalId, approved, reason });
+  };
 
   const busy = status === "submitted" || status === "streaming";
 
@@ -379,6 +559,7 @@ export function ChatPanel({
   };
 
   const lastIsUser = messages[messages.length - 1]?.role === "user";
+  const visibleCount = messages.filter((m) => !isHiddenMessage(m)).length;
 
   return (
     <div
@@ -421,51 +602,60 @@ export function ChatPanel({
         }}
       >
         <div className="mx-auto flex max-w-2xl flex-col gap-6 px-5 py-6">
-          {messages.length === 0 ? (
+          {visibleCount === 0 && !kickoff ? (
             <div className="pt-[12vh]">
-              <h2 className="font-serif text-2xl font-semibold">
-                Kronika za rok {year}
-              </h2>
-              <p className="text-muted-foreground mt-2 max-w-prose leading-relaxed">
-                Napište, s čím chcete pomoct. Dalimil umí stáhnout veřejné
-                údaje, zeptá se na to, co se v obci dělo, a kroniku sepíše. Text
-                kroniky můžete kdykoli upravit i sami.
-              </p>
-              <div className="mt-6 flex flex-wrap gap-2">
-                {suggestions(year).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => send(s)}
-                    className="hover:bg-accent focus-visible:ring-ring rounded-full border px-3.5 py-1.5 text-sm outline-none focus-visible:ring-2"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              {emptyState}
+              {suggestions.length > 0 && (
+                <div className="mt-6 flex flex-wrap gap-2">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => send(s)}
+                      className="hover:bg-accent focus-visible:ring-ring rounded-full border px-3.5 py-1.5 text-sm outline-none focus-visible:ring-2"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             messages.map((m) => (
               <MessageView
                 key={m.id}
                 message={m}
-                fetchLog={fetchLog}
                 uploads={uploads}
+                toolLabels={toolLabels}
+                approvals={approvals}
+                toolDetail={toolDetail}
+                onApprovalResponse={respondToApproval}
               />
             ))
           )}
 
-          {busy && lastIsUser && (
+          {busy && (lastIsUser || status === "submitted") && (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
               <Loader2 className="size-4 animate-spin" />
               Přemýšlím…
             </div>
           )}
 
-          {error && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              Odpověď se nepodařilo dokončit. Zkontrolujte připojení a zkuste
-              zprávu poslat znovu.
+          {error && !busy && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              <span>{chatErrorText(error)}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-background"
+                onClick={retry}
+              >
+                <RotateCcw />
+                Zkusit znovu
+              </Button>
             </div>
           )}
         </div>
@@ -585,7 +775,7 @@ export function ChatPanel({
           </div>
         </form>
         <p className="text-muted-foreground mx-auto mt-2 max-w-2xl px-2 text-center text-xs">
-          Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.
+          {footnote}
         </p>
       </div>
     </div>

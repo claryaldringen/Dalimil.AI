@@ -2,37 +2,22 @@ import { auth } from "@/infrastructure/auth/auth";
 import { NextResponse } from "next/server";
 
 export default auth((req) => {
-  const { pathname } = req.nextUrl;
+  const { pathname, searchParams } = req.nextUrl;
   const isLoggedIn = !!req.auth;
 
-  // Public routes
+  // Public routes. A session whose user was deleted is sent to
+  // /login?expired=1 and must be able to sign in again there.
   if (pathname.startsWith("/login") || pathname.startsWith("/register")) {
-    if (isLoggedIn) {
-      const onboardingCompleted = req.auth?.user?.onboardingCompleted ?? false;
-      const target = onboardingCompleted ? "/" : "/onboarding";
-      return NextResponse.redirect(new URL(target, req.url));
-    }
-    return NextResponse.next();
-  }
-
-  // Protected routes
-  if (!isLoggedIn) {
-    return NextResponse.redirect(new URL("/login", req.url));
-  }
-
-  const onboardingCompleted = req.auth?.user?.onboardingCompleted ?? false;
-
-  // Onboarding route: redirect away if already completed
-  if (pathname.startsWith("/onboarding")) {
-    if (onboardingCompleted) {
+    if (isLoggedIn && !searchParams.has("expired")) {
       return NextResponse.redirect(new URL("/", req.url));
     }
     return NextResponse.next();
   }
 
-  // All other protected routes: redirect to onboarding if not completed
-  if (!onboardingCompleted) {
-    return NextResponse.redirect(new URL("/onboarding", req.url));
+  // Protected routes. A user without a municipality sets it up with Dalimil
+  // on "/"; the pages that need one redirect there themselves.
+  if (!isLoggedIn) {
+    return NextResponse.redirect(new URL("/login", req.url));
   }
 
   return NextResponse.next();

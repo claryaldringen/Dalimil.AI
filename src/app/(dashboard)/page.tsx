@@ -1,17 +1,47 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
+import { loadSetupConversation } from "@/application/use-cases/run-setup-chat";
 import { WelcomeEmptyState } from "@/components/workspace/welcome-empty-state";
+import { SetupWorkspace } from "@/components/workspace/setup-workspace";
+import {
+  EXPIRED_LOGIN,
+  getCurrentUser,
+  getSetupOpen,
+} from "./require-municipality";
 
 export default async function HomePage() {
-  const session = await auth();
-  if (!session?.user?.municipalityId) redirect("/login");
+  const user = await getCurrentUser();
+  if (!user) redirect(EXPIRED_LOGIN);
+  const container = getContainer();
 
-  const chronicles = await listChronicles(
-    getContainer(),
-    session.user.municipalityId,
-  );
+  if (await getSetupOpen()) {
+    const [messages, municipality] = await Promise.all([
+      loadSetupConversation(container, user.id),
+      user.municipalityId
+        ? container.municipalityRepository.findById(user.municipalityId)
+        : null,
+    ]);
+    return (
+      <SetupWorkspace
+        initialMessages={messages}
+        initialMunicipality={
+          municipality
+            ? {
+                name: municipality.name,
+                district: municipality.district,
+                region: municipality.region,
+                ico: municipality.ico,
+                websiteUrl: municipality.websiteUrl,
+              }
+            : null
+        }
+      />
+    );
+  }
+
+  if (!user.municipalityId) redirect(EXPIRED_LOGIN);
+  const chronicles = await listChronicles(container, user.municipalityId);
   const latest = [...chronicles].sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt),
   )[0];

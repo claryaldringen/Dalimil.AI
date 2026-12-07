@@ -3,7 +3,11 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import type { ChronicleEvent, ChronicleUIMessage } from "@/lib/chronicle-chat";
+import {
+  CHAT_TOOL_LABELS,
+  type ChronicleEvent,
+  type ChronicleUIMessage,
+} from "@/lib/chronicle-chat";
 import { ChatPanel } from "./chat-panel";
 import {
   ChronicleDocument,
@@ -14,6 +18,15 @@ import { SidebarToggle } from "./app-sidebar";
 import { useChronicleList } from "./chronicle-list-context";
 
 type MobileView = "chat" | "chronicle";
+
+function suggestions(year: number): string[] {
+  return [
+    `Co už o roce ${year} víme?`,
+    `Stáhni veřejné údaje za rok ${year}`,
+    "Chci doplnit, co se v obci dělo",
+    "Napiš celou kroniku",
+  ];
+}
 
 export function ChronicleWorkspace({
   initialEntry,
@@ -81,6 +94,26 @@ export function ChronicleWorkspace({
     [refresh],
   );
 
+  const handleData = useCallback(
+    (part: { type: string; data: unknown }) => {
+      if (part.type === "data-chronicle") {
+        handleEvent(part.data as ChronicleEvent);
+      }
+    },
+    [handleEvent],
+  );
+
+  const toolDetail = (toolName: string) =>
+    toolName === "fetchPublicData" && fetchLog.length > 0 ? (
+      <ul className="ml-6 space-y-0.5 text-xs">
+        {fetchLog.map((f) => (
+          <li key={f.label}>
+            {f.ok ? "Hotovo" : "Nepodařilo se"}: {f.label}
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
   const handleTurnFinished = useCallback(() => {
     setGeneration(null);
     setFetchLog([]);
@@ -129,13 +162,26 @@ export function ChronicleWorkspace({
         >
           <div className="h-full w-full">
             <ChatPanel
-              entryId={entry.id}
-              year={entry.year}
+              api={`/api/chronicle/entries/${entry.id}/chat`}
               initialMessages={initialMessages}
-              fetchLog={fetchLog}
-              onEvent={handleEvent}
-              onTurnFinished={handleTurnFinished}
               uploadsEnabled
+              toolLabels={CHAT_TOOL_LABELS}
+              emptyState={
+                <>
+                  <h2 className="font-serif text-2xl font-semibold">
+                    Kronika za rok {entry.year}
+                  </h2>
+                  <p className="text-muted-foreground mt-2 max-w-prose leading-relaxed">
+                    Napište, s čím chcete pomoct. Dalimil umí stáhnout veřejné
+                    údaje, zeptá se na to, co se v obci dělo, a kroniku sepíše.
+                    Text kroniky můžete kdykoli upravit i sami.
+                  </p>
+                </>
+              }
+              suggestions={suggestions(entry.year)}
+              onData={handleData}
+              onTurnFinished={handleTurnFinished}
+              toolDetail={toolDetail}
             />
           </div>
         </section>

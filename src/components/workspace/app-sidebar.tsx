@@ -33,6 +33,11 @@ interface AppSidebarProps {
   userName: string;
   userEmail: string;
   municipalityName: string;
+  /**
+   * The user is still setting up their municipality with Dalimil: there is
+   * nothing to list or create yet. Ends once the first chronicle appears.
+   */
+  setupMode?: boolean;
 }
 
 function initials(name: string): string {
@@ -47,10 +52,12 @@ export function AppSidebar({
   userName,
   userEmail,
   municipalityName,
+  setupMode = false,
 }: AppSidebarProps) {
   const pathname = usePathname();
   const { chronicles, sidebarOpen, setSidebarOpen } = useChronicleList();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const inSetup = setupMode && chronicles.length === 0;
 
   return (
     <>
@@ -90,19 +97,25 @@ export function AppSidebar({
           </Button>
         </div>
 
-        <div className="px-3 pb-2">
-          <Button
-            variant="outline"
-            className="bg-background w-full justify-start gap-2"
-            onClick={() => setDialogOpen(true)}
-          >
-            <Plus />
-            Nová kronika
-          </Button>
-        </div>
+        {!inSetup && (
+          <div className="px-3 pb-2">
+            <Button
+              variant="outline"
+              className="bg-background w-full justify-start gap-2"
+              onClick={() => setDialogOpen(true)}
+            >
+              <Plus />
+              Nová kronika
+            </Button>
+          </div>
+        )}
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-          {chronicles.length === 0 ? (
+          {inSetup ? (
+            <p className="text-muted-foreground px-2 py-3 text-sm leading-relaxed">
+              Kroniky se tu objeví, jakmile s Dalimilem nastavíte vaši obec.
+            </p>
+          ) : chronicles.length === 0 ? (
             <p className="text-muted-foreground px-2 py-3 text-sm">
               Zatím nemáte žádnou kroniku.
             </p>
@@ -170,9 +183,11 @@ export function AppSidebar({
                   <span className="block truncate text-sm font-medium">
                     {userName || userEmail}
                   </span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {municipalityName}
-                  </span>
+                  {municipalityName && (
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {municipalityName}
+                    </span>
+                  )}
                 </span>
                 <ChevronsUpDown className="text-muted-foreground size-4" />
               </button>
@@ -182,28 +197,32 @@ export function AppSidebar({
                 {userEmail}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/events" onClick={() => setSidebarOpen(false)}>
-                  <FolderOpen />
-                  Podklady
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link
-                  href="/municipality"
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  <Building2 />
-                  Nastavení obce
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/admin" onClick={() => setSidebarOpen(false)}>
-                  <Users />
-                  Uživatelé
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {!inSetup && (
+                <>
+                  <DropdownMenuItem asChild>
+                    <Link href="/events" onClick={() => setSidebarOpen(false)}>
+                      <FolderOpen />
+                      Podklady
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link
+                      href="/municipality"
+                      onClick={() => setSidebarOpen(false)}
+                    >
+                      <Building2 />
+                      Nastavení obce
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/admin" onClick={() => setSidebarOpen(false)}>
+                      <Users />
+                      Uživatelé
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem
                 onSelect={() => signOut({ callbackUrl: "/login" })}
               >
@@ -215,7 +234,9 @@ export function AppSidebar({
         </div>
       </aside>
 
-      <NewChronicleDialog open={dialogOpen} onOpenChange={setDialogOpen} />
+      {!inSetup && (
+        <NewChronicleDialog open={dialogOpen} onOpenChange={setDialogOpen} />
+      )}
     </>
   );
 }

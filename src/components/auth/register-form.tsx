@@ -73,8 +73,8 @@ export function RegisterForm({ invite }: { invite: RegisterInvite | null }) {
       return;
     }
 
-    // Sign the new user in right away. The proxy then sends them to
-    // onboarding, or straight to the chronicles when they were invited.
+    // Sign the new user in right away. Dalimil then sets up their
+    // municipality in the chat, or invited users go straight to the chronicles.
     const result = await signIn("credentials", {
       email: data.email,
       password: data.password,
