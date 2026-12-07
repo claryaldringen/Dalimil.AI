@@ -8,4 +8,6 @@ export interface AresSearchResult {
 
 export interface AresService {
   searchMunicipalities(query: string): Promise<AresSearchResult[]>;
+  /** The municipality with this IČO, or null (unknown or not a municipality). */
+  findMunicipalityByIco(ico: string): Promise<AresSearchResult | null>;
 }

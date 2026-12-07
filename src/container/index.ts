@@ -13,6 +13,7 @@ import { ChronicleMessageRepositoryImpl } from "@/infrastructure/database/reposi
 import { SetupMessageRepositoryImpl } from "@/infrastructure/database/repositories/setup-message-repository-impl";
 import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
 import { AresServiceImpl } from "@/infrastructure/ares/ares-service-impl";
+import { NominatimGeocodingService } from "@/infrastructure/geocoding/nominatim-geocoding-service";
 import { WebsiteDiscoveryServiceImpl } from "@/infrastructure/scraping/website-discovery-service-impl";
 import { CrawlerServiceImpl } from "@/infrastructure/scraping/crawler-service-impl";
 import { ContentExtractorServiceImpl } from "@/infrastructure/scraping/content-extractor-service-impl";
@@ -48,6 +49,7 @@ import type { SetupMessageRepository } from "@/domain/repositories/setup-message
 import type {
   AiService,
   AresService,
+  ReverseGeocodingService,
   WebsiteDiscoveryService,
   CrawlerService,
   ContentExtractorService,
@@ -83,6 +85,7 @@ export interface Container {
   setupMessageRepository: SetupMessageRepository;
   aiService: AiService;
   aresService: AresService;
+  reverseGeocodingService: ReverseGeocodingService;
   websiteDiscoveryService: WebsiteDiscoveryService;
   crawlerService: CrawlerService;
   contentExtractorService: ContentExtractorService;
@@ -124,6 +127,7 @@ export function getContainer(): Container {
       setupMessageRepository: new SetupMessageRepositoryImpl(db),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
+      reverseGeocodingService: new NominatimGeocodingService(),
       websiteDiscoveryService: new WebsiteDiscoveryServiceImpl(),
       crawlerService: new CrawlerServiceImpl(),
       contentExtractorService: new ContentExtractorServiceImpl(),

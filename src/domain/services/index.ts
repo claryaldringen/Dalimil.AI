@@ -6,6 +6,10 @@ export type {
 } from "./ai-service";
 export type { AresService, AresSearchResult } from "./ares-service";
 export type {
+  PlaceInfo,
+  ReverseGeocodingService,
+} from "./reverse-geocoding-service";
+export type {
   WebsiteDiscoveryService,
   ScrapedMunicipalityData,
   ScrapedNewsItem,
