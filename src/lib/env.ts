@@ -8,6 +8,8 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: z.string().optional(),
     OPENAI_API_KEY: z.string().optional(),
     CRON_SECRET: z.string().optional(),
+    /** Shown to users who hit a limit; optional. */
+    SUPPORT_EMAIL: z.string().optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     BANKID_CLIENT_ID: z.string().optional(),
@@ -31,6 +33,7 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     CRON_SECRET: process.env.CRON_SECRET,
+    SUPPORT_EMAIL: process.env.SUPPORT_EMAIL,
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     BANKID_CLIENT_ID: process.env.BANKID_CLIENT_ID,
