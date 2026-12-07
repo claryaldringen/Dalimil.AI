@@ -135,6 +135,7 @@ export function ChronicleWorkspace({
               fetchLog={fetchLog}
               onEvent={handleEvent}
               onTurnFinished={handleTurnFinished}
+              uploadsEnabled
             />
           </div>
         </section>
