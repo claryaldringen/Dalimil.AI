@@ -1,17 +1,26 @@
-/** Local fallback when no API key is configured (see getDefaultAiModelId). */
-export const DEFAULT_AI_MODEL_ID = "ollama:qwen2.5:14b";
+/** Model for conversations: the setup chat and the chronicle chat. */
+export const CHAT_MODEL_ID = "anthropic:claude-haiku-5-5";
 
+/** Model for background helper tasks that extract rather than write. */
+export const HELPER_MODEL_ID = "anthropic:claude-haiku-5-5";
+
+/** Model that writes chronicle text when a municipality has not chosen one. */
+export const DEFAULT_WRITING_MODEL_ID = "anthropic:claude-sonnet-5-5";
+
+/** Choices for the municipality's writing model. */
 export const AI_MODEL_OPTIONS = [
   {
-    value: "anthropic:claude-sonnet-4-20250514",
-    label: "Claude Sonnet 4 (doporučeno)",
+    value: "anthropic:claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5 (doporučeno)",
   },
   {
-    value: "anthropic:claude-haiku-4-5-20251001",
-    label: "Claude Haiku 4.5 (rychlejší)",
+    value: "anthropic:claude-opus-5-5",
+    label: "Claude Opus 5.5 (nejkvalitnější, dražší)",
+  },
+  {
+    value: "anthropic:claude-haiku-5-5",
+    label: "Claude Haiku 5.5 (nejlevnější)",
   },
   { value: "openai:gpt-4o", label: "GPT-4o" },
   { value: "openai:gpt-4o-mini", label: "GPT-4o Mini (ekonomický)" },
-  { value: "ollama:qwen2.5:14b", label: "Qwen 2.5 14B (lokální)" },
-  { value: "ollama:llama3.1", label: "Llama 3.1 8B (lokální)" },
 ] as const;

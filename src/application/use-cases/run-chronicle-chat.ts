@@ -14,7 +14,7 @@ import {
 import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { listSections } from "@/lib/markdown-sections";
-import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { CHAT_MODEL_ID } from "@/lib/constants";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
@@ -116,7 +116,7 @@ export async function runChronicleChat(
     styleReference,
     municipalitySummary: municipality.context?.summary ?? null,
   });
-  const modelId = municipality.aiModelId ?? getDefaultAiModelId();
+  const modelId = CHAT_MODEL_ID;
   const modelMessages = await convertToModelMessages(messages);
 
   return createUIMessageStream<ChronicleUIMessage>({

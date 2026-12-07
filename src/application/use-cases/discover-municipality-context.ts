@@ -6,7 +6,7 @@ import type { ChmuService } from "@/domain/services/chmu-service";
 import type { MunicipalityContext } from "@/domain/value-objects/municipality-context";
 import type { KnowledgeItem } from "@/domain/entities/knowledge-item";
 import { lookupMunicipalityCode } from "@/infrastructure/csu-elections/lookup-municipality-code";
-import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { HELPER_MODEL_ID } from "@/lib/constants";
 
 interface Dependencies {
   municipalityRepository: MunicipalityRepository;
@@ -135,7 +135,7 @@ export async function discoverMunicipalityContext(
     await deps.municipalityRepository.findById(municipalityId);
   if (!municipality) return;
 
-  const modelId = municipality.aiModelId ?? getDefaultAiModelId();
+  const modelId = HELPER_MODEL_ID;
 
   try {
     await deps.municipalityRepository.update(municipalityId, {

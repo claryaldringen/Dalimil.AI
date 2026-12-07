@@ -60,8 +60,9 @@ const model = new MockLanguageModelV3({
   doStream: async () => steps()[streamCall++],
 });
 
+const languageModel = vi.fn(() => model);
 vi.mock("@/infrastructure/ai/provider-registry", () => ({
-  registry: { languageModel: () => model },
+  registry: { languageModel },
 }));
 
 const { runChronicleChat } = await import("../run-chronicle-chat");
@@ -189,6 +190,9 @@ describe("runChronicleChat", () => {
         (p) => p.type === "text" && p.text === "Úvod jsem upravil.",
       ),
     ).toBe(true);
+
+    // The conversation runs on Haiku, whatever model writes the text.
+    expect(languageModel).toHaveBeenCalledWith("anthropic:claude-haiku-5-5");
 
     // A preparation was created for the chronicle.
     expect(entry.preparationId).toBe("prep-1");

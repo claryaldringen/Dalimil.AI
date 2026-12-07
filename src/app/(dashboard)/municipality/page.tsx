@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
-import { DEFAULT_AI_MODEL_ID, AI_MODEL_OPTIONS } from "@/lib/constants";
+import { DEFAULT_WRITING_MODEL_ID, AI_MODEL_OPTIONS } from "@/lib/constants";
 
 function formatJsonForDisplay(raw: string | null): string {
   if (!raw) return "";
@@ -179,7 +179,7 @@ export default function MunicipalityPage() {
   const [contextDetail, setContextDetail] = useState<string | null>(null);
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [munipolisSlug, setMunipolisSlug] = useState("");
-  const [aiModelId, setAiModelId] = useState(DEFAULT_AI_MODEL_ID);
+  const [aiModelId, setAiModelId] = useState<string>(DEFAULT_WRITING_MODEL_ID);
   const [hasStyleReference, setHasStyleReference] = useState(false);
   const [chronicleStyleText, setChronicleStyleText] = useState<string | null>(
     null,
@@ -273,7 +273,9 @@ export default function MunicipalityPage() {
       setWebsiteUrl(municipality.websiteUrl ?? "");
       setMunipolisSlug(municipality.munipolisSlug ?? "");
       setAiModelId(
-        municipality.aiModelId ?? defaultAiModelId ?? DEFAULT_AI_MODEL_ID,
+        AI_MODEL_OPTIONS.some((o) => o.value === municipality.aiModelId)
+          ? municipality.aiModelId!
+          : (defaultAiModelId ?? DEFAULT_WRITING_MODEL_ID),
       );
       setHasStyleReference(!!municipality.chronicleStyleText);
       setChronicleStyleText(municipality.chronicleStyleText);
@@ -833,7 +835,9 @@ export default function MunicipalityPage() {
                   </p>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="aiModelId">AI Model</Label>
+                  <Label htmlFor="aiModelId">
+                    Model pro psaní textu kroniky
+                  </Label>
                   <Select value={aiModelId} onValueChange={setAiModelId}>
                     <SelectTrigger id="aiModelId" className="w-full">
                       <SelectValue placeholder="Vyberte AI model" />

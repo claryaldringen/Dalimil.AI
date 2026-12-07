@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { isAiConfigured, resolveWritingModelId } from "@/lib/ai-models";
 
 export async function GET() {
   const session = await auth();
@@ -21,19 +21,12 @@ export async function GET() {
     session.user.municipalityId,
   );
 
-  const modelId = municipality?.aiModelId ?? getDefaultAiModelId();
+  // Conversations always need Claude; an OpenAI writing model also needs its key.
+  const modelId = resolveWritingModelId(municipality?.aiModelId);
   const provider = modelId.split(":")[0];
+  const configured =
+    isAiConfigured() &&
+    (provider !== "openai" || Boolean(process.env.OPENAI_API_KEY?.trim()));
 
-  const hasKey =
-    provider === "anthropic"
-      ? !!process.env.ANTHROPIC_API_KEY
-      : provider === "openai"
-        ? !!process.env.OPENAI_API_KEY
-        : !!(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
-
-  return NextResponse.json({
-    configured: hasKey,
-    provider: provider || null,
-    model: modelId || null,
-  });
+  return NextResponse.json({ configured, provider, model: modelId });
 }

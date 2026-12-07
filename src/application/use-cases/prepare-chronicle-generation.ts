@@ -2,7 +2,7 @@ import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-e
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { GenerateDraftInput as AiDraftInput } from "@/domain/services/ai-service";
-import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { resolveWritingModelId } from "@/lib/ai-models";
 
 interface PrepareGenerationDeps {
   chronicleEntryRepository: ChronicleEntryRepository;
@@ -53,7 +53,7 @@ export async function prepareChronicleGeneration(
     throw new Error("No knowledge items selected");
   }
 
-  const modelId = municipality.aiModelId ?? getDefaultAiModelId();
+  const modelId = resolveWritingModelId(municipality.aiModelId);
 
   let existingContent: string | undefined;
   if (input.chronicleEntryId) {

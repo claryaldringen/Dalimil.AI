@@ -4,7 +4,7 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { DocumentExtractorService } from "@/domain/services/document-extractor-service";
 import type { DocumentProcessorService } from "@/domain/services/document-processor-service";
 import type { FileStorageService } from "@/domain/services/file-storage-service";
-import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { HELPER_MODEL_ID } from "@/lib/constants";
 
 interface ProcessUploadDeps {
   uploadRepository: UploadRepository;
@@ -49,10 +49,7 @@ export async function processUpload(
     await deps.uploadRepository.update(uploadId, {
       processingStep: "analyzing",
     });
-    const municipality = await deps.municipalityRepository.findById(
-      upload.municipalityId,
-    );
-    const modelId = municipality?.aiModelId ?? getDefaultAiModelId();
+    const modelId = HELPER_MODEL_ID;
 
     try {
       const result = await deps.documentProcessorService.processDocument(

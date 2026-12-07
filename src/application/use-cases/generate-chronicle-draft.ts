@@ -4,7 +4,7 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { AiGenerationRepository } from "@/domain/repositories/ai-generation-repository";
 import type { AiService } from "@/domain/services/ai-service";
 import type { GenerateDraftInput as AiDraftInput } from "@/domain/services/ai-service";
-import { getDefaultAiModelId } from "@/lib/default-ai-model";
+import { resolveWritingModelId } from "@/lib/ai-models";
 
 interface GenerateDraftDeps {
   chronicleEntryRepository: ChronicleEntryRepository;
@@ -45,7 +45,7 @@ export async function generateChronicleDraft(
     throw new Error("No knowledge items selected");
   }
 
-  const modelId = municipality.aiModelId ?? getDefaultAiModelId();
+  const modelId = resolveWritingModelId(municipality.aiModelId);
 
   // Get existing content if editing — also verify the entry belongs to this municipality
   let existingContent: string | undefined;
