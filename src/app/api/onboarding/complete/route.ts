@@ -3,9 +3,7 @@ import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { completeOnboardingSchema } from "@/application/validators/onboarding";
 import { completeOnboarding } from "@/application/use-cases/complete-onboarding";
-import { startCrawl } from "@/application/use-cases/start-crawl";
-import { executeCrawl } from "@/application/use-cases/execute-crawl";
-import { discoverMunicipalityContext } from "@/application/use-cases/discover-municipality-context";
+import { startMunicipalityBackgroundWork } from "@/application/use-cases/start-municipality-background-work";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -42,58 +40,12 @@ export async function POST(request: Request) {
     parsed.data,
   );
 
-  // Start a full crawl in the background after onboarding
-  try {
-    const job = await startCrawl(
-      {
-        municipalityRepository: container.municipalityRepository,
-        crawlJobRepository: container.crawlJobRepository,
-      },
-      municipalityId,
-      session.user.id,
-      "onboarding",
-      { maxDepth: 3, maxPages: 200 },
-    );
-
-    after(async () => {
-      await executeCrawl(
-        {
-          crawlJobRepository: container.crawlJobRepository,
-          crawledPageRepository: container.crawledPageRepository,
-          municipalityRepository: container.municipalityRepository,
-          knowledgeItemRepository: container.knowledgeItemRepository,
-          userRepository: container.userRepository,
-          crawlerService: container.crawlerService,
-          contentExtractorService: container.contentExtractorService,
-          categorizerService: container.categorizerService,
-          councilExtractorService: container.councilExtractorService,
-        },
-        job.id,
-      );
-    });
-  } catch {
-    // Crawl failure shouldn't block onboarding completion
-  }
-
-  // Discover municipality context from Wikipedia in the background
-  const userId = session.user.id;
-  after(async () => {
-    try {
-      await discoverMunicipalityContext(
-        {
-          municipalityRepository: container.municipalityRepository,
-          knowledgeItemRepository: container.knowledgeItemRepository,
-          municipalitySourceRepository: container.municipalitySourceRepository,
-          contextDiscoveryService: container.contextDiscoveryService,
-          chmuService: container.chmuService,
-        },
-        municipalityId,
-        userId,
-      );
-    } catch {
-      // Context discovery failure shouldn't block onboarding
-    }
-  });
+  await startMunicipalityBackgroundWork(
+    container,
+    municipalityId,
+    session.user.id,
+    (task) => after(task),
+  );
 
   return NextResponse.json({ success: true });
 }
