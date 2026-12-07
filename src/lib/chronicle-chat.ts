@@ -5,6 +5,7 @@
  * `data-chronicle` parts that drive the live chronicle column on the right.
  */
 import type { UIMessage } from "ai";
+import type { ChatDataParts } from "./chat-parts";
 
 export type ChronicleEvent =
   /** The AI started (re)generating the chronicle or some of its sections. */
@@ -27,7 +28,7 @@ export type ChronicleEvent =
 
 export type ChronicleUIMessage = UIMessage<
   never,
-  { chronicle: ChronicleEvent }
+  { chronicle: ChronicleEvent } & ChatDataParts
 >;
 
 /** Czech labels for chat tool calls shown in the conversation. */

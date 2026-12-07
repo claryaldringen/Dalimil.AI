@@ -5,7 +5,6 @@
  */
 
 import {
-  convertToModelMessages,
   createIdGenerator,
   createUIMessageStream,
   stepCountIs,
@@ -21,6 +20,8 @@ import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
 import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools";
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
+import { toModelMessages } from "@/application/chat/to-model-messages";
+import { createUploadDescriber } from "@/application/chat/describe-uploads";
 import { NotFoundError } from "@/domain/errors";
 
 const MAX_AGENT_STEPS = 12;
@@ -117,31 +118,35 @@ export async function runChronicleChat(
     municipalitySummary: municipality.context?.summary ?? null,
   });
   const modelId = CHAT_MODEL_ID;
-  const modelMessages = await convertToModelMessages(messages);
+  const describeUploads = createUploadDescriber(
+    container,
+    input.municipalityId,
+  );
 
   return createUIMessageStream<ChronicleUIMessage>({
     originalMessages: messages,
     generateId: generateMessageId,
-    execute: ({ writer }) => {
+    execute: async ({ writer }) => {
+      const tools = buildChronicleChatTools({
+        entryId: entry.id,
+        municipalityId: input.municipalityId,
+        userId: input.userId,
+        year: entry.year,
+        period: entry.period,
+        preparationId,
+        writingModelId: resolveWritingModelId(municipality.aiModelId),
+        municipalityName: municipality.name,
+        styleReference,
+        municipalityContext: municipality.context?.summary ?? null,
+        container,
+        writer,
+      });
       const result = streamText({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         model: registry.languageModel(modelId as any),
         system,
-        messages: modelMessages,
-        tools: buildChronicleChatTools({
-          entryId: entry.id,
-          municipalityId: input.municipalityId,
-          userId: input.userId,
-          year: entry.year,
-          period: entry.period,
-          preparationId,
-          writingModelId: resolveWritingModelId(municipality.aiModelId),
-          municipalityName: municipality.name,
-          styleReference,
-          municipalityContext: municipality.context?.summary ?? null,
-          container,
-          writer,
-        }),
+        messages: await toModelMessages(messages, { tools, describeUploads }),
+        tools,
         stopWhen: stepCountIs(MAX_AGENT_STEPS),
         abortSignal: input.abortSignal,
         maxRetries: 2,

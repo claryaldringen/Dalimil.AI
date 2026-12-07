@@ -1,0 +1,158 @@
+import { describe, it, expect } from "vitest";
+import { tool, type UIMessage } from "ai";
+import { z } from "zod";
+import { toModelMessages } from "../to-model-messages";
+
+const chronicleTools = {
+  readChronicle: tool({
+    description: "Read",
+    inputSchema: z.object({}),
+    execute: async () => ({ ok: true }),
+  }),
+};
+
+const describeUploads = async (ids: string[]) =>
+  new Map(ids.map((id) => [id, `Note for ${id}`]));
+
+describe("toModelMessages", () => {
+  it("turns attachment references into notes", async () => {
+    const messages = [
+      {
+        id: "m1",
+        role: "user",
+        parts: [
+          { type: "text", text: "Tady jsou zpravodaje." },
+          {
+            type: "data-attachments",
+            data: {
+              files: [
+                {
+                  uploadId: "up1",
+                  fileName: "a.pdf",
+                  mimeType: "application/pdf",
+                  fileSize: 1,
+                },
+                {
+                  uploadId: "up2",
+                  fileName: "b.pdf",
+                  mimeType: "application/pdf",
+                  fileSize: 1,
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+
+    expect(result).toHaveLength(1);
+    const text = JSON.stringify(result[0].content);
+    expect(text).toContain("Tady jsou zpravodaje.");
+    expect(text).toContain("Note for up1");
+    expect(text).toContain("Note for up2");
+  });
+
+  it("turns a kickoff trigger into an instruction", async () => {
+    const messages = [
+      {
+        id: "k",
+        role: "user",
+        parts: [{ type: "data-trigger", data: { kind: "kickoff" } }],
+      },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+    expect(JSON.stringify(result)).toContain(
+      "[The user has just opened Dalimil. Greet them and begin.]",
+    );
+  });
+
+  it("lists the files of an uploads-processed trigger", async () => {
+    const messages = [
+      {
+        id: "t",
+        role: "user",
+        parts: [
+          {
+            type: "data-trigger",
+            data: { kind: "uploads-processed", uploadIds: ["up1"] },
+          },
+        ],
+      },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+    const text = JSON.stringify(result);
+    expect(text).toContain("[These files have finished processing:]");
+    expect(text).toContain("Note for up1");
+  });
+
+  it("drops tool parts of tools this chat does not have", async () => {
+    const messages = [
+      { id: "u", role: "user", parts: [{ type: "text", text: "Ano" }] },
+      {
+        id: "a",
+        role: "assistant",
+        parts: [
+          { type: "step-start" },
+          {
+            type: "tool-confirmMunicipality",
+            toolCallId: "c1",
+            state: "output-available",
+            input: { ico: "00248363" },
+            output: { ok: true },
+          },
+          { type: "text", text: "Obec je nastavená." },
+        ],
+      },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+    const text = JSON.stringify(result);
+    expect(text).not.toContain("confirmMunicipality");
+    expect(text).not.toContain("tool-call");
+    expect(text).toContain("Obec je nastavená.");
+    expect(result.some((m) => m.role === "tool")).toBe(false);
+  });
+
+  it("drops an assistant message left without content", async () => {
+    const messages = [
+      { id: "u", role: "user", parts: [{ type: "text", text: "Ano" }] },
+      {
+        id: "a",
+        role: "assistant",
+        parts: [
+          { type: "step-start" },
+          {
+            type: "tool-requestLocation",
+            toolCallId: "c1",
+            state: "output-available",
+            input: {},
+            output: { error: "denied" },
+          },
+        ],
+      },
+      { id: "u2", role: "user", parts: [{ type: "text", text: "Kaliště" }] },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+    expect(result.map((m) => m.role)).toEqual(["user", "user"]);
+  });
+});
