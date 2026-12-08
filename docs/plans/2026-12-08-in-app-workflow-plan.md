@@ -15,7 +15,7 @@
 - Work on `master`, commit per task, `git push origin master`; never force-push. Commit messages in English, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Code, comments and model prompts in English; everything the user sees in Czech, formal "vy"; Czech text uses the en dash "–" with spaces, never "—".
 - Models (`src/lib/constants.ts`, `src/lib/ai-models.ts`): the chat runs on `CHAT_MODEL_ID` (Haiku); planning and writing on `resolveWritingModelId(municipality.aiModelId)`; reading an older chronicle on `HELPER_MODEL_ID` (as `/api/municipality/style-reference` does today).
-- **No paid model calls** while building or testing: every test uses fakes or `MockLanguageModelV3`; never send a message through the app's chat. A real run of the planner and writer needs Martin's consent (he wants to debug on his Claude Code subscription first).
+- **No paid model calls** while building or testing: every test uses fakes or `MockLanguageModelV3`; the app is run end to end only on simulated models (Task 0, answered by subagents on Martin's Claude Code subscription, which he allowed). A run on the real API key needs Martin's consent.
 - "Write the chronicle" fills the chapters that have no text yet; a chapter that already has text is rewritten only when the user names it (spec, workflow step 5).
 - The AI changes the chronicle text only when the user asked; writing the agreed outline counts as asked (spec, anti-goals).
 - An older chronicle is never a material for this year (spec, anti-goals).
@@ -31,6 +31,182 @@
 - The user says a file is the older chronicle while it is still being processed, or the file has no readable text → a clear Czech refusal, no template saved, no materials deleted. Tests: Task 5 `refuses while the file is still processing`, `refuses a file without readable text`.
 - Writing stops midway (the user closes the tab, the network drops) → chapters already written stay, no half-written chapter is saved, no further model calls. Test: Task 3 `stops when aborted and saves no partial chapter`.
 - A chronicle with hand-written text but no `#` chapters → "write" first lays the template chapters out under that text and keeps it. Test: Task 3 `applies the template chapters to a text without chapters`.
+
+---
+
+### Task 0: Simulated models for development
+
+Every model call of the app goes through `registry.languageModel(id)` (`src/infrastructure/ai/provider-registry.ts`). With `SIMULATE_MODELS=1` outside production, the registry hands out a simulated model instead: it writes each request to a file and waits for the answer file. During development the answer is written by a Claude Code subagent on the matching model (Haiku for the chat and helper calls, Sonnet for writing), so the app can be run end to end on Martin's subscription without spending the API key (Martin's suggestion, 2026-12-08).
+
+**Files:**
+
+- Create: `src/infrastructure/ai/simulated-model.ts`, `docs/dev/simulated-models.md`
+- Modify: `src/infrastructure/ai/provider-registry.ts`, `src/lib/env.ts` (`SIMULATE_MODELS: z.enum(["0", "1"]).optional()`), `.gitignore` (`/.dev-model/`), `CLAUDE.md` (one line under "Vývoj")
+- Test: `src/infrastructure/ai/__tests__/simulated-model.test.ts`
+
+**Interfaces:**
+
+- Produces:
+  ```ts
+  export const SIMULATED_MODEL_DIR = ".dev-model"; // requests/, responses/, files/, done/
+  export interface SimulatedRequest {
+    id: string;
+    modelId: string;
+    createdAt: string;
+    prompt: unknown; // LanguageModelV3Prompt as given; file parts' data replaced by { path } under files/
+    tools: { name: string; description?: string; inputSchema: unknown }[];
+    toolChoice: unknown;
+    responseFormat: unknown; // { type: "json", schema } for structured output
+    maxOutputTokens?: number;
+  }
+  export interface SimulatedResponse {
+    text?: string;
+    toolCalls?: { toolName: string; input: unknown }[];
+  }
+  export function createSimulatedModel(
+    modelId: string,
+    options?: { dir?: string; pollMs?: number; timeoutMs?: number },
+  ): LanguageModelV3;
+  export function shouldSimulateModels(env: {
+    SIMULATE_MODELS?: string;
+    NODE_ENV?: string;
+  }): boolean; // "1" and NODE_ENV !== "production"
+  ```
+
+Behaviour: `doGenerate` writes `requests/<id>.json` atomically (temp file + rename), polls `responses/<id>.json` every `pollMs` (default 500) up to `timeoutMs` (default 15 min), then moves both files to `done/` and returns a text part (when `text`) and one `tool-call` part per `toolCalls` item (`toolCallId` `call_<id>_<n>`, `input` as a JSON string); finish reason tool-calls when there are tool calls, otherwise stop; zero usage. `doStream` returns the same as one stream (stream-start, one text delta, the tool calls, finish). An aborted call removes its request file and rejects with the abort error; a timeout rejects with `Simulated model ${modelId} did not answer within ${timeoutMs} ms.`; a response that is not valid JSON rejects naming the file. In `provider-registry.ts`, when `shouldSimulateModels(process.env)` is true, register a provider under `anthropic` and under `openai` whose `languageModel(id)` returns `createSimulatedModel("<provider>:<id>")`: the real providers are then never asked.
+
+`docs/dev/simulated-models.md` holds how to run it (`ANTHROPIC_API_KEY= OPENAI_API_KEY= SIMULATE_MODELS=1 yarn dev`, so no real call is even possible) and the brief for the answering subagent, verbatim:
+
+> You stand in for the language model `<modelId>` that the Dalimil app is calling during development. Read `<dir>/requests/<id>.json`: it holds exactly what the API would get – `prompt` (system, user, assistant and tool messages in order), `tools` (name, description and JSON schema of each tool's input), `toolChoice` and `responseFormat`. Answer exactly as that model would at this point of the conversation: follow the system prompt, use only what is in the request (attached files are listed under `path` – read them; read nothing else, no code, no web), and keep the length the model would write. To call tools, put them in `toolCalls` with an input that matches the tool's schema; their results come in a later request. When `responseFormat.type` is `json`, `text` must be only JSON matching the schema. Write `{"text": "…", "toolCalls": [{"toolName": "…", "input": {…}}]}` to `<dir>/responses/<id>.json.tmp`, rename it to `<id>.json`, and stop.
+
+The responder is the session that runs the dev server: it watches `requests/` and starts one fresh subagent per request with this brief, on Haiku for `claude-haiku*` ids, on Sonnet for `claude-sonnet*` and OpenAI ids, on Opus for `claude-opus*`.
+
+- [ ] **Step 1: Write the failing tests** (temp dir per test; a helper `answer(dir, response)` waits for the first file in `requests/` and writes the response for it)
+
+```ts
+it("writes the request and returns the text answer", async () => {
+  const model = createSimulatedModel("anthropic:claude-haiku-x", {
+    dir,
+    pollMs: 10,
+  });
+  const done = generateText({ model, system: "Jsi Dalimil.", prompt: "Ahoj" });
+  const req = await answer(dir, { text: "Dobrý den." });
+  expect(req.modelId).toBe("anthropic:claude-haiku-x");
+  expect(JSON.stringify(req.prompt)).toContain("Jsi Dalimil.");
+  expect((await done).text).toBe("Dobrý den.");
+  expect(readdirSync(join(dir, "done"))).toHaveLength(2);
+});
+
+it("answers with tool calls the app then runs", async () => {
+  const saveFacts = tool({
+    description: "Saves facts",
+    inputSchema: z.object({ fact: z.string() }),
+    execute: async () => ({ ok: true }),
+  });
+  const done = generateText({
+    model,
+    tools: { saveFacts },
+    prompt: "Ulož fakt",
+  });
+  const req = await answer(dir, {
+    toolCalls: [{ toolName: "saveFacts", input: { fact: "Nová škola" } }],
+  });
+  expect(req.tools.map((t) => t.name)).toEqual(["saveFacts"]);
+  const result = await done;
+  expect(result.toolCalls[0]).toMatchObject({
+    toolName: "saveFacts",
+    input: { fact: "Nová škola" },
+  });
+});
+
+it("streams the answer", async () => {
+  const result = streamText({ model, prompt: "Ahoj" });
+  await answer(dir, { text: "Dobrý den." });
+  expect(await result.text).toBe("Dobrý den.");
+});
+
+it("answers a structured request with JSON", async () => {
+  const done = generateText({
+    model,
+    prompt: "Plán",
+    output: Output.object({ schema: z.object({ n: z.number() }) }),
+  });
+  const req = await answer(dir, { text: '{"n": 3}' });
+  expect(req.responseFormat).toMatchObject({ type: "json" });
+  expect((await done).output).toEqual({ n: 3 });
+});
+
+it("saves attached files for the answering model", async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const done = generateText({
+    model,
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "file", data: bytes, mediaType: "image/png" }],
+      },
+    ],
+  });
+  const req = await answer(dir, { text: "Obrázek." });
+  const path = JSON.stringify(req.prompt).match(/"path":"([^"]+)"/)![1];
+  expect(new Uint8Array(readFileSync(path))).toEqual(bytes);
+  await done;
+});
+
+it("stops waiting when aborted", async () => {
+  const controller = new AbortController();
+  const done = generateText({
+    model,
+    prompt: "Ahoj",
+    abortSignal: controller.signal,
+    maxRetries: 0,
+  });
+  await waitForRequest(dir);
+  controller.abort();
+  await expect(done).rejects.toThrow();
+  expect(readdirSync(join(dir, "requests"))).toEqual([]);
+});
+
+it("gives up after the timeout", async () => {
+  const quick = createSimulatedModel("anthropic:claude-haiku-x", {
+    dir,
+    pollMs: 5,
+    timeoutMs: 50,
+  });
+  await expect(
+    generateText({ model: quick, prompt: "Ahoj", maxRetries: 0 }),
+  ).rejects.toThrow("did not answer within 50 ms");
+});
+
+it("simulates only when asked and never in production", () => {
+  expect(
+    shouldSimulateModels({ SIMULATE_MODELS: "1", NODE_ENV: "development" }),
+  ).toBe(true);
+  expect(
+    shouldSimulateModels({ SIMULATE_MODELS: "1", NODE_ENV: "production" }),
+  ).toBe(false);
+  expect(shouldSimulateModels({ NODE_ENV: "development" })).toBe(false);
+});
+```
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `yarn test src/infrastructure/ai/__tests__/simulated-model.test.ts`
+Expected: FAIL – module `simulated-model` not found.
+
+- [ ] **Step 3: Implement `simulated-model.ts`, the registry switch, the env entry, `.gitignore`, `docs/dev/simulated-models.md` and the CLAUDE.md line**
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `yarn test src/infrastructure/ai`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/infrastructure/ai src/lib/env.ts .gitignore docs/dev CLAUDE.md
+git commit -m "feat: simulated models for development – answered from files instead of the API"
+```
 
 ---
 
@@ -1070,6 +1246,28 @@ git commit -m "chore: drop chronicle preparations – nothing reads the curator 
 
 ---
 
+### Task 10: End-to-end run on simulated models
+
+No code; the executor runs the app the way Martin will and fixes what breaks (each fix test-first, in the task that owns the code, committed separately).
+
+- [ ] **Step 1: Restart the dev server with simulated models**
+
+Stop the running dev server and start it again as `ANTHROPIC_API_KEY= OPENAI_API_KEY= SIMULATE_MODELS=1 yarn dev` (port 3007). Start a Monitor on `.dev-model/requests/` and answer every request with a fresh subagent as `docs/dev/simulated-models.md` says.
+
+- [ ] **Step 2: Walk the workflow in the browser** (`test@example.com` / `password123`), on a new chronicle of the test municipality for 2024, so the existing 2025 chronicle stays as it is:
+  1. The kickoff downloads public data and says what is there.
+  2. Dalimil asks for an older chronicle; attach a short older chronicle (a 2–3 page PDF or DOCX of a real municipal chronicle from the web, or one written for the test) → chapters and style are shown, the file's materials are gone from "Podklady".
+  3. Ask for the plan → extra chapters with reasons, one question; answer it → a fact is saved; agree → the chapters appear on the right.
+  4. "Napiš kroniku" → chapters are written one by one on the right, the conversation reports written / empty chapters.
+  5. "Přepiš kapitolu Úvod kratší" → only Úvod changes.
+     Expected: every step works; nothing reached the real API (the server has no keys).
+
+- [ ] **Step 3: Clean up**
+
+Delete the test chronicle and its messages, the template set in step 2 (`chronicleStyleText` back to what it was), the uploaded file and its materials, and `.dev-model/`; restart the dev server as plain `yarn dev`. Record in the ledger what was run and what was fixed.
+
+---
+
 ## After the plan (needs Martin)
 
-- A real run in the app (planner + writer on the API key) – Martin wants to debug on his Claude Code subscription first, so it waits for his word.
+- A run on the real API key (Haiku chat, planner and writer) before the app goes live: the simulated models are other Claude models behind a file exchange, so tool-use habits, prompt caching and costs are not tested by Task 10.
