@@ -13,7 +13,12 @@ export class ChronicleMessageRepositoryImpl implements ChronicleMessageRepositor
       .select()
       .from(chronicleMessages)
       .where(eq(chronicleMessages.entryId, entryId))
-      .orderBy(asc(chronicleMessages.position));
+      // Concurrent appends can share a position: keep their order stable.
+      .orderBy(
+        asc(chronicleMessages.position),
+        asc(chronicleMessages.createdAt),
+        asc(chronicleMessages.id),
+      );
     return rows.map((row) => ({
       id: row.id,
       entryId: row.entryId,
