@@ -6,7 +6,7 @@ import { writingTools } from "./writing-tools";
 /**
  * Every tool of the Dalimil MCP server for this caller. A call that names a
  * chronicle keeps the caller's binding to it alive (it ends after two hours
- * without a Dalimil tool call).
+ * without a Dalimil tool call) – except close_chronicle, which ends it.
  */
 export function buildMcpTools(ctx: McpContext): McpToolDef[] {
   return [
@@ -17,7 +17,10 @@ export function buildMcpTools(ctx: McpContext): McpToolDef[] {
     ...tool,
     handler: async (args: { chronicleId?: unknown }) => {
       const result = await tool.handler(args);
-      if (typeof args?.chronicleId === "string") {
+      if (
+        typeof args?.chronicleId === "string" &&
+        tool.name !== "close_chronicle"
+      ) {
         await ctx.container.externalLinkRepository.touchEntry(
           ctx.tokenId,
           args.chronicleId,

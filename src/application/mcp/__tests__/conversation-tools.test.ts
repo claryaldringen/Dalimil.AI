@@ -148,4 +148,15 @@ describe("buildMcpTools", () => {
     };
     expect(touch.mock.calls).toEqual([["t1", "e1"]]);
   });
+
+  it("does not keep the binding alive when the chronicle is closed", async () => {
+    const { buildMcpTools } = await import("../tools");
+    const f = fakeContainer();
+    const tools = buildMcpTools(context(f.container, "claude-code-plugin"));
+    await call(tools, "close_chronicle", { chronicleId: "e1" });
+    const touch = f.container.externalLinkRepository.touchEntry as unknown as {
+      mock: { calls: unknown[][] };
+    };
+    expect(touch.mock.calls).toEqual([]);
+  });
 });
