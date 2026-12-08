@@ -1,18 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -21,35 +14,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useChronicleList } from "./chronicle-list-context";
+import { SidebarToggle } from "./app-sidebar";
 
 function yearOptions(): number[] {
   const current = new Date().getFullYear();
   return Array.from({ length: 12 }, (_, i) => current - i);
 }
 
-export function NewChronicleDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+/** Starting a chronicle: the year to write about, in the main panel. */
+export function NewChronicleForm() {
   const router = useRouter();
-  const { chronicles, refresh, setSidebarOpen } = useChronicleList();
+  const { chronicles, refresh } = useChronicleList();
   const [year, setYear] = useState(() => new Date().getFullYear() - 1);
   const [creating, setCreating] = useState(false);
 
   const existing = chronicles.find((c) => c.year === year && !c.period);
 
-  const close = () => {
-    onOpenChange(false);
-    setSidebarOpen(false);
-  };
-
   const handleSubmit = async () => {
     if (existing) {
       router.push(`/chronicle/${existing.id}`);
-      close();
       return;
     }
     setCreating(true);
@@ -66,24 +49,24 @@ export function NewChronicleDialog({
       }
       await refresh();
       router.push(`/chronicle/${data.entry.id}`);
-      close();
     } finally {
       setCreating(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Nová kronika</DialogTitle>
-          <DialogDescription>
-            Vyberte rok, o kterém budete psát. Dalimil vám pak pomůže shromáždit
-            podklady a sepsat text.
-          </DialogDescription>
-        </DialogHeader>
+    <div className="flex h-full flex-col">
+      <div className="p-2 lg:hidden">
+        <SidebarToggle />
+      </div>
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 pb-[10vh]">
+        <h1 className="font-serif text-3xl font-semibold">Nová kronika</h1>
+        <p className="text-muted-foreground mt-3 text-[17px] leading-relaxed">
+          Vyberte rok, o kterém budete psát. Dalimil vám pak pomůže shromáždit
+          podklady a sepsat text.
+        </p>
 
-        <div className="space-y-2">
+        <div className="mt-6 space-y-2">
           <label htmlFor="chronicle-year" className="text-sm font-medium">
             Rok
           </label>
@@ -109,16 +92,16 @@ export function NewChronicleDialog({
           )}
         </div>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Zrušit
+        <div className="mt-6 flex justify-end gap-2">
+          <Button variant="ghost" asChild>
+            <Link href="/">Zrušit</Link>
           </Button>
           <Button onClick={handleSubmit} disabled={creating}>
             {creating && <Loader2 className="animate-spin" />}
             {existing ? `Otevřít kroniku ${year}` : `Založit kroniku ${year}`}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </div>
+    </div>
   );
 }

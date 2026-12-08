@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -27,7 +26,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useChronicleList } from "./chronicle-list-context";
-import { NewChronicleDialog } from "./new-chronicle-dialog";
 import { ENTRY_STATUS_LABELS } from "./entry-status";
 
 interface AppSidebarProps {
@@ -57,7 +55,6 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const pathname = usePathname();
   const { chronicles, sidebarOpen, setSidebarOpen } = useChronicleList();
-  const [dialogOpen, setDialogOpen] = useState(false);
   const inSetup = setupMode && chronicles.length === 0;
 
   return (
@@ -102,11 +99,24 @@ export function AppSidebar({
           <div className="px-3 pb-2">
             <Button
               variant="outline"
-              className="bg-background w-full justify-start gap-2"
-              onClick={() => setDialogOpen(true)}
+              className={cn(
+                "w-full justify-start gap-2",
+                pathname === "/chronicle/new"
+                  ? "bg-sidebar-accent"
+                  : "bg-background",
+              )}
+              asChild
             >
-              <Plus />
-              Nová kronika
+              <Link
+                href="/chronicle/new"
+                onClick={() => setSidebarOpen(false)}
+                aria-current={
+                  pathname === "/chronicle/new" ? "page" : undefined
+                }
+              >
+                <Plus />
+                Nová kronika
+              </Link>
             </Button>
           </div>
         )}
@@ -240,10 +250,6 @@ export function AppSidebar({
           </DropdownMenu>
         </div>
       </aside>
-
-      {!inSetup && (
-        <NewChronicleDialog open={dialogOpen} onOpenChange={setDialogOpen} />
-      )}
     </>
   );
 }

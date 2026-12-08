@@ -1,13 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { NewChronicleDialog } from "./new-chronicle-dialog";
 import { SidebarToggle } from "./app-sidebar";
 
 export function WelcomeEmptyState() {
-  const [open, setOpen] = useState(false);
   return (
     <div className="flex h-full flex-col">
       <div className="p-2 lg:hidden">
@@ -23,13 +21,14 @@ export function WelcomeEmptyState() {
           on stáhne veřejné údaje a text připraví.
         </p>
         <div>
-          <Button className="mt-6" size="lg" onClick={() => setOpen(true)}>
-            <Plus />
-            Založit kroniku
+          <Button className="mt-6" size="lg" asChild>
+            <Link href="/chronicle/new">
+              <Plus />
+              Založit kroniku
+            </Link>
           </Button>
         </div>
       </div>
-      <NewChronicleDialog open={open} onOpenChange={setOpen} />
     </div>
   );
 }
