@@ -5,7 +5,8 @@
  *   files the user attached. Only references are stored; the server turns them
  *   into short notes for the model.
  * - `data-trigger` makes up a hidden user message that starts a turn without
- *   the user typing: Dalimil's greeting, or files that finished processing.
+ *   the user typing: Dalimil's greeting, a chronicle just created in the
+ *   new-chronicle conversation, or files that finished processing.
  */
 import type { UIMessage } from "ai";
 import { z } from "zod";
@@ -15,6 +16,7 @@ export const MAX_USER_TEXT_CHARS = 10_000;
 
 export type ChatTrigger =
   | { kind: "kickoff" }
+  | { kind: "chronicle-created" }
   | { kind: "uploads-processed"; uploadIds: string[] };
 
 export interface AttachmentRef {
@@ -28,6 +30,38 @@ export type ChatDataParts = {
   trigger: ChatTrigger;
   attachments: { files: AttachmentRef[] };
 };
+
+/** Whether `messages` already hold a trigger of this kind. */
+export function hasTrigger(
+  messages: UIMessage[],
+  kind: ChatTrigger["kind"],
+): boolean {
+  return messages.some((m) =>
+    m.parts.some(
+      (p) =>
+        p.type === "data-trigger" &&
+        (p as { data?: { kind?: unknown } }).data?.kind === kind,
+    ),
+  );
+}
+
+/**
+ * Whether a chronicle's conversation ends where the new-chronicle
+ * conversation created it, so Dalimil should start it on his own.
+ */
+export function chronicleStartsHere(messages: UIMessage[]): boolean {
+  const last = messages.at(-1);
+  if (!last || last.role !== "assistant") return false;
+  if (hasTrigger(messages, "chronicle-created")) return false;
+  return last.parts.some((p) => {
+    const part = p as { type: string; state?: string; output?: unknown };
+    return (
+      part.type === "tool-createChronicle" &&
+      part.state === "output-available" &&
+      (part.output as { ok?: unknown } | undefined)?.ok === true
+    );
+  });
+}
 
 /** A user message made only of triggers: sent, stored, never shown. */
 export function isHiddenMessage(message: UIMessage): boolean {

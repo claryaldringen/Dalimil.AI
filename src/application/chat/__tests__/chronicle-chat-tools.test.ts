@@ -315,3 +315,12 @@ describe("tool set", () => {
     );
   });
 });
+
+describe("offerChoices tool", () => {
+  it("is answered in the browser", () => {
+    const { tools } = setup();
+    const offer = (tools as Record<string, { execute?: unknown }>).offerChoices;
+    expect(offer).toBeDefined();
+    expect(offer.execute).toBeUndefined();
+  });
+});

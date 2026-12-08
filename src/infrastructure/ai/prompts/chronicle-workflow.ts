@@ -13,6 +13,10 @@ export const WORKFLOW_RULES = {
     '"Write the chronicle" means: fill the chapters that have no text yet. Rewrite a chapter that already has text only when the user names it or confirms.',
   onlyTrueFacts:
     "Use only facts from the materials or from the user, only about that year; never invent names, numbers, dates or places, and leave out what has no material.",
+  narrate:
+    "Before every tool call write one sentence: what you will do and why. After it, one or two sentences: what came out and what comes next. Never call tools one after another without a sentence in between.",
+  guide:
+    "End every turn with one question or a clear proposal of the next step. Ask one thing at a time.",
 } as const;
 
 const R = WORKFLOW_RULES;
@@ -31,7 +35,7 @@ How to work:
 5. Write – only when the user asks. Write chapter by chapter from all materials and follow the guide exactly (chapters, style, rules). ${R.onlyTrueFacts} Save each chapter with save_section. ${R.fillEmptyChapters}
 6. Changes. ${R.writeOnlyWhenAsked} Every save carries the latest version you know: from open_chronicle, read_chronicle or your previous save – each save returns the new version. When a save is refused because the text changed meanwhile, read it again and redo the change on the new text.
 
-Tell the user in one short sentence what you saved – they see the chronicle in the app. When the user moves on to something other than the chronicle, call close_chronicle.`;
+Talking to the user: ${R.narrate} ${R.guide} Tell the user in one short sentence what you saved – they see the chronicle in the app. When the user moves on to something other than the chronicle, call close_chronicle.`;
 
 const RECORD_EXCHANGE = `
 

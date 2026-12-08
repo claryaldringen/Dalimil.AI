@@ -75,6 +75,25 @@ describe("toModelMessages", () => {
     );
   });
 
+  it("turns a chronicle-created trigger into an instruction to start", async () => {
+    const messages = [
+      { id: "u", role: "user", parts: [{ type: "text", text: "Rok 2025" }] },
+      {
+        id: "c",
+        role: "user",
+        parts: [{ type: "data-trigger", data: { kind: "chronicle-created" } }],
+      },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+    expect(JSON.stringify(result)).toContain(
+      "[The chronicle has just been created. Start it: gather the sources.]",
+    );
+  });
+
   it("lists the files of an uploads-processed trigger", async () => {
     const messages = [
       {

@@ -30,6 +30,7 @@ import {
   MAX_USER_TEXT_CHARS,
   OFFER_CHOICES_TOOL,
   type AttachmentRef,
+  type ChatTrigger,
   type OfferChoicesInput,
   type OfferChoicesOutput,
 } from "@/lib/chat-parts";
@@ -78,6 +79,8 @@ export interface ChatPanelProps {
   suggestions?: string[];
   /** Send a hidden kickoff once when the conversation is empty. */
   kickoff?: boolean;
+  /** A hidden trigger to send once on mount (e.g. a chronicle just created). */
+  startWith?: ChatTrigger | null;
   /** Tools answered in the browser via `onClientToolCall`. */
   clientTools?: readonly string[];
   approvals?: Record<string, ApprovalConfig>;
@@ -394,6 +397,7 @@ export function ChatPanel({
   emptyState,
   suggestions = [],
   kickoff = false,
+  startWith = null,
   clientTools = [],
   approvals,
   onData,
@@ -482,15 +486,18 @@ export function ChatPanel({
     onFinish: () => callbacks.current.onTurnFinished?.(),
   });
 
-  // An empty conversation starts with Dalimil speaking first.
+  // An empty conversation starts with Dalimil speaking first; so does one
+  // the caller hands a start trigger.
   const kickedOff = useRef(false);
   useEffect(() => {
-    if (!kickoff || kickedOff.current || initialMessages.length > 0) return;
+    if (kickedOff.current) return;
+    const trigger: ChatTrigger | null =
+      startWith ??
+      (kickoff && initialMessages.length === 0 ? { kind: "kickoff" } : null);
+    if (!trigger) return;
     kickedOff.current = true;
-    sendMessage({
-      parts: [{ type: "data-trigger", data: { kind: "kickoff" } }],
-    });
-  }, [kickoff, initialMessages.length, sendMessage]);
+    sendMessage({ parts: [{ type: "data-trigger", data: trigger }] });
+  }, [kickoff, startWith, initialMessages.length, sendMessage]);
 
   // After a failed turn: an answer the server has not taken yet (an approval
   // or the browser's location) is sent again as it is; otherwise the last

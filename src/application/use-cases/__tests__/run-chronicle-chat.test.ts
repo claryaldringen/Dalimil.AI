@@ -274,4 +274,63 @@ describe("runChronicleChat", () => {
     expect(ids[0]).toBe("u1");
     expect(getStored().some((r) => r.role === "assistant")).toBe(true);
   });
+
+  it("takes the user's choice from a choice card", async () => {
+    const { container, getStored, append } = fakeContainer();
+    const choice = {
+      type: "tool-offerChoices",
+      toolCallId: "c1",
+      input: {
+        options: [
+          { id: "ask", label: "Nejdřív se zeptejte" },
+          { id: "write", label: "Napište to s tím, co je" },
+        ],
+      },
+    };
+    append({
+      id: "u0",
+      role: "user",
+      message: {
+        id: "u0",
+        role: "user",
+        parts: [{ type: "text", text: "Napiš kroniku" }],
+      },
+    });
+    append({
+      id: "a0",
+      role: "assistant",
+      message: {
+        id: "a0",
+        role: "assistant",
+        parts: [{ ...choice, state: "input-available" }],
+      },
+    });
+
+    const stream = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: {
+        id: "a0",
+        role: "assistant",
+        parts: [
+          {
+            ...choice,
+            state: "output-available",
+            output: { chosen: "ask" },
+          } as unknown as ChronicleUIMessage["parts"][number],
+        ],
+      },
+      abortSignal: new AbortController().signal,
+    });
+    const reader = stream.getReader();
+    while (!(await reader.read()).done) {
+      // drain
+    }
+
+    await vi.waitFor(() =>
+      expect(
+        JSON.stringify(getStored().find((r) => r.id === "a0")?.message),
+      ).toContain('"chosen":"ask"'),
+    );
+  });
 });

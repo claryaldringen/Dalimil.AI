@@ -282,6 +282,50 @@ describe("mergeIncomingMessage", () => {
     ).toThrow(InvalidChatMessageError);
   });
 
+  describe("chronicle-created trigger", () => {
+    const created = {
+      id: "c1",
+      role: "user",
+      parts: [{ type: "data-trigger", data: { kind: "chronicle-created" } }],
+    } as UIMessage;
+    const movedIn = [
+      user("u1", "Rok 2025"),
+      assistant("a1", [
+        {
+          type: "tool-createChronicle",
+          toolCallId: "t1",
+          state: "output-available",
+          input: { year: 2025 },
+          output: { ok: true, entryId: "e1", year: 2025 },
+        },
+        { type: "text", text: "Kronika je založená." },
+      ]),
+    ];
+
+    it("accepts the chronicle-created trigger once after the conversation moved in", () => {
+      const merged = mergeIncomingMessage(movedIn, created, options);
+      expect(merged).toHaveLength(3);
+      expect(merged[2].parts).toEqual(created.parts);
+    });
+
+    it("refuses a second chronicle-created trigger", () => {
+      const once = mergeIncomingMessage(movedIn, created, options);
+      expect(() =>
+        mergeIncomingMessage(
+          [...once, assistant("a2", [{ type: "text", text: "Hledám." }])],
+          { ...created, id: "c2" },
+          options,
+        ),
+      ).toThrow(InvalidChatMessageError);
+    });
+
+    it("refuses chronicle-created in an empty conversation", () => {
+      expect(() => mergeIncomingMessage([], created, options)).toThrow(
+        InvalidChatMessageError,
+      );
+    });
+  });
+
   it("reports processed uploads only for attached files, once", () => {
     const attached = {
       id: "u1",

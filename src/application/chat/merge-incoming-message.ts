@@ -12,7 +12,7 @@ import type { UIMessage } from "ai";
 import { z } from "zod";
 import { ValidationError } from "@/domain/errors";
 import { shouldSendAutomatically } from "@/lib/chat-continuation";
-import { MAX_USER_TEXT_CHARS } from "@/lib/chat-parts";
+import { hasTrigger, MAX_USER_TEXT_CHARS } from "@/lib/chat-parts";
 
 export class InvalidChatMessageError extends ValidationError {
   constructor(message = "Invalid chat message") {
@@ -62,6 +62,7 @@ const userPartSchema = z.discriminatedUnion("type", [
     type: z.literal("data-trigger"),
     data: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("kickoff") }),
+      z.object({ kind: z.literal("chronicle-created") }),
       z.object({
         kind: z.literal("uploads-processed"),
         uploadIds: z
@@ -125,6 +126,13 @@ function checkUserParts(parts: unknown, history: UIMessage[]): UserPart[] {
   const trigger = triggers[0]?.data;
   if (trigger?.kind === "kickoff" && history.length > 0) {
     // Dalimil greets only an empty conversation.
+    throw new InvalidChatMessageError();
+  }
+  if (
+    trigger?.kind === "chronicle-created" &&
+    (history.length === 0 || hasTrigger(history, "chronicle-created"))
+  ) {
+    // A chronicle starts once, after the new-chronicle conversation moved in.
     throw new InvalidChatMessageError();
   }
   if (trigger?.kind === "uploads-processed") {

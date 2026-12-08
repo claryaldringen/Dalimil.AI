@@ -8,6 +8,7 @@ import { tool, type UIMessageStreamWriter } from "ai";
 import { z } from "zod";
 import type { Container } from "@/container";
 import type { ChronicleEvent, ChronicleUIMessage } from "@/lib/chronicle-chat";
+import { offerChoicesInputSchema } from "@/lib/chat-parts";
 import {
   getSection,
   listSections,
@@ -353,6 +354,12 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     readUpload: createReadUploadTool(c, (id) => id === ctx.municipalityId),
+
+    offerChoices: tool({
+      description:
+        "Shows a question with up to six buttons; the user's click comes back as { chosen: <option id> }. Use it for a few fixed answers, e.g. whether to ask first or write with what there is.",
+      inputSchema: offerChoicesInputSchema,
+    }),
 
     writeSection: tool({
       description:

@@ -14,6 +14,7 @@ import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { listSections } from "@/lib/markdown-sections";
 import { CHAT_MODEL_ID } from "@/lib/constants";
+import { OFFER_CHOICES_TOOL } from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import {
@@ -75,7 +76,8 @@ export async function runChronicleChat(
 
   const history = await loadChronicleConversation(container, entry.id);
   const messages = mergeIncomingMessage(history, input.message, {
-    clientTools: [],
+    // Choice cards are answered in the browser.
+    clientTools: [OFFER_CHOICES_TOOL],
   });
 
   // Persist the user's message right away so it survives a failed turn.

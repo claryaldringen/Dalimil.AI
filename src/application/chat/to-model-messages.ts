@@ -25,6 +25,8 @@ type AnyPart = { type: string; data?: unknown };
 
 const KICKOFF_TEXT =
   "[The user has just opened Dalimil. Greet them and begin.]";
+const CHRONICLE_CREATED_TEXT =
+  "[The chronicle has just been created. Start it: gather the sources.]";
 const UPLOADS_DONE_TEXT = "[These files have finished processing:]";
 
 function uploadIdsIn(messages: UIMessage[]): string[] {
@@ -118,6 +120,9 @@ export async function toModelMessages(
         const trigger = data as ChatTrigger;
         if (trigger?.kind === "kickoff") {
           return { type: "text", text: KICKOFF_TEXT };
+        }
+        if (trigger?.kind === "chronicle-created") {
+          return { type: "text", text: CHRONICLE_CREATED_TEXT };
         }
         if (trigger?.kind === "uploads-processed") {
           return {

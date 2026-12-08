@@ -9,6 +9,7 @@ import {
   type ChronicleEvent,
   type ChronicleUIMessage,
 } from "@/lib/chronicle-chat";
+import { chronicleStartsHere, type ChatTrigger } from "@/lib/chat-parts";
 import { ChatPanel } from "./chat-panel";
 import {
   ChronicleDocument,
@@ -43,6 +44,11 @@ export function ChronicleWorkspace({
     [],
   );
   const [mobileView, setMobileView] = useState<MobileView>("chat");
+  // A chronicle created in the new-chronicle conversation: Dalimil starts
+  // gathering its sources on his own (decided once, on the first render).
+  const [startWith] = useState<ChatTrigger | null>(() =>
+    chronicleStartsHere(initialMessages) ? { kind: "chronicle-created" } : null,
+  );
 
   const handleEvent = useCallback(
     (event: ChronicleEvent) => {
@@ -175,6 +181,7 @@ export function ChronicleWorkspace({
               uploadsEnabled
               uploadMunicipalityId={entry.municipalityId ?? null}
               toolLabels={CHAT_TOOL_LABELS}
+              startWith={startWith}
               emptyState={
                 <>
                   <h2 className="font-serif text-2xl font-semibold">

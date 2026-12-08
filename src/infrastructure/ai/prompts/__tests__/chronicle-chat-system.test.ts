@@ -99,4 +99,45 @@ describe("buildChronicleChatSystemPrompt", () => {
     });
     expect(app).toContain("The chronicle is still empty.");
   });
+
+  it("tells Dalimil to say what he does before and after each step", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain(WORKFLOW_RULES.narrate);
+    expect(app).toContain(WORKFLOW_RULES.guide);
+    expect(CHRONICLE_WORKFLOW).toContain(WORKFLOW_RULES.narrate);
+  });
+
+  it("starts a new chronicle by gathering the sources before asking", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    const start = app.indexOf("fetchPublicData");
+    expect(start).toBeGreaterThan(-1);
+    expect(app.indexOf("getSources", start)).toBeGreaterThan(start);
+    expect(app).toMatch(/chronicle-created/);
+  });
+
+  it("moves on with the default chapters when there is no older chronicle", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toMatch(/no older chronicle/i);
+    expect(app).toMatch(/default chapters/i);
+    expect(app).toMatch(/do not ask (for it )?again/i);
+  });
+
+  it("asks before writing when the plan's questions are open", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain("offerChoices");
+    expect(app).toContain("Nejdřív se zeptejte");
+    expect(app).toContain("Napište to s tím, co je");
+  });
 });
