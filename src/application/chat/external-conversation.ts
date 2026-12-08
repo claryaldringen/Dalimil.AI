@@ -121,6 +121,47 @@ export async function appendExternalReply(
 }
 
 /**
+ * One exchange of a client without hooks, recorded after the reply: the
+ * user's message goes before the notes its tool calls already left, and the
+ * reply joins those notes. Returns the id of the reply message.
+ */
+export async function appendExternalExchange(
+  container: Deps,
+  input: {
+    entryId: string;
+    userText: string;
+    reply: string;
+    source: ExternalSource;
+  },
+): Promise<string> {
+  const last = await lastMessage(container, input.entryId);
+  const user: ChronicleUIMessage = {
+    id: randomUUID(),
+    role: "user",
+    metadata: { source: input.source },
+    parts: [{ type: "text", text: input.userText }],
+  };
+  const reply: ChronicleUIMessage = ownTurnMessage(last, input.source)
+    ? {
+        ...last,
+        id: randomUUID(),
+        parts: [...last.parts, { type: "text", text: input.reply }],
+      }
+    : {
+        id: randomUUID(),
+        role: "assistant",
+        metadata: { source: input.source },
+        parts: [{ type: "text", text: input.reply }],
+      };
+  await container.chronicleMessageRepository.saveMessages(
+    input.entryId,
+    [user, reply].map((m) => ({ id: m.id, role: m.role, message: m })),
+    { removeIds: ownTurnMessage(last, input.source) ? [last.id] : [] },
+  );
+  return reply.id;
+}
+
+/**
  * Messages written in the app after `afterMessageId`, as text for the tool.
  * When the cursor message no longer exists (the app dropped it on a retry),
  * nothing is returned and the cursor moves to the end.

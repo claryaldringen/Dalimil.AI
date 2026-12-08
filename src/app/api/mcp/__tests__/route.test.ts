@@ -76,6 +76,23 @@ describe("/api/mcp", () => {
     );
   });
 
+  it("offers record_exchange only without the plugin", async () => {
+    const generic = await rpc("tools/list");
+    const plugin = await rpc(
+      "tools/list",
+      {},
+      {
+        Authorization: "Bearer dlm_good",
+        "X-Dalimil-Client": "claude-code-plugin",
+      },
+    );
+    const names = (body: { result: { tools: { name: string }[] } }) =>
+      body.result.tools.map((t) => t.name);
+    expect(names(generic.body)).toContain("record_exchange");
+    expect(names(plugin.body)).not.toContain("record_exchange");
+    expect(names(plugin.body)).toContain("close_chronicle");
+  });
+
   it("calls a tool", async () => {
     const { body } = await rpc("tools/call", {
       name: "list_chronicles",

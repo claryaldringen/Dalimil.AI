@@ -92,7 +92,7 @@ export class ExternalLinkRepositoryImpl implements ExternalLinkRepository {
   async setCursor(id: string, messageId: string | null): Promise<void> {
     await this.db
       .update(externalLinks)
-      .set({ cursorMessageId: messageId, lastActivityAt: new Date() })
+      .set({ cursorMessageId: messageId })
       .where(eq(externalLinks.id, id));
   }
 

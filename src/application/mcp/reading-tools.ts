@@ -119,7 +119,6 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
             messages.at(-1)?.id ?? null,
           );
         }
-        await c.externalLinkRepository.touchEntry(ctx.tokenId, entry.id);
 
         const tooLong = content.length > OPEN_CONTENT_MAX_CHARS;
         return {

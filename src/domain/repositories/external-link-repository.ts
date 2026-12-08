@@ -18,7 +18,7 @@ export interface ExternalLinkRepository {
   /** The link of a client without sessions (no plugin) to a chronicle. */
   findGeneric(tokenId: string, entryId: string): Promise<ExternalLink | null>;
   upsertGeneric(tokenId: string, entryId: string): Promise<ExternalLink>;
-  /** Moves the cursor and records activity. */
+  /** Moves the cursor (the last message the tool has seen). */
   setCursor(id: string, messageId: string | null): Promise<void>;
   /** Records activity on every link of the token to the chronicle. */
   touchEntry(tokenId: string, entryId: string): Promise<void>;

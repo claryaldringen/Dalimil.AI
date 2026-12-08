@@ -66,7 +66,6 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
 
   const note = async (entryId: string, text: string) => {
     await appendActionNote(c, { entryId, note: text, source });
-    await c.externalLinkRepository.touchEntry(ctx.tokenId, entryId);
   };
 
   /** Saves new text when `expected` is still the current version. */
