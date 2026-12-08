@@ -38,6 +38,9 @@ field() {
 state="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/dalimil}/sessions"
 marker="$state/$sid.live"
 saved_prompt="$state/$sid.prompt.json"
+# Left by SessionEnd of a session that had a binding: a resumed session
+# hears that it is no longer recorded.
+ended="$state/$sid.ended"
 TTL_MINUTES=120
 
 is_live() {
@@ -128,10 +131,17 @@ case "$mode" in
     fi
     ;;
   resume)
-    rm -f "$marker"
+    # A resumed session is not recorded; one that worked on a chronicle is
+    # told how to go on.
+    if [ -f "$marker" ] || [ -f "$ended" ]; then
+      rm -f "$marker" "$ended"
+      printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"This session worked on a Dalimil chronicle, but after resuming the conversation is no longer recorded in it. If the user goes on with the chronicle, call open_chronicle again."}}'
+    fi
     ;;
   end)
-    # The session is over: its files go (the app's binding expires).
+    # The session is over: its files go (the app's binding expires), except
+    # a note for a later resume when it had a binding.
+    if [ -f "$marker" ]; then : > "$ended"; fi
     rm -f "$marker" "$saved_prompt"
     ;;
 esac

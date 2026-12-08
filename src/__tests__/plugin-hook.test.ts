@@ -163,12 +163,40 @@ describe("plugin hook script", () => {
     expect(calls()).toHaveLength(3);
   });
 
-  it("resume ends the binding", () => {
+  const resume = { hook_event_name: "SessionStart", source: "resume" };
+  const resumeHint = (stdout: string) =>
+    JSON.parse(stdout).hookSpecificOutput as {
+      hookEventName: string;
+      additionalContext: string;
+    };
+
+  it("resume ends the binding and tells Claude", () => {
     run("open", open);
-    run("resume", { hook_event_name: "SessionStart", source: "resume" });
+    const result = run("resume", resume);
+    expect(resumeHint(result.stdout)).toMatchObject({
+      hookEventName: "SessionStart",
+      additionalContext: expect.stringContaining("open_chronicle"),
+    });
     expect(existsSync(marker())).toBe(false);
     run("prompt", prompt);
     expect(calls()).toHaveLength(1);
+  });
+
+  it("a session resumed after it ended hears that recording stopped", () => {
+    run("open", open);
+    run("end", { hook_event_name: "SessionEnd", reason: "other" });
+    const result = run("resume", resume);
+    expect(resumeHint(result.stdout).additionalContext).toContain(
+      "open_chronicle",
+    );
+    expect(readdirSync(sessions())).toEqual([]);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("a resumed session that never opened a chronicle hears nothing", () => {
+    run("prompt", prompt);
+    run("end", { hook_event_name: "SessionEnd", reason: "other" });
+    expect(run("resume", resume)).toEqual({ status: 0, stdout: "" });
   });
 
   it("close ends the binding and tells the app", () => {
@@ -363,6 +391,8 @@ describe("plugin hook script", () => {
     ).toEqual({ status: 0, stdout: "" });
     expect(existsSync(marker())).toBe(false);
     expect(existsSync(savedPrompt())).toBe(false);
+    // Only a note for a later resume stays.
+    expect(readdirSync(sessions())).toEqual(["s-1.ended"]);
     expect(calls()).toHaveLength(2);
   });
 
