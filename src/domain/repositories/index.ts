@@ -13,3 +13,4 @@ export type { ApiTokenRepository } from "./api-token-repository";
 export type { ExternalLinkRepository } from "./external-link-repository";
 export type { ChronicleMessageRepository } from "./chronicle-message-repository";
 export type { SetupMessageRepository } from "./setup-message-repository";
+export type { MunicipalityMemberRepository } from "./municipality-member-repository";

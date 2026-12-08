@@ -1,4 +1,4 @@
-import { eq, isNotNull } from "drizzle-orm";
+import { eq, inArray, isNotNull } from "drizzle-orm";
 import type { Municipality } from "@/domain/entities";
 import type { MunicipalityRepository } from "@/domain/repositories";
 import type { Database } from "../client";
@@ -14,6 +14,14 @@ export class MunicipalityRepositoryImpl implements MunicipalityRepository {
       .where(eq(municipalities.id, id))
       .limit(1);
     return m ?? null;
+  }
+
+  async findByIds(ids: string[]): Promise<Municipality[]> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select()
+      .from(municipalities)
+      .where(inArray(municipalities.id, ids));
   }
 
   async findAll(): Promise<Municipality[]> {

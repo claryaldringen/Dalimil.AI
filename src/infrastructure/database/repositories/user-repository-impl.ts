@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { asc, eq, getTableColumns } from "drizzle-orm";
 import type { User } from "@/domain/entities";
 import type { UserRepository } from "@/domain/repositories";
 import type { Database } from "../client";
-import { users } from "../schema";
+import { municipalityMembers, users } from "../schema";
 
 export class UserRepositoryImpl implements UserRepository {
   constructor(private db: Database) {}
@@ -25,11 +25,14 @@ export class UserRepositoryImpl implements UserRepository {
     return user ?? null;
   }
 
+  /** Members of the municipality, earliest first. */
   async findByMunicipality(municipalityId: string): Promise<User[]> {
     return this.db
-      .select()
+      .select(getTableColumns(users))
       .from(users)
-      .where(eq(users.municipalityId, municipalityId));
+      .innerJoin(municipalityMembers, eq(municipalityMembers.userId, users.id))
+      .where(eq(municipalityMembers.municipalityId, municipalityId))
+      .orderBy(asc(municipalityMembers.createdAt));
   }
 
   async create(

@@ -2,6 +2,7 @@ import type { Municipality } from "../entities";
 
 export interface MunicipalityRepository {
   findById(id: string): Promise<Municipality | null>;
+  findByIds(ids: string[]): Promise<Municipality[]>;
   create(
     municipality: Omit<Municipality, "id" | "createdAt" | "updatedAt">,
   ): Promise<Municipality>;
