@@ -315,12 +315,16 @@ function MessageView({
       {message.parts.map((part, i) => {
         if (part.type === "data-actions") {
           const notes = (part.data as { notes?: string[] })?.notes ?? [];
+          // Shown like the app's own finished tool lines.
           return (
-            <ul key={i} className="text-muted-foreground space-y-0.5 text-sm">
+            <div
+              key={i}
+              className="text-muted-foreground flex flex-col gap-1 text-sm"
+            >
               {notes.map((note, j) => (
-                <li key={j}>✓ {note}</li>
+                <StatusLine key={j} icon="done" text={note} />
               ))}
-            </ul>
+            </div>
           );
         }
         if (part.type === "text") {

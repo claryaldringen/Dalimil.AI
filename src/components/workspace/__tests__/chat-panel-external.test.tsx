@@ -70,8 +70,36 @@ describe("ChatPanel with messages from Claude Code", () => {
   it("shows the reply of Claude Code with what it changed", () => {
     renderPanel(messages);
     expect(screen.getByText("Claude Code")).toBeTruthy();
-    expect(screen.getByText("✓ Zapsáno: Úvod")).toBeTruthy();
+    expect(screen.getByText("Zapsáno: Úvod")).toBeTruthy();
     expect(screen.getByText("Úvod je zapsaný.")).toBeTruthy();
+  });
+
+  it("shows what Claude Code did like a finished tool of the app", () => {
+    renderPanel([
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-getSources",
+            toolCallId: "c1",
+            state: "output-available",
+            input: {},
+            output: {},
+          },
+        ],
+      },
+      {
+        id: "a2",
+        role: "assistant",
+        metadata: { source: "claude-code" },
+        parts: [{ type: "data-actions", data: { notes: ["Zapsáno: Úvod"] } }],
+      },
+    ]);
+    const line = (text: string) =>
+      screen.getByText(text).parentElement!.outerHTML.replace(text, "…");
+    expect(line("Zapsáno: Úvod")).toBe(line("Přehled podkladů"));
+    expect(screen.queryByText(/✓/)).toBeNull();
   });
 
   it("loads messages written elsewhere when the window gets focus", async () => {
