@@ -49,6 +49,35 @@ export interface GenerateDraftResult {
   durationMs: number;
 }
 
+/** What every chapter call and the planning call start with (cached). */
+export interface WritingPrefix {
+  /** What the finished chronicle looks like (buildChronicleGuide). */
+  guide: string;
+  /** All materials of the year, with the shortening note when there is one. */
+  materials: string;
+  municipalityContext: string | null;
+}
+
+export interface WriteChapterInput extends WritingPrefix {
+  /** Headings of the current text, e.g. ["# Úvod", "## Volby"]. */
+  outline: string[];
+  /** The whole chronicle text right now. */
+  currentText: string;
+  /** Heading of the chapter to write, without "#". */
+  chapter: string;
+  /** The user's wishes, in Czech. */
+  instructions?: string;
+}
+
+export interface PlanChronicleInput extends WritingPrefix {
+  outline: string[];
+}
+
+export interface ChroniclePlan {
+  extraChapters: { name: string; reason: string; after: string | null }[];
+  missing: { chapter: string; questions: string[] }[];
+}
+
 export interface StreamDraftCallbacks {
   onChunk: (text: string) => void;
   onDone: (result: GenerateDraftResult) => void;
@@ -80,4 +109,21 @@ export interface AiService {
     textStream: AsyncIterable<string>;
     finalResult: Promise<GenerateDraftResult>;
   };
+
+  /** Writes one chapter from all materials (the materials are cached). */
+  streamChapter(
+    modelId: string,
+    input: WriteChapterInput,
+    abortSignal?: AbortSignal,
+  ): {
+    textStream: AsyncIterable<string>;
+    finalResult: Promise<GenerateDraftResult>;
+  };
+
+  /** Proposes extra chapters for the year and the missing information. */
+  planChronicle(
+    modelId: string,
+    input: PlanChronicleInput,
+    abortSignal?: AbortSignal,
+  ): Promise<ChroniclePlan>;
 }
