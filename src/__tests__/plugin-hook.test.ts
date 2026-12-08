@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   utimesSync,
@@ -90,14 +91,37 @@ const calls = () =>
   logText()
     .split("\n")
     .filter((l) => l.startsWith("CALL "));
-const marker = () => join(data, "sessions", "s-1.live");
+const sessions = () => join(data, "sessions");
+const marker = () => join(sessions(), "s-1.live");
+const savedPrompt = () => join(sessions(), "s-1.prompt.json");
+const ageMarker = (minutes: number) => {
+  const then = new Date(Date.now() - minutes * 60 * 1000);
+  utimesSync(marker(), then, then);
+};
+/** The -m (max seconds) of every request, in order. */
+const maxTimes = () => calls().map((c) => Number(/ -m (\d+) /.exec(c)?.[1]));
 
+const TOOL = "mcp__plugin_dalimil_dalimil__";
 const prompt = { hook_event_name: "UserPromptSubmit", prompt: "Napiš úvod." };
-const open = {
+const openOf = (chronicleId: string) => ({
   hook_event_name: "PostToolUse",
-  tool_name: "mcp__plugin_dalimil_dalimil__open_chronicle",
+  tool_name: `${TOOL}open_chronicle`,
+  tool_input: { chronicleId },
+  tool_response: [{ type: "text", text: "{}" }],
+});
+const open = openOf("e1");
+const close = {
+  hook_event_name: "PostToolUse",
+  tool_name: `${TOOL}close_chronicle`,
   tool_input: { chronicleId: "e1" },
 };
+/** A Dalimil tool call as the touch hook sees it. */
+const toolCall = (tool: string, toolInput: Record<string, unknown> = {}) => ({
+  hook_event_name: "PostToolUse",
+  tool_name: `${TOOL}${tool}`,
+  tool_input: toolInput,
+  tool_response: [{ type: "text", text: "{}" }],
+});
 
 describe("plugin hook script", () => {
   it("no marker → no request", () => {
@@ -149,32 +173,217 @@ describe("plugin hook script", () => {
 
   it("close ends the binding and tells the app", () => {
     run("open", open);
-    run("close", {
-      hook_event_name: "PostToolUse",
-      tool_name: "mcp__plugin_dalimil_dalimil__close_chronicle",
-    });
+    run("close", close);
     expect(existsSync(marker())).toBe(false);
     expect(calls()).toHaveLength(2);
     run("prompt", prompt);
     expect(calls()).toHaveLength(2);
   });
 
+  it("close of a session without a binding sends nothing", () => {
+    expect(run("close", close)).toEqual({ status: 0, stdout: "" });
+    expect(calls()).toEqual([]);
+  });
+
+  it("close of an expired binding still tells the app", () => {
+    run("open", open);
+    ageMarker(180);
+    run("close", close);
+    expect(existsSync(marker())).toBe(false);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it("a bind the app refused leaves no binding behind", () => {
+    run("prompt", prompt);
+    run("open", open, { STUB_FAIL: "1" });
+    expect(existsSync(marker())).toBe(false);
+    // Only the bind was tried; the prompt waits for a working bind.
+    expect(calls()).toHaveLength(1);
+    run("prompt", prompt);
+    run("stop", { hook_event_name: "Stop", last_assistant_message: "x" });
+    run("close", close);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("a refused bind does not refresh a live binding", () => {
+    run("open", open);
+    ageMarker(100);
+    run("open", open, { STUB_FAIL: "1" });
+    expect(Date.now() - statSync(marker()).mtimeMs).toBeGreaterThan(
+      90 * 60 * 1000,
+    );
+  });
+
   it("an expired marker sends nothing", () => {
     run("open", open);
-    const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000);
-    utimesSync(marker(), threeHoursAgo, threeHoursAgo);
-    run("touch", { hook_event_name: "PostToolUse" });
+    ageMarker(180);
+    run("touch", toolCall("write_section", { chronicleId: "e1" }));
     run("prompt", prompt);
     run("stop", { hook_event_name: "Stop", last_assistant_message: "x" });
     expect(calls()).toHaveLength(1);
   });
 
-  it("a Dalimil tool call keeps the binding alive", () => {
+  it("a Dalimil tool call on the bound chronicle keeps the binding alive", () => {
     run("open", open);
-    const earlier = new Date(Date.now() - 100 * 60 * 1000);
-    utimesSync(marker(), earlier, earlier);
-    run("touch", { hook_event_name: "PostToolUse" });
+    ageMarker(100);
+    run("touch", toolCall("write_section", { chronicleId: "e1" }));
     expect(Date.now() - statSync(marker()).mtimeMs).toBeLessThan(60_000);
+  });
+
+  it("a call that names no chronicle, or another one, does not (like the app)", () => {
+    run("open", open);
+    ageMarker(100);
+    run("touch", toolCall("list_chronicles"));
+    run("touch", toolCall("read_chronicle", { chronicleId: "e2" }));
+    expect(Date.now() - statSync(marker()).mtimeMs).toBeGreaterThan(
+      90 * 60 * 1000,
+    );
+  });
+
+  it("a chronicle id in the tool's answer does not count", () => {
+    run("open", open);
+    ageMarker(100);
+    run("touch", {
+      ...toolCall("list_chronicles"),
+      tool_response: { chronicleId: "e1" },
+    });
+    expect(Date.now() - statSync(marker()).mtimeMs).toBeGreaterThan(
+      90 * 60 * 1000,
+    );
+  });
+
+  it("opening another chronicle binds it and sends this turn's prompt to it", () => {
+    run("prompt", prompt);
+    run("open", open);
+    expect(calls()).toHaveLength(2);
+    run("open", openOf("e2"));
+    expect(calls()).toHaveLength(4);
+    const bodies = logText()
+      .split("\n")
+      .filter((l) => l.startsWith("BODY "));
+    expect(bodies[2]).toContain('"chronicleId":"e2"');
+    expect(bodies[3]).toContain("Napiš úvod.");
+    expect(readFileSync(marker(), "utf8").trim()).toBe("e2");
+    // From now on a call on the new chronicle keeps the binding alive.
+    ageMarker(100);
+    run("touch", toolCall("write_section", { chronicleId: "e2" }));
+    expect(Date.now() - statSync(marker()).mtimeMs).toBeLessThan(60_000);
+  });
+
+  it("tells Claude when the binding expired", () => {
+    run("open", open);
+    ageMarker(180);
+    const result = run(
+      "touch",
+      toolCall("read_chronicle", { chronicleId: "e1" }),
+    );
+    expect(result.status).toBe(0);
+    const output = JSON.parse(result.stdout);
+    expect(output.hookSpecificOutput.hookEventName).toBe("PostToolUse");
+    expect(output.hookSpecificOutput.additionalContext).toContain(
+      "no longer being recorded",
+    );
+    expect(output.hookSpecificOutput.additionalContext).toContain(
+      "open_chronicle",
+    );
+    // Locally, without asking the app.
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("says nothing about expiry while the binding is live", () => {
+    run("open", open);
+    const result = run(
+      "touch",
+      toolCall("read_chronicle", { chronicleId: "e1" }),
+    );
+    expect(result).toEqual({ status: 0, stdout: "" });
+  });
+
+  it("says nothing to a session that never opened a chronicle", () => {
+    const result = run("touch", toolCall("list_chronicles"));
+    expect(result).toEqual({ status: 0, stdout: "" });
+    expect(calls()).toEqual([]);
+  });
+
+  it("says nothing about expiry for open_chronicle and close_chronicle", () => {
+    run("open", open);
+    ageMarker(180);
+    expect(run("touch", open).stdout).toBe("");
+    expect(run("touch", close).stdout).toBe("");
+  });
+
+  it("each hook's requests fit within the hook's time limit", () => {
+    const hooks = JSON.parse(
+      readFileSync(join(PLUGIN, "hooks/hooks.json"), "utf8"),
+    ).hooks as Record<
+      string,
+      Array<{ hooks: Array<{ command: string; timeout: number }> }>
+    >;
+    const limit: Record<string, number> = {};
+    for (const entries of Object.values(hooks)) {
+      for (const entry of entries) {
+        for (const h of entry.hooks) {
+          limit[h.command.split(" ").at(-1)!] = h.timeout;
+        }
+      }
+    }
+    const spent = (mode: string, input: Record<string, unknown>) => {
+      const before = maxTimes().length;
+      run(mode, input);
+      const times = maxTimes().slice(before);
+      expect(times.length).toBeGreaterThan(0);
+      return times.reduce((sum, t) => sum + t, 0);
+    };
+    run("prompt", prompt);
+    // open sends the bind and this turn's prompt.
+    expect(spent("open", open)).toBeLessThan(limit.open);
+    expect(calls()).toHaveLength(2);
+    expect(spent("prompt", prompt)).toBeLessThan(limit.prompt);
+    expect(
+      spent("stop", { hook_event_name: "Stop", last_assistant_message: "x" }),
+    ).toBeLessThan(limit.stop);
+    expect(spent("close", close)).toBeLessThan(limit.close);
+    // An unreachable app gives up quickly.
+    for (const c of calls()) expect(c).toContain("--connect-timeout 3 ");
+  });
+
+  it("keeps its files private to the user", () => {
+    run("prompt", prompt);
+    run("open", open);
+    expect(statSync(sessions()).mode & 0o777).toBe(0o700);
+    expect(statSync(marker()).mode & 0o777).toBe(0o600);
+    expect(statSync(savedPrompt()).mode & 0o777).toBe(0o600);
+  });
+
+  it("the end of the session removes its files without a request", () => {
+    run("prompt", prompt);
+    run("open", open);
+    expect(
+      run("end", { hook_event_name: "SessionEnd", reason: "other" }),
+    ).toEqual({ status: 0, stdout: "" });
+    expect(existsSync(marker())).toBe(false);
+    expect(existsSync(savedPrompt())).toBe(false);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it("a prompt clears files of sessions idle for over a week", () => {
+    run("prompt", prompt);
+    const file = (name: string, daysAgo: number) => {
+      const path = join(sessions(), name);
+      writeFileSync(path, "e1\n");
+      const then = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+      utimesSync(path, then, then);
+    };
+    file("old.live", 9);
+    file("old.prompt.json", 9);
+    // Expired, but recent enough to tell Claude it expired.
+    file("recent.live", 6);
+    run("prompt", { ...prompt, session_id: "s-2" });
+    expect(readdirSync(sessions()).sort()).toEqual([
+      "recent.live",
+      "s-1.prompt.json",
+      "s-2.prompt.json",
+    ]);
   });
 
   it("close is not undone by a touch hook running at the same time", async () => {
@@ -193,10 +402,6 @@ describe("plugin hook script", () => {
         child.stdin.end(JSON.stringify({ session_id: "s-1", ...input }));
         child.on("close", () => done());
       });
-    const close = {
-      hook_event_name: "PostToolUse",
-      tool_name: "mcp__plugin_dalimil_dalimil__close_chronicle",
-    };
     for (let i = 0; i < 40; i++) {
       run("open", open);
       await Promise.all([runAsync("close", close), runAsync("touch", close)]);
@@ -238,6 +443,11 @@ describe("plugin files", () => {
       ),
     );
     expect(marketplace.plugins[0].source).toBe("./claude-code-plugin");
+  });
+
+  it("clean up when the session ends", () => {
+    const end = json("hooks/hooks.json").hooks.SessionEnd;
+    expect(end[0].hooks[0].command).toMatch(/hook\.sh" end$/);
   });
 
   it("match only the Dalimil tools after a tool call", () => {
