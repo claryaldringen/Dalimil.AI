@@ -24,7 +24,6 @@ export function entry(overrides: Partial<ChronicleEntry> = {}): ChronicleEntry {
     generatingStatus: null,
     createdBy: "u1",
     approvedBy: null,
-    preparationId: "p1",
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -102,9 +101,6 @@ export function fakeContainer(
         Object.assign(e, data);
         return e;
       }),
-    },
-    chroniclePreparationRepository: {
-      create: async () => ({ id: "p-new" }),
     },
     municipalityRepository: {
       findById: async (id: string) => (id === "m1" ? municipality : null),

@@ -4,12 +4,10 @@ export interface ToolContext {
   municipalityId: string;
   year: number;
   userId: string;
-  preparationId: string;
   knowledgeItemRepository: Container["knowledgeItemRepository"];
   municipalityRepository: Container["municipalityRepository"];
   municipalitySourceRepository: Container["municipalitySourceRepository"];
   userRepository: Container["userRepository"];
-  chroniclePreparationRepository: Container["chroniclePreparationRepository"];
   crawlerService: Container["crawlerService"];
   contentExtractorService: Container["contentExtractorService"];
   categorizerService: Container["categorizerService"];

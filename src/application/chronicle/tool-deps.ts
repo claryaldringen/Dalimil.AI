@@ -9,7 +9,6 @@ export function buildLegacyToolContext(
     municipalityId: string;
     year: number;
     userId: string;
-    preparationId: string;
   },
 ): ToolContext {
   return {
@@ -18,7 +17,6 @@ export function buildLegacyToolContext(
     municipalityRepository: c.municipalityRepository,
     municipalitySourceRepository: c.municipalitySourceRepository,
     userRepository: c.userRepository,
-    chroniclePreparationRepository: c.chroniclePreparationRepository,
     crawlerService: c.crawlerService,
     contentExtractorService: c.contentExtractorService,
     categorizerService: c.categorizerService,

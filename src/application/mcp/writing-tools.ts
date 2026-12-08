@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { ChronicleEntry } from "@/domain/entities";
 import { appendActionNote } from "@/application/chat/external-conversation";
-import { ensurePreparation } from "@/application/chronicle/preparation";
 import {
   saveMunicipalityTemplate,
   templateInputSchema,
@@ -87,7 +86,6 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
       municipalityId: ctx.municipalityId,
       year: entry.year,
       userId: ctx.userId,
-      preparationId: await ensurePreparation(c, entry, ctx.userId),
     });
 
   return [

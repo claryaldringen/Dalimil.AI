@@ -1,7 +1,6 @@
 import { pgTable, text, timestamp, integer } from "drizzle-orm/pg-core";
 import { municipalities } from "./municipalities";
 import { users } from "./users";
-import { chroniclePreparations } from "./chronicle-preparations";
 import { createId } from "../utils";
 
 export const chronicleEntries = pgTable("chronicle_entries", {
@@ -22,9 +21,6 @@ export const chronicleEntries = pgTable("chronicle_entries", {
     .notNull()
     .references(() => users.id),
   approvedBy: text("approved_by").references(() => users.id),
-  preparationId: text("preparation_id").references(
-    () => chroniclePreparations.id,
-  ),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

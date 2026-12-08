@@ -88,7 +88,6 @@ function fakeContainer() {
     year: 2025,
     period: null,
     status: "draft",
-    preparationId: null as string | null,
     generatingStatus: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -122,9 +121,6 @@ function fakeContainer() {
           durationMs: 0,
         }),
       })),
-    },
-    chroniclePreparationRepository: {
-      create: vi.fn(async () => ({ id: "prep-1" })),
     },
     chronicleMessageRepository: {
       findByEntry: vi.fn(async () =>
@@ -243,9 +239,6 @@ describe("runChronicleChat", () => {
         }
       ).aiService.streamSectionDraft,
     ).toHaveBeenCalledWith("mock:model", expect.anything());
-
-    // A preparation was created for the chronicle.
-    expect(entry.preparationId).toBe("prep-1");
 
     // The whole conversation was persisted: user message + assistant answer.
     await vi.waitFor(() => expect(getStored()).toHaveLength(2));

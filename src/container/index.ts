@@ -8,7 +8,6 @@ import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/c
 import { CrawledPageRepositoryImpl } from "@/infrastructure/database/repositories/crawled-page-repository-impl";
 import { KnowledgeItemRepositoryImpl } from "@/infrastructure/database/repositories/knowledge-item-repository-impl";
 import { MunicipalitySourceRepositoryImpl } from "@/infrastructure/database/repositories/municipality-source-repository-impl";
-import { ChroniclePreparationRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-preparation-repository-impl";
 import { ChronicleMessageRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-message-repository-impl";
 import { SetupMessageRepositoryImpl } from "@/infrastructure/database/repositories/setup-message-repository-impl";
 import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
@@ -47,7 +46,6 @@ import type { UploadRepository } from "@/domain/repositories/upload-repository";
 import type { InviteRepository } from "@/domain/repositories/invite-repository";
 import type { ApiTokenRepository } from "@/domain/repositories/api-token-repository";
 import type { ExternalLinkRepository } from "@/domain/repositories/external-link-repository";
-import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
 import type { SetupMessageRepository } from "@/domain/repositories/setup-message-repository";
 import type {
@@ -86,7 +84,6 @@ export interface Container {
   inviteRepository: InviteRepository;
   apiTokenRepository: ApiTokenRepository;
   externalLinkRepository: ExternalLinkRepository;
-  chroniclePreparationRepository: ChroniclePreparationRepository;
   chronicleMessageRepository: ChronicleMessageRepository;
   setupMessageRepository: SetupMessageRepository;
   aiService: AiService;
@@ -128,9 +125,6 @@ export function getContainer(): Container {
       inviteRepository: new InviteRepositoryImpl(db),
       apiTokenRepository: new ApiTokenRepositoryImpl(db),
       externalLinkRepository: new ExternalLinkRepositoryImpl(db),
-      chroniclePreparationRepository: new ChroniclePreparationRepositoryImpl(
-        db,
-      ),
       chronicleMessageRepository: new ChronicleMessageRepositoryImpl(db),
       setupMessageRepository: new SetupMessageRepositoryImpl(db),
       aiService: new AiServiceImpl(),

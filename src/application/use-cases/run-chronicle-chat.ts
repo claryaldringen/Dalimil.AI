@@ -26,7 +26,6 @@ import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message"
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
 import { NotFoundError } from "@/domain/errors";
-import { ensurePreparation } from "@/application/chronicle/preparation";
 
 const MAX_AGENT_STEPS = 12;
 
@@ -78,8 +77,6 @@ export async function runChronicleChat(
   if (!municipality)
     throw new NotFoundError("Municipality", input.municipalityId);
 
-  const preparationId = await ensurePreparation(container, entry, input.userId);
-
   const history = await loadChronicleConversation(container, entry.id);
   const messages = mergeIncomingMessage(history, input.message, {
     clientTools: [],
@@ -121,7 +118,6 @@ export async function runChronicleChat(
         userId: input.userId,
         year: entry.year,
         period: entry.period,
-        preparationId,
         writingModelId: resolveWritingModelId(municipality.aiModelId),
         municipalityName: municipality.name,
         styleReference,

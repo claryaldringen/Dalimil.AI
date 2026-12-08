@@ -131,9 +131,6 @@ function fakeContainer(opts: {
       ),
       create: vi.fn(async (data: { year: number }) => ({ id: "e1", ...data })),
     },
-    chroniclePreparationRepository: {
-      create: vi.fn(async () => ({ id: "p1" })),
-    },
     chronicleMessageRepository: { saveMessages: vi.fn(async () => {}) },
     setupMessageRepository: {
       findByUser: vi.fn(async () =>

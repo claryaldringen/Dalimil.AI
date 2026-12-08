@@ -2,7 +2,8 @@
 
 Status: approved. Plan 1 (Claude Code integration,
 `2026-12-08-claude-code-plan.md`) implemented on 2026-12-08; Plan 2 (in-app
-workflow) not written yet. Decisions by Martin: Claude Code integration
+workflow, `2026-12-08-in-app-workflow-plan.md`) implemented on 2026-12-08; real
+runs of the planner and writer wait for Martin's consent. Decisions by Martin: Claude Code integration
 variant C, binding expiry B, the new workflow in both the app and Claude Code
 at once, in-app writing variant b, materials given whole (not pre-sorted).
 Builds on `2026-12-07-chat-workspace-design.md` and

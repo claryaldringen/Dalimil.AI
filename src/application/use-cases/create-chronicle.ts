@@ -1,11 +1,9 @@
 import type { ChronicleEntry } from "@/domain/entities";
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
-import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 
 interface CreateChronicleDeps {
   chronicleEntryRepository: ChronicleEntryRepository;
-  chroniclePreparationRepository: ChroniclePreparationRepository;
   municipalityRepository: MunicipalityRepository;
 }
 
@@ -16,7 +14,7 @@ interface CreateChronicleInput {
   title?: string;
 }
 
-/** Creates an empty chronicle for a year together with its preparation. */
+/** Creates an empty chronicle for a year. */
 export async function createChronicle(
   deps: CreateChronicleDeps,
   input: CreateChronicleInput,
@@ -25,16 +23,6 @@ export async function createChronicle(
     input.municipalityId,
   );
   if (!municipality) throw new Error("Obec nenalezena");
-
-  const preparation = await deps.chroniclePreparationRepository.create({
-    municipalityId: input.municipalityId,
-    year: input.year,
-    userId: input.userId,
-    sectionCoverage: null,
-    chatHistory: null,
-    curatedData: null,
-    status: "in_progress",
-  });
 
   return deps.chronicleEntryRepository.create({
     municipalityId: input.municipalityId,
@@ -47,6 +35,5 @@ export async function createChronicle(
     generatingStatus: null,
     createdBy: input.userId,
     approvedBy: null,
-    preparationId: preparation.id,
   });
 }

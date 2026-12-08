@@ -15,13 +15,5 @@ export type { Upload, UploadStatus, UploadProcessingStep } from "./upload";
 export type { Invite } from "./invite";
 export type { ApiToken } from "./api-token";
 export type { ExternalLink } from "./external-link";
-export type {
-  ChroniclePreparation,
-  SectionCoverage,
-  SectionCoverageItem,
-  CuratedItem,
-  CuratedSection,
-  CuratedData,
-} from "./chronicle-preparation";
 export type { ChronicleMessage } from "./chronicle-message";
 export type { SetupMessage } from "./setup-message";

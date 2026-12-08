@@ -48,7 +48,6 @@ export interface ChronicleChatToolContext {
   userId: string;
   year: number;
   period: string | null;
-  preparationId: string;
   /** Model that writes chronicle text (the municipality's choice). */
   writingModelId: string;
   municipalityName: string;
@@ -93,7 +92,6 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     municipalityId: ctx.municipalityId,
     year: ctx.year,
     userId: ctx.userId,
-    preparationId: ctx.preparationId,
   });
   const sourcesDeps = buildSourcesDeps(c);
 

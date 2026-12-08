@@ -73,7 +73,6 @@ function setup(
     userId: "u1",
     year: 2025,
     period: null,
-    preparationId: "p1",
     writingModelId: "anthropic:claude-sonnet-5-5",
     municipalityName: "Testov",
     container: {
