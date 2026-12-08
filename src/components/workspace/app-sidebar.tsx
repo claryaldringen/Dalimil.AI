@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  Terminal,
   Users,
   X,
 } from "lucide-react";
@@ -218,6 +219,12 @@ export function AppSidebar({
                     <Link href="/admin" onClick={() => setSidebarOpen(false)}>
                       <Users />
                       Uživatelé
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/connect" onClick={() => setSidebarOpen(false)}>
+                      <Terminal />
+                      Claude Code a další nástroje
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
