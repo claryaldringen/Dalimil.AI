@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { NotFoundError } from "@/domain/errors";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { fakeContainer } from "@/application/mcp/__tests__/fake-container";
@@ -135,6 +135,18 @@ describe("handleClaudeCodeHook", () => {
     expect(f.links).toHaveLength(0);
     await prompt("Teď něco jiného.");
     expect(f.messages()).toHaveLength(0);
+  });
+
+  it("reads the conversation once for a prompt", async () => {
+    const { f, open, prompt, appMessage } = setup();
+    await open();
+    await appMessage("app-1", "Doplň pouť.");
+    const findByEntry = vi.spyOn(
+      f.container.chronicleMessageRepository,
+      "findByEntry",
+    );
+    await prompt("Pokračuj.");
+    expect(findByEntry).toHaveBeenCalledTimes(1);
   });
 
   it("does not store the same prompt twice in a row", async () => {

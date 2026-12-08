@@ -41,4 +41,24 @@ describe("ChronicleMessageRepositoryImpl", () => {
       /order by "chronicle_messages"\."position" asc, "chronicle_messages"\."created_at" asc, "chronicle_messages"\."id" asc$/,
     );
   });
+
+  it("does not rewrite stored messages that did not change", async () => {
+    const a = message("a", "Ahoj");
+    const b = message("b", "Napiš úvod.");
+    // Stored rows as the save's SELECT returns them: id, position, role,
+    // message (Postgres returns jsonb with its own key order).
+    const { repo, queries } = fakeDb([
+      ["a", 0, "user", { parts: a.parts, role: "user", id: "a" }],
+      ["b", 1, "user", b],
+    ]);
+    await repo.saveMessages("e1", [
+      { id: "a", role: "user", message: a },
+      { id: "b", role: "user", message: { ...b, parts: [] } },
+      { id: "c", role: "user", message: message("c", "Dál") },
+    ]);
+    const updates = queries.filter((q) => /^\s*update/i.test(q));
+    const inserts = queries.filter((q) => /^\s*insert/i.test(q));
+    expect(updates).toHaveLength(1);
+    expect(inserts).toHaveLength(1);
+  });
 });

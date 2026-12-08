@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { planMessageSave } from "@/application/chat/plan-message-save";
 import type { ChronicleMessage } from "@/domain/entities/chronicle-message";
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
@@ -35,10 +35,17 @@ export class ChronicleMessageRepositoryImpl implements ChronicleMessageRepositor
     options?: { removeIds?: string[] },
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
+      // The stored content only of the messages being saved: an unchanged
+      // one is not written again.
       const existing = await tx
         .select({
           id: chronicleMessages.id,
           position: chronicleMessages.position,
+          role: chronicleMessages.role,
+          message: sql<unknown>`case when ${inArray(
+            chronicleMessages.id,
+            messages.map((m) => m.id),
+          )} then ${chronicleMessages.message} end`,
         })
         .from(chronicleMessages)
         .where(eq(chronicleMessages.entryId, entryId));

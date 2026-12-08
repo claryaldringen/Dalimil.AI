@@ -176,6 +176,14 @@ export async function unseenAppMessages(
   },
 ): Promise<{ text: string | null; lastMessageId: string | null }> {
   const messages = await loadChronicleConversation(container, input.entryId);
+  return unseenAppMessagesIn(messages, input);
+}
+
+/** `unseenAppMessages` of a conversation the caller has loaded already. */
+export function unseenAppMessagesIn(
+  messages: ChronicleUIMessage[],
+  input: { afterMessageId: string | null; maxChars?: number },
+): { text: string | null; lastMessageId: string | null } {
   const lastMessageId = messages.at(-1)?.id ?? input.afterMessageId;
   const index = input.afterMessageId
     ? messages.findIndex((m) => m.id === input.afterMessageId)

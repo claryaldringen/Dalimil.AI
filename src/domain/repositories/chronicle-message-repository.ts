@@ -5,8 +5,8 @@ export interface ChronicleMessageRepository {
   findByEntry(entryId: string): Promise<ChronicleMessage[]>;
   /**
    * Stores messages of a conversation without rewriting it: known ids are
-   * updated in place, new ids are appended in the given order, and only
-   * `removeIds` are deleted. Messages appended meanwhile by another writer
+   * updated in place (unless unchanged), new ids are appended in the given
+   * order, and only `removeIds` are deleted. Messages appended meanwhile by another writer
    * stay untouched.
    */
   saveMessages(

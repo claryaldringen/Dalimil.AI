@@ -45,4 +45,69 @@ describe("planMessageSave", () => {
     expect(plan.inserts).toEqual([]);
     expect(plan.deletes).toEqual([]);
   });
+
+  it("leaves a stored message that did not change", () => {
+    const a = {
+      id: "a",
+      role: "user",
+      parts: [{ type: "text", text: "Ahoj" }],
+    };
+    const b = { id: "b", role: "assistant", parts: [] };
+    const plan = planMessageSave(
+      [
+        { ...at("a", 0), role: "user", message: a },
+        { ...at("b", 1), role: "assistant", message: b },
+      ],
+      [
+        { id: "a", role: "user", message: structuredClone(a) },
+        {
+          id: "b",
+          role: "assistant",
+          message: { ...b, parts: [{ type: "text", text: "Nové" }] },
+        },
+      ],
+      [],
+    );
+    expect(plan.updates).toEqual(["b"]);
+  });
+
+  it("compares content regardless of key order, as Postgres returns jsonb", () => {
+    const plan = planMessageSave(
+      [
+        {
+          ...at("a", 0),
+          role: "user",
+          message: {
+            role: "user",
+            id: "a",
+            parts: [{ text: "x", type: "text" }],
+          },
+        },
+      ],
+      [
+        {
+          id: "a",
+          role: "user",
+          message: {
+            id: "a",
+            role: "user",
+            metadata: undefined,
+            parts: [{ type: "text", text: "x" }],
+          },
+        },
+      ],
+      [],
+    );
+    expect(plan.updates).toEqual([]);
+  });
+
+  it("updates a message whose role changed", () => {
+    const m = { id: "a", parts: [] };
+    const plan = planMessageSave(
+      [{ ...at("a", 0), role: "user", message: m }],
+      [{ id: "a", role: "assistant", message: m }],
+      [],
+    );
+    expect(plan.updates).toEqual(["a"]);
+  });
 });

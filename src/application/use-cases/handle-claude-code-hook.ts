@@ -4,7 +4,7 @@ import {
   appendExternalReply,
   appendExternalUserText,
   isLinkLive,
-  unseenAppMessages,
+  unseenAppMessagesIn,
 } from "@/application/chat/external-conversation";
 import { loadOwnChronicle } from "@/application/mcp/chronicle-access";
 import { loadChronicleConversation } from "./run-chronicle-chat";
@@ -94,14 +94,14 @@ export async function handleClaudeCodeHook(
 
   const prompt = input.prompt?.trim();
   if (!prompt) return {};
-  const unseen = await unseenAppMessages(container, {
-    entryId,
+  const conversation = await loadChronicleConversation(container, entryId);
+  const unseen = unseenAppMessagesIn(conversation, {
     afterMessageId: link.cursorMessageId,
     maxChars: MAX_CONTEXT_CHARS,
   });
 
   // The plugin may send a prompt again right after binding; keep it once.
-  const last = (await loadChronicleConversation(container, entryId)).at(-1);
+  const last = conversation.at(-1);
   const duplicate =
     last?.role === "user" &&
     last.metadata?.source === SOURCE &&
