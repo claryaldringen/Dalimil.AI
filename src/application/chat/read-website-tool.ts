@@ -25,14 +25,37 @@ export interface ReadWebsiteContext {
   scheduleBackground: (task: () => Promise<void>) => void;
 }
 
-/** A page's label: its title, or its path when it has none. */
-function pageLabel(page: { url: string; title: string | null }): string {
-  if (page.title?.trim()) return page.title.trim();
-  try {
-    return new URL(page.url).pathname || page.url;
-  } catch {
-    return page.url;
-  }
+/** Splits "Site - Page" or "Page | Site" into its parts. */
+const TITLE_SEPARATOR = /\s+[-|–—]\s+/;
+
+/**
+ * Labels pages by their own name: once a title's first or last part has been
+ * the first or last part of an earlier title too, it is the site's name and is
+ * left out ("Obec Kaliště - Historie obce" → "Historie obce").
+ */
+function createPageLabeler() {
+  const edges = new Set<string>();
+  return (page: { url: string; title: string | null }): string => {
+    const title = page.title?.trim();
+    if (!title) {
+      try {
+        return new URL(page.url).pathname || page.url;
+      } catch {
+        return page.url;
+      }
+    }
+    const parts = title.split(TITLE_SEPARATOR);
+    if (parts.length < 2) return title;
+    const [first, last] = [parts[0], parts[parts.length - 1]];
+    const label = edges.has(first)
+      ? parts.slice(1).join(" – ")
+      : edges.has(last)
+        ? parts.slice(0, -1).join(" – ")
+        : title;
+    edges.add(first);
+    edges.add(last);
+    return label;
+  };
 }
 
 /**
@@ -87,6 +110,7 @@ export function createReadWebsiteTool(
       }
 
       const activity = createActivityReporter(ctx.writer, toolCallId);
+      const pageLabel = createPageLabeler();
       const seen = new Set<string>();
       const reportNewPages = async (jobId: string) => {
         for (const page of await c.crawledPageRepository.findByCrawlJob(

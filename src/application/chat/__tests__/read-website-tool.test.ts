@@ -104,6 +104,24 @@ describe("readWebsite", () => {
     expect(streamed[0].data).toMatchObject({ toolCallId: "t1" });
   });
 
+  it("leaves out the site's name that every page title repeats", async () => {
+    const site = "Oficiální stránky obce Kaliště (Vysočina)";
+    const { run } = setup({
+      jobs: [{ id: "j1", status: "completed" }],
+      pages: [
+        [
+          page(1, `${site} - Úvodní stránka`),
+          page(2, `${site} - Historie obce`),
+          page(3, `Kontakty | ${site}`),
+        ],
+      ],
+    });
+    const result = await run();
+    expect(
+      (result.activity as { label: string }[]).map((i) => i.label),
+    ).toEqual([`${site} - Úvodní stránka`, "Historie obce", "Kontakty"]);
+  });
+
   it("goes on after the limit and says the website is still being read", async () => {
     const { run } = setup({
       jobs: [{ id: "j1", status: "running" }],
