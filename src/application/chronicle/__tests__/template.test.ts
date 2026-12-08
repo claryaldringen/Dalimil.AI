@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
+import {
+  DEFAULT_CHRONICLE_SECTIONS,
+  resolveSections,
+} from "@/infrastructure/ai/prompts/chronicle-draft";
 import {
   describeTemplate,
+  templateChapters,
   templateInputSchema,
   templateToStyleText,
   type TemplateInput,
@@ -105,5 +109,39 @@ describe("describeTemplate", () => {
       { name: "Volby", description: "Podkapitola." },
     ]);
     expect(result.chapters[1].children).toEqual([]);
+  });
+});
+
+describe("templateChapters", () => {
+  it("lists the default chapters without a template", () => {
+    const chapters = templateChapters(null);
+    expect(chapters).toHaveLength(DEFAULT_CHRONICLE_SECTIONS.length);
+    expect(chapters[0]).toEqual({
+      heading: DEFAULT_CHRONICLE_SECTIONS[0].name,
+      children: DEFAULT_CHRONICLE_SECTIONS[0].children?.map((c) => ({
+        heading: c.name,
+      })),
+    });
+  });
+
+  it("lists the municipality's own chapters", () => {
+    const styleText = templateToStyleText({
+      chapters: [
+        chapter("Úvod"),
+        chapter("Školství", [{ name: "Mateřská škola" }]),
+        chapter("Kultura"),
+        chapter("Různé"),
+      ],
+      style: {},
+    } as TemplateInput);
+    expect(templateChapters(styleText).map((c) => c.heading)).toEqual([
+      "Úvod",
+      "Školství",
+      "Kultura",
+      "Různé",
+    ]);
+    expect(templateChapters(styleText)[1].children).toEqual([
+      { heading: "Mateřská škola" },
+    ]);
   });
 });

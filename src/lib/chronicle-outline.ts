@@ -136,3 +136,13 @@ export function applyOutline(
   ];
   return { content: blocks.join("\n\n"), keptWithText };
 }
+
+/** The chapters (`#`) of a chronicle text, in order, and whether each has text. */
+export function listChapters(
+  markdown: string,
+): { heading: string; hasText: boolean }[] {
+  return parse(markdown).nodes.map((node) => ({
+    heading: node.heading,
+    hasText: hasText(node),
+  }));
+}

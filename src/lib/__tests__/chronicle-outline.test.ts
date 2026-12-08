@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { applyOutline, type OutlineChapter } from "../chronicle-outline";
+import {
+  applyOutline,
+  listChapters,
+  type OutlineChapter,
+} from "../chronicle-outline";
 
 const outline: OutlineChapter[] = [
   { heading: "Úvod", children: [{ heading: "Volby" }] },
@@ -117,5 +121,29 @@ describe("applyOutline", () => {
       content.startsWith("# Úvod\n\n```\n# Není nadpis\n```\n\n## Volby"),
     ).toBe(true);
     expect(keptWithText).toEqual([]);
+  });
+});
+
+describe("listChapters", () => {
+  it("lists chapters with whether they have text", () => {
+    expect(
+      listChapters(
+        "Úvodní řádek\n\n# Úvod\n\nText\n\n# Školství\n\n## Mateřská škola\n\n# Různé\n",
+      ),
+    ).toEqual([
+      { heading: "Úvod", hasText: true },
+      { heading: "Školství", hasText: false },
+      { heading: "Různé", hasText: false },
+    ]);
+  });
+
+  it("counts text in a subchapter as text of the chapter", () => {
+    expect(listChapters("# A\n\n## B\n\nText v podkapitole")).toEqual([
+      { heading: "A", hasText: true },
+    ]);
+  });
+
+  it("finds no chapters in a text without headings", () => {
+    expect(listChapters("Jen text.")).toEqual([]);
   });
 });

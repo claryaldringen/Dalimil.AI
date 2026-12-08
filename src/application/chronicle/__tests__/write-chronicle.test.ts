@@ -1,0 +1,315 @@
+import { describe, expect, it, vi } from "vitest";
+import type { KnowledgeItem } from "@/domain/entities";
+import type { WriteChapterInput } from "@/domain/services/ai-service";
+import { NotFoundError } from "@/domain/errors";
+import type { ChronicleEvent } from "@/lib/chronicle-chat";
+import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
+import {
+  normalizeChapter,
+  writeChronicle,
+  type WriteChronicleInput,
+} from "../write-chronicle";
+
+/** What the fake model does for a chapter: text, an error, or a function. */
+type Step = string | Error | (() => string);
+
+function material(id: string, year: number, chars = 20): KnowledgeItem {
+  return {
+    id,
+    municipalityId: "m1",
+    title: `Podklad ${id}`,
+    content: "x".repeat(chars),
+    type: "event",
+    category: "kultura",
+    sourceType: "crawl",
+    sourceId: null,
+    sourceUrl: null,
+    contentHash: null,
+    date: new Date(year, 4, 1),
+    dateEnd: null,
+    confidence: 1,
+    verified: false,
+    relevance: 1,
+    tags: [],
+    metadata: {},
+    createdBy: "u1",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}
+
+function setup(
+  content: string,
+  script: Record<string, Step | Step[]>,
+  items: KnowledgeItem[] = [],
+  budgetChars?: number,
+) {
+  const entry = {
+    id: "e1",
+    municipalityId: "m1",
+    title: "Kronika 2025",
+    content,
+    year: 2025,
+    period: null,
+  };
+  const calls: WriteChapterInput[] = [];
+  const attempts: Record<string, number> = {};
+  const deps = {
+    budgetChars,
+    chronicleEntryRepository: {
+      findById: vi.fn(async () => ({ ...entry })),
+      update: vi.fn(async (_id: string, data: { content?: string }) => {
+        if (data.content !== undefined) entry.content = data.content;
+        return { ...entry };
+      }),
+    },
+    municipalityRepository: {
+      findById: vi.fn(async () => ({
+        id: "m1",
+        name: "Testov",
+        aiModelId: null,
+        chronicleStyleText: null,
+        context: null,
+      })),
+    },
+    knowledgeItemRepository: {
+      findByMunicipality: vi.fn(async () => items),
+    },
+    aiService: {
+      streamChapter: vi.fn((_modelId: string, input: WriteChapterInput) => {
+        calls.push(input);
+        const steps = script[input.chapter];
+        const n = (attempts[input.chapter] =
+          (attempts[input.chapter] ?? 0) + 1);
+        const step = Array.isArray(steps) ? steps[n - 1] : steps;
+        let result: Promise<string>;
+        try {
+          const value = typeof step === "function" ? step() : (step ?? "");
+          result =
+            value instanceof Error
+              ? Promise.reject(value)
+              : Promise.resolve(value);
+        } catch (e) {
+          result = Promise.reject(e);
+        }
+        result.catch(() => {});
+        return {
+          textStream: (async function* () {
+            const text = await result.catch(() => "");
+            if (text) yield text;
+          })(),
+          finalResult: result.then((text) => ({
+            content: text,
+            tokensUsed: 0,
+            model: "m",
+            durationMs: 0,
+          })),
+        };
+      }),
+    },
+  };
+  return { deps: deps as never, entry, calls };
+}
+
+const input = (
+  overrides: Partial<WriteChronicleInput> = {},
+): WriteChronicleInput => ({
+  entryId: "e1",
+  municipalityId: "m1",
+  abortSignal: new AbortController().signal,
+  ...overrides,
+});
+
+const noop = () => {};
+
+describe("writeChronicle", () => {
+  it("writes only chapters without text, in order", async () => {
+    const { deps, entry, calls } = setup(
+      "# Úvod\n\nHotový text.\n\n# Školství\n\n# Různé\n",
+      { Školství: "# Školství\n\nŠkola.", Různé: "# Různé\n\nJiné." },
+    );
+    const r = await writeChronicle(deps, input(), noop);
+    expect(calls.map((c) => c.chapter)).toEqual(["Školství", "Různé"]);
+    expect(r.written).toEqual(["Školství", "Různé"]);
+    expect(r.skippedWithText).toEqual(["Úvod"]);
+    expect(entry.content).toContain("Hotový text.");
+    expect(entry.content).toContain("Škola.");
+    expect(entry.content).toContain("Jiné.");
+  });
+
+  it("rewrites a chapter with text when the user names it", async () => {
+    const { deps, entry, calls } = setup("# Úvod\n\nStarý.\n\n# Různé\n", {
+      Úvod: "# Úvod\n\nNový.",
+    });
+    await writeChronicle(deps, input({ chapters: ["úvod"] }), noop);
+    expect(calls.map((c) => c.chapter)).toEqual(["Úvod"]);
+    expect(entry.content).toContain("Nový.");
+    expect(entry.content).not.toContain("Starý.");
+  });
+
+  it("reports a named chapter that the text does not have", async () => {
+    const { deps, calls } = setup("# Úvod\n", {});
+    const r = await writeChronicle(
+      deps,
+      input({ chapters: ["Povodeň"] }),
+      noop,
+    );
+    expect(calls).toHaveLength(0);
+    expect(r.failed).toEqual([
+      {
+        chapter: "Povodeň",
+        error:
+          "Kapitola „Povodeň“ v textu není – nejdřív ji přidejte do osnovy.",
+      },
+    ]);
+  });
+
+  it("passes all materials and the same guide to every chapter", async () => {
+    const items = [
+      material("a1", 2025),
+      material("a2", 2025),
+      material("old1", 2019),
+    ];
+    const { deps, calls } = setup(
+      "# A\n\n# B\n",
+      { A: "# A\n\nx", B: "# B\n\ny" },
+      items,
+    );
+    await writeChronicle(deps, input(), noop);
+    expect(calls[0].materials).toBe(calls[1].materials);
+    expect(calls[0].guide).toBe(calls[1].guide);
+    expect(calls[0].guide).toContain("Testov");
+    expect(calls[0].materials).toContain("[a1]");
+    expect(calls[0].materials).toContain("[a2]");
+    expect(calls[0].materials).not.toContain("[old1]");
+    expect(calls[1].currentText).toContain("# A\n\nx");
+  });
+
+  it("retries a failed chapter once and goes on with the next", async () => {
+    const { deps, entry } = setup("# A\n\n# B\n\n# C\n", {
+      A: [new Error("x"), "# A\n\nAA"],
+      B: [new Error("y"), new Error("z")],
+      C: "# C\n\nCC",
+    });
+    const events: ChronicleEvent[] = [];
+    const r = await writeChronicle(deps, input(), (e) => events.push(e));
+    expect(r.written).toEqual(["A", "C"]);
+    expect(r.failed).toEqual([{ chapter: "B", error: "z" }]);
+    expect(entry.content).toContain("AA");
+    expect(entry.content).toContain("CC");
+    expect(events.at(-1)).toMatchObject({
+      kind: "generation-finished",
+      ok: false,
+    });
+  });
+
+  it("keeps edits made elsewhere while writing", async () => {
+    const { deps, entry } = setup("# A\n\n# B\n\n# C\n\nRuční text.", {
+      A: "# A\n\nAA",
+      B: () => {
+        entry.content = entry.content.replace("Ruční text.", "Ručně upraveno.");
+        return "# B\n\nBB";
+      },
+    });
+    await writeChronicle(deps, input({ chapters: ["A", "B"] }), noop);
+    expect(entry.content).toContain("Ručně upraveno.");
+    expect(entry.content).toContain("AA");
+    expect(entry.content).toContain("BB");
+  });
+
+  it("stops when aborted and saves no partial chapter", async () => {
+    const controller = new AbortController();
+    const { deps, entry, calls } = setup("# A\n\n# B\n", {
+      A: () => {
+        controller.abort();
+        throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      },
+      B: "# B\n\nBB",
+    });
+    const r = await writeChronicle(
+      deps,
+      input({ abortSignal: controller.signal }),
+      noop,
+    );
+    expect(calls).toHaveLength(1);
+    expect(r.aborted).toBe(true);
+    expect(entry.content).toBe("# A\n\n# B\n");
+  });
+
+  it("applies the template chapters to a text without chapters", async () => {
+    const { deps, entry, calls } = setup("Ručně psaný úvod.", {});
+    const r = await writeChronicle(deps, input(), noop);
+    expect(entry.content.startsWith("Ručně psaný úvod.")).toBe(true);
+    expect(entry.content).toContain(`# ${DEFAULT_CHRONICLE_SECTIONS[0].name}`);
+    expect(calls[0].chapter).toBe(DEFAULT_CHRONICLE_SECTIONS[0].name);
+    expect(r.empty).toHaveLength(DEFAULT_CHRONICLE_SECTIONS.length);
+  });
+
+  it("leaves a chapter empty when the model writes no text", async () => {
+    const { deps, entry } = setup("# A\n", { A: "# A\n\n" });
+    const r = await writeChronicle(deps, input(), noop);
+    expect(r.empty).toEqual(["A"]);
+    expect(entry.content).toBe("# A\n");
+  });
+
+  it("tells the result what was shortened", async () => {
+    const items = Array.from({ length: 100 }, (_, i) =>
+      material(`m${i}`, 2025, 5000),
+    );
+    const { deps } = setup("# A\n", { A: "# A\n\nx" }, items, 50_000);
+    const r = await writeChronicle(deps, input(), noop);
+    expect(r.materialsNote).toMatch(
+      /^Note: 100 of 100 materials were shortened/,
+    );
+  });
+
+  it("shows its progress in the chronicle column", async () => {
+    const { deps } = setup("# A\n", { A: "# A\n\nAA" });
+    const events: ChronicleEvent[] = [];
+    await writeChronicle(deps, input(), (e) => events.push(e));
+    expect(events.map((e) => e.kind)).toEqual([
+      "generation-started",
+      "generation-step",
+      "generation-text",
+      "content-updated",
+      "generation-finished",
+    ]);
+    expect(events[1]).toMatchObject({
+      label: "Píšu kapitolu „A“",
+      totalSteps: 1,
+    });
+  });
+
+  it("refuses another municipality's chronicle", async () => {
+    const { deps } = setup("# A\n", {});
+    await expect(
+      writeChronicle(deps, input({ municipalityId: "other" }), noop),
+    ).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("normalizeChapter", () => {
+  it("makes the output one chapter under the requested heading", () => {
+    expect(
+      normalizeChapter(
+        "Zde je kapitola:\n\n# úvod\n\nText.\n\n# Další\n\nX",
+        "Úvod",
+      ),
+    ).toBe("# Úvod\n\nText.\n\n## Další\n\nX");
+  });
+
+  it("adds the heading to text that has none", () => {
+    expect(normalizeChapter("Jen text.", "Úvod")).toBe("# Úvod\n\nJen text.");
+  });
+
+  it("keeps a subchapter the model started with", () => {
+    expect(normalizeChapter("## Volby\n\nVýsledky.", "Úvod")).toBe(
+      "# Úvod\n\n## Volby\n\nVýsledky.",
+    );
+  });
+
+  it("returns null when there is no text, only headings", () => {
+    expect(normalizeChapter("# Úvod\n\n## Volby\n", "Úvod")).toBeNull();
+    expect(normalizeChapter("  ", "Úvod")).toBeNull();
+  });
+});

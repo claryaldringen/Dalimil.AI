@@ -25,7 +25,12 @@ const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
 };
 
 export async function loadYearMaterials(
-  deps: { knowledgeItemRepository: KnowledgeItemRepository },
+  deps: {
+    knowledgeItemRepository: Pick<
+      KnowledgeItemRepository,
+      "findByMunicipality"
+    >;
+  },
   municipalityId: string,
   year: number,
 ): Promise<KnowledgeItem[]> {

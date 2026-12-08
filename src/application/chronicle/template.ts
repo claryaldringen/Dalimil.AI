@@ -4,6 +4,7 @@ import {
   resolveSections,
   type StyleProfile,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
+import type { OutlineChapter } from "@/lib/chronicle-outline";
 
 /**
  * The municipality's chronicle template: chapters and style taken from an
@@ -74,4 +75,14 @@ export function describeTemplate(
       })),
     })),
   };
+}
+
+/** The template's chapters as an outline (names only), for a text without chapters. */
+export function templateChapters(styleText: string | null): OutlineChapter[] {
+  return resolveSections(styleText ?? undefined).map((section) => ({
+    heading: section.name,
+    ...(section.children?.length
+      ? { children: section.children.map((c) => ({ heading: c.name })) }
+      : {}),
+  }));
 }
