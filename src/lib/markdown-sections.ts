@@ -59,12 +59,15 @@ function sectionRange(
 function locate(
   markdown: string,
   heading: string,
+  level?: number,
 ): { lines: string[]; start: number; end: number; level: number } | null {
   const lines = markdown.split("\n");
   const headings = findHeadings(lines);
   const wanted = normalizeHeading(heading);
   const index = headings.findIndex(
-    (h) => normalizeHeading(h.heading) === wanted,
+    (h) =>
+      normalizeHeading(h.heading) === wanted &&
+      (level === undefined || h.level === level),
   );
   if (index === -1) return null;
   const [start, end] = sectionRange(headings, index, lines.length);
@@ -98,14 +101,16 @@ export function getSection(markdown: string, heading: string): string | null {
 /**
  * Replaces the section with `heading` by `newContent`. When `newContent` does
  * not start with a heading, the original heading line is kept. Returns null
- * when the section does not exist.
+ * when the section does not exist. `level` matches only headings of that
+ * level (a chapter, not a subchapter of the same name).
  */
 export function replaceSection(
   markdown: string,
   heading: string,
   newContent: string,
+  options: { level?: number } = {},
 ): string | null {
-  const found = locate(markdown, heading);
+  const found = locate(markdown, heading, options.level);
   if (!found) return null;
 
   let replacement = trimBlankEdges(newContent.split("\n"));

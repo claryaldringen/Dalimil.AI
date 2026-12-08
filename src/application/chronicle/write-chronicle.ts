@@ -188,7 +188,7 @@ export async function writeChronicle(
     }
     const fresh = await currentText();
     await save(
-      replaceSection(fresh, heading, chapter) ??
+      replaceSection(fresh, heading, chapter, { level: 1 }) ??
         (fresh.trim() ? `${fresh.trim()}\n\n${chapter}` : chapter),
     );
     result.written.push(heading);

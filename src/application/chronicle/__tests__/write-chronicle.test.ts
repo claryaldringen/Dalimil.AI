@@ -217,6 +217,18 @@ describe("writeChronicle", () => {
     expect(entry.content).toContain("BB");
   });
 
+  it("saves a chapter in its place, not over a subchapter of the same name", async () => {
+    const { deps, entry } = setup(
+      "# Úvod\n\n## Volby\n\nStarý text.\n\n# Volby\n",
+      { Volby: "# Volby\n\nNový text." },
+    );
+    const r = await writeChronicle(deps, input(), noop);
+    expect(r.written).toEqual(["Volby"]);
+    expect(entry.content).toBe(
+      "# Úvod\n\n## Volby\n\nStarý text.\n\n# Volby\n\nNový text.",
+    );
+  });
+
   it("stops when aborted and saves no partial chapter", async () => {
     const controller = new AbortController();
     const { deps, entry, calls } = setup("# A\n\n# B\n", {
