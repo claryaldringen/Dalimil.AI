@@ -413,10 +413,12 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             ? generated
             : `${"#".repeat(level)} ${heading}\n\n${generated}`;
 
-          const replaced = replaceSection(current, heading, section);
+          // Re-read: the user may have edited elsewhere while the writer ran.
+          const fresh = await loadContent(ctx);
+          const replaced = replaceSection(fresh, heading, section);
           const next =
             replaced ??
-            (current.trim() ? `${current.trim()}\n\n${section}` : section);
+            (fresh.trim() ? `${fresh.trim()}\n\n${section}` : section);
           await saveContent(ctx, next);
           return {
             ok: true as const,

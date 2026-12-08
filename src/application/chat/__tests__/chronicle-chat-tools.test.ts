@@ -140,6 +140,25 @@ describe("writeSection tool", () => {
     expect(entry.content).toBe("# Úvod\n\nText.");
   });
 
+  it("keeps edits made elsewhere while the writer works", async () => {
+    let edit = () => {};
+    const draft = new Promise<string>((resolve) => {
+      edit = () => resolve("# Úvod\n\nNový úvod.");
+    });
+    const { entry, tools } = setup(INITIAL, draft);
+    const done = tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    entry.content = entry.content.replace("Nic dalšího.", "Opravený překlep.");
+    edit();
+    await done;
+    expect(entry.content).toBe(
+      "# Úvod\n\nNový úvod.\n\n# Různé\n\nOpravený překlep.",
+    );
+  });
+
   it("leaves the chronicle unchanged when the writing model fails", async () => {
     const failing = Promise.reject(new Error("overloaded"));
     failing.catch(() => {});
