@@ -1,0 +1,109 @@
+import { describe, it, expect } from "vitest";
+import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
+import {
+  describeTemplate,
+  templateInputSchema,
+  templateToStyleText,
+  type TemplateInput,
+} from "../template";
+
+const chapter = (name: string, children?: { name: string }[]) => ({
+  name,
+  description: `Co patří do kapitoly ${name}.`,
+  ...(children && {
+    children: children.map((c) => ({ ...c, description: "Podkapitola." })),
+  }),
+});
+
+const template: TemplateInput = {
+  chapters: [
+    chapter("Úvod", [{ name: "Události ve světě" }, { name: "Volby" }]),
+    chapter("Obecní samospráva"),
+    chapter("Škola a školka"),
+    chapter("Spolky"),
+    chapter("Počasí"),
+  ],
+  style: { tone: "věcný, vlídný", person: "třetí osoba", formality: 4 },
+};
+
+describe("templateInputSchema", () => {
+  it("needs at least four chapters", () => {
+    expect(
+      templateInputSchema.safeParse({
+        ...template,
+        chapters: template.chapters.slice(0, 3),
+      }).success,
+    ).toBe(false);
+    expect(
+      templateInputSchema.safeParse({
+        ...template,
+        chapters: template.chapters.slice(0, 4),
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a formality outside 1–5", () => {
+    expect(
+      templateInputSchema.safeParse({
+        ...template,
+        style: { formality: 7 },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("templateToStyleText", () => {
+  it("is read back by resolveSections with the same chapters in order", () => {
+    const sections = resolveSections(templateToStyleText(template));
+    expect(sections.map((s) => s.name)).toEqual([
+      "Úvod",
+      "Obecní samospráva",
+      "Škola a školka",
+      "Spolky",
+      "Počasí",
+    ]);
+    expect(sections[0].children?.map((c) => c.name)).toEqual([
+      "Události ve světě",
+      "Volby",
+    ]);
+    expect(sections[2].description).toBe(
+      "Co patří do kapitoly Škola a školka.",
+    );
+  });
+
+  it("keeps the style", () => {
+    const parsed = JSON.parse(templateToStyleText(template));
+    expect(parsed.style).toEqual(template.style);
+  });
+});
+
+describe("describeTemplate", () => {
+  it("lists the default chapters when there is no template", () => {
+    const result = describeTemplate(null);
+    expect(result.isDefault).toBe(true);
+    expect(result.chapters[0].name).toBe("Úvod");
+    expect(result.chapters.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("treats a plain-text style profile as having no chapters", () => {
+    const result = describeTemplate("Kronika je psána věcně, ve třetí osobě.");
+    expect(result.isDefault).toBe(true);
+  });
+
+  it("lists the chapters of a saved template", () => {
+    const result = describeTemplate(templateToStyleText(template));
+    expect(result.isDefault).toBe(false);
+    expect(result.chapters.map((c) => c.name)).toEqual([
+      "Úvod",
+      "Obecní samospráva",
+      "Škola a školka",
+      "Spolky",
+      "Počasí",
+    ]);
+    expect(result.chapters[0].children).toEqual([
+      { name: "Události ve světě", description: "Podkapitola." },
+      { name: "Volby", description: "Podkapitola." },
+    ]);
+    expect(result.chapters[1].children).toEqual([]);
+  });
+});

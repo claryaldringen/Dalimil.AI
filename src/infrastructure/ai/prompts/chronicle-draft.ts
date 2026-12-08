@@ -8,7 +8,7 @@ import type {
   CuratedItem,
 } from "@/domain/entities/chronicle-preparation";
 
-interface StyleProfile {
+export interface StyleProfile {
   structure?: {
     sections?: { name: string; description: string }[];
     sectionTree?: SectionTreeNode[];
@@ -25,7 +25,7 @@ interface StyleProfile {
   };
 }
 
-function formatStructuredProfile(profile: StyleProfile): string {
+export function formatStructuredProfile(profile: StyleProfile): string {
   const parts: string[] = [];
 
   if (profile.style) {
