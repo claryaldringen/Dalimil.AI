@@ -17,12 +17,17 @@ export type ActivityItem = {
 
 export type ActivityEvent = { toolCallId: string; item: ActivityItem };
 
-/** Adds an item, or replaces the earlier one with the same label. */
+/** The same source again: same label, and no other page behind it. */
+function sameSource(a: ActivityItem, b: ActivityItem): boolean {
+  return a.label === b.label && (!a.href || !b.href || a.href === b.href);
+}
+
+/** Adds an item, or replaces the earlier one for the same source. */
 export function mergeActivity(
   items: ActivityItem[],
   item: ActivityItem,
 ): ActivityItem[] {
-  const at = items.findIndex((i) => i.label === item.label);
+  const at = items.findIndex((i) => sameSource(i, item));
   if (at === -1) return [...items, item];
   return items.map((i, n) => (n === at ? item : i));
 }

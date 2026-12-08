@@ -1,0 +1,31 @@
+import { describe, it, expect } from "vitest";
+import { mergeActivity, type ActivityItem } from "../activity";
+
+describe("mergeActivity", () => {
+  it("updates an item when the same source reports again", () => {
+    const running: ActivityItem = {
+      label: "Počasí (ČHMÚ)",
+      href: "https://www.chmi.cz/",
+      state: "running",
+    };
+    const done: ActivityItem = {
+      ...running,
+      state: "done",
+      note: "12 položek",
+    };
+    expect(mergeActivity([running], done)).toEqual([done]);
+  });
+
+  it("keeps two pages that share a title", () => {
+    const first: ActivityItem = {
+      label: "Fotogalerie",
+      href: "https://www.kaliste.cz/fotogalerie/2024",
+      state: "done",
+    };
+    const second: ActivityItem = {
+      ...first,
+      href: "https://www.kaliste.cz/fotogalerie/2025",
+    };
+    expect(mergeActivity([first], second)).toEqual([first, second]);
+  });
+});
