@@ -28,7 +28,10 @@ import {
 import {
   isHiddenMessage,
   MAX_USER_TEXT_CHARS,
+  OFFER_CHOICES_TOOL,
   type AttachmentRef,
+  type OfferChoicesInput,
+  type OfferChoicesOutput,
 } from "@/lib/chat-parts";
 import {
   EXTERNAL_SOURCE_LABELS,
@@ -39,6 +42,7 @@ import { attachmentsOf, uploadsReadyTrigger } from "./attachments";
 import { useUploadStatuses, type UploadInfo } from "./use-upload-statuses";
 import { shouldSendAutomatically } from "@/lib/chat-continuation";
 import { chatErrorText } from "./chat-error";
+import { ChoiceCard } from "./choice-card";
 
 export interface ToolLabel {
   running: string;
@@ -253,6 +257,7 @@ function MessageView({
   approvals,
   toolDetail,
   onApprovalResponse,
+  onChoose,
 }: {
   message: UIMessage;
   isLast: boolean;
@@ -265,6 +270,7 @@ function MessageView({
     approved: boolean,
     reason?: string,
   ) => void;
+  onChoose: (toolCallId: string, chosen: string) => void;
 }) {
   if (isHiddenMessage(message)) return null;
   const source = (message.metadata as ChronicleMessageMetadata | undefined)
@@ -342,6 +348,25 @@ function MessageView({
         }
         if (isToolUIPart(part)) {
           const name = getToolName(part);
+          if (name === OFFER_CHOICES_TOOL) {
+            if (part.state === "input-streaming") return null;
+            const input = part.input as OfferChoicesInput;
+            const answered = part.state === "output-available";
+            return (
+              <ChoiceCard
+                key={i}
+                question={input.question}
+                options={input.options ?? []}
+                state={answered ? "answered" : isLast ? "open" : "abandoned"}
+                chosenId={
+                  answered
+                    ? (part.output as OfferChoicesOutput | undefined)?.chosen
+                    : undefined
+                }
+                onChoose={(chosen) => onChoose(part.toolCallId, chosen)}
+              />
+            );
+          }
           return (
             <ToolStatus
               key={i}
@@ -395,6 +420,12 @@ export function ChatPanel({
     callbacks.current = { onData, onTurnFinished, onClientToolCall };
   });
 
+  // Tools the browser answers: the chat's own plus the choice card.
+  const answeredInBrowser = useMemo(
+    () => [...clientTools, OFFER_CHOICES_TOOL],
+    [clientTools],
+  );
+
   const transport = useMemo(
     () =>
       new DefaultChatTransport<UIMessage>({
@@ -421,10 +452,12 @@ export function ChatPanel({
     messages: initialMessages,
     transport,
     sendAutomaticallyWhen: ({ messages }) =>
-      shouldSendAutomatically(messages, clientTools),
+      shouldSendAutomatically(messages, answeredInBrowser),
     onToolCall: ({ toolCall }) => {
       const handler = callbacks.current.onClientToolCall;
       if (toolCall.dynamic || !handler) return;
+      // A choice card waits for the user's click.
+      if (toolCall.toolName === OFFER_CHOICES_TOOL) return;
       if (!clientTools.includes(toolCall.toolName)) return;
       // Not awaited: the stream must not wait for the browser.
       void (async () => {
@@ -464,8 +497,9 @@ export function ChatPanel({
   // user message is asked again.
   const retry = () => {
     stickToBottom.current = true;
-    if (shouldSendAutomatically(messages, clientTools)) void sendMessage();
-    else void regenerate();
+    if (shouldSendAutomatically(messages, answeredInBrowser)) {
+      void sendMessage();
+    } else void regenerate();
   };
 
   const respondToApproval = (
@@ -475,6 +509,15 @@ export function ChatPanel({
   ) => {
     stickToBottom.current = true;
     void addToolApprovalResponse({ id: approvalId, approved, reason });
+  };
+
+  const choose = (toolCallId: string, chosen: string) => {
+    stickToBottom.current = true;
+    void addToolOutput({
+      tool: OFFER_CHOICES_TOOL,
+      toolCallId,
+      output: { chosen } satisfies OfferChoicesOutput,
+    });
   };
 
   const busy = status === "submitted" || status === "streaming";
@@ -724,6 +767,7 @@ export function ChatPanel({
                 approvals={approvals}
                 toolDetail={toolDetail}
                 onApprovalResponse={respondToApproval}
+                onChoose={choose}
               />
             ))
           )}
