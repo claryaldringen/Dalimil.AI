@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { isPrivateUrl } from "@/lib/url-safety";
 import type {
   CrawlerService,
   CrawlPageResult,
@@ -35,6 +36,8 @@ const BINARY_EXTENSIONS = [
   ".eot",
 ];
 
+const MAX_REDIRECTS = 5;
+
 // Query params that are safe to strip (tracking, sessions, UI state)
 const STRIP_PARAMS = new Set([
   "utm_source",
@@ -56,14 +59,8 @@ export class CrawlerServiceImpl implements CrawlerService {
     baseUrl: string,
   ): Promise<CrawlPageResult | null> {
     try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(10000),
-        redirect: "follow",
-        headers: {
-          "User-Agent": "DalimilAI-Crawler/1.0",
-          Accept: "text/html",
-        },
-      });
+      const response = await this.fetchPublic(url);
+      if (!response) return null;
 
       const contentType = response.headers.get("content-type") ?? "";
       if (!contentType.includes("text/html")) {
@@ -85,6 +82,31 @@ export class CrawlerServiceImpl implements CrawlerService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Fetches a public address and follows redirects itself, so that no hop
+   * reaches a local or private address (the server's own network).
+   */
+  private async fetchPublic(url: string): Promise<Response | null> {
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (isPrivateUrl(current)) return null;
+      const response = await fetch(current, {
+        signal: AbortSignal.timeout(10000),
+        redirect: "manual",
+        headers: {
+          "User-Agent": "DalimilAI-Crawler/1.0",
+          Accept: "text/html",
+        },
+      });
+      const location = response.headers.get("location");
+      if (response.status < 300 || response.status >= 400 || !location) {
+        return response;
+      }
+      current = new URL(location, current).href;
+    }
+    return null;
   }
 
   computeHash(content: string): string {

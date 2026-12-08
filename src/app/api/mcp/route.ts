@@ -87,6 +87,24 @@ async function handle(request: Request): Promise<Response> {
   return transport.handleRequest(request);
 }
 
-export const GET = handle;
+/**
+ * The server is stateless: no event stream to hold open (every Claude Code
+ * session with the plugin would keep one) and no session to end.
+ */
+async function methodNotAllowed(): Promise<Response> {
+  return new Response(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Method not allowed." },
+      id: null,
+    }),
+    {
+      status: 405,
+      headers: { Allow: "POST", "Content-Type": "application/json" },
+    },
+  );
+}
+
 export const POST = handle;
-export const DELETE = handle;
+export const GET = methodNotAllowed;
+export const DELETE = methodNotAllowed;

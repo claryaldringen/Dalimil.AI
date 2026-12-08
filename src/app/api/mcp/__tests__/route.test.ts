@@ -16,7 +16,7 @@ vi.mock("@/app/api/_lib/bearer", () => ({
   },
 }));
 
-const { POST } = await import("../route");
+const { GET, POST, DELETE } = await import("../route");
 
 let id = 0;
 async function rpc(
@@ -43,6 +43,26 @@ async function rpc(
 }
 
 describe("/api/mcp", () => {
+  it("does not hold an event stream open (stateless server)", async () => {
+    const request = (method: string) =>
+      new Request("http://localhost/api/mcp", {
+        method,
+        headers: {
+          Authorization: "Bearer dlm_good",
+          Accept: "text/event-stream",
+        },
+      });
+    const get = await (GET as (r: Request) => Promise<Response>)(
+      request("GET"),
+    );
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("POST");
+    const del = await (DELETE as (r: Request) => Promise<Response>)(
+      request("DELETE"),
+    );
+    expect(del.status).toBe(405);
+  });
+
   it("401 without a valid token", async () => {
     expect((await rpc("tools/list", {}, {})).status).toBe(401);
     expect(
