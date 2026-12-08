@@ -27,6 +27,7 @@ async function fetchJson(url: string): Promise<unknown> {
 const DISAMBIG_PATTERNS = [
   /může označovat/i,
   /může znamenat/i,
+  /může být/i,
   /může odkazovat/i,
   /je název/i,
   /se může vztahovat/i,
@@ -46,7 +47,8 @@ export async function fetchByTitle(
   const params = new URLSearchParams({
     action: "query",
     titles: title,
-    prop: "extracts|coordinates",
+    prop: "extracts|coordinates|pageprops",
+    ppprop: "disambiguation",
     explaintext: "true",
     format: "json",
     redirects: "1",
@@ -61,6 +63,7 @@ export async function fetchByTitle(
           title?: string;
           extract?: string;
           coordinates?: { lat: number; lon: number }[];
+          pageprops?: { disambiguation?: string };
         }
       >;
     };
@@ -72,7 +75,8 @@ export async function fetchByTitle(
   const page = pages[0];
   if (!page?.pageid || !page.extract) return null;
 
-  // Skip disambiguation pages
+  // Skip disambiguation pages (marked by the API; the wording is a fallback)
+  if (page.pageprops?.disambiguation !== undefined) return null;
   if (isDisambiguation(page.extract)) return null;
 
   const coords = page.coordinates?.[0] ?? null;
