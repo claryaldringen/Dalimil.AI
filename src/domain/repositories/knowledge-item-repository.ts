@@ -1,4 +1,8 @@
-import type { KnowledgeItem, KnowledgeItemType } from "../entities";
+import type {
+  KnowledgeItem,
+  KnowledgeItemType,
+  KnowledgeSourceType,
+} from "../entities";
 import type { DateRange } from "../value-objects";
 
 export interface KnowledgeItemRepository {
@@ -28,4 +32,12 @@ export interface KnowledgeItemRepository {
   ): Promise<KnowledgeItem[]>;
   update(id: string, data: Partial<KnowledgeItem>): Promise<KnowledgeItem>;
   delete(id: string): Promise<void>;
+  /** Deletes the given items; ids of another municipality are left alone. */
+  deleteMany(municipalityId: string, ids: string[]): Promise<void>;
+  /** Deletes the items that came from one source (e.g. an upload). */
+  deleteBySource(
+    municipalityId: string,
+    sourceType: KnowledgeSourceType,
+    sourceId: string,
+  ): Promise<void>;
 }

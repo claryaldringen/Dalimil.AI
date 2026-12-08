@@ -40,7 +40,7 @@ export function createExtractFromUrlTool(ctx: ToolContext) {
           content: item.description,
           type: "event" as const,
           category: item.type,
-          sourceType: "crawl" as const,
+          sourceType: "external" as const,
           sourceId: null,
           sourceUrl: item.sourceUrl,
           contentHash: ctx.crawlerService.computeHash(

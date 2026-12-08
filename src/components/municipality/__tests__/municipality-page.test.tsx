@@ -112,6 +112,7 @@ describe("municipality page", () => {
     expect(headings).toEqual([
       "Kroniky",
       "Vzor kroniky",
+      "Podklady",
       "Lidé s přístupem",
       "Údaje o obci a psaní",
     ]);

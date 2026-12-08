@@ -15,6 +15,7 @@ import { TemplateView } from "@/components/municipality/template-view";
 import { MunicipalitySection } from "@/components/municipality/municipality-section";
 import { LeaveMunicipality } from "@/components/municipality/leave-municipality";
 import { MunicipalityData } from "@/components/municipality/municipality-data";
+import { Materials } from "@/components/municipality/materials";
 import type {
   HydroStation,
   WeatherStation,
@@ -47,6 +48,19 @@ export default async function MunicipalityPage({
     ]);
   if (!municipality) notFound();
 
+  // The filter offers the chronicles' years and the last five.
+  const thisYear = new Date().getFullYear();
+  const years = [
+    ...new Set([
+      ...chronicles.map((c) => c.year),
+      ...Array.from({ length: 5 }, (_, i) => thisYear - i),
+    ]),
+  ].sort((a, b) => b - a);
+  const newestChronicleYear = Math.max(...chronicles.map((c) => c.year));
+  const defaultYear = Number.isFinite(newestChronicleYear)
+    ? newestChronicleYear
+    : thisYear - 1;
+
   const weatherConfig = weather?.config as Partial<WeatherStation> | undefined;
   const hydroConfig = hydro?.config as
     | { stations?: HydroStation[] }
@@ -60,6 +74,11 @@ export default async function MunicipalityPage({
         <TemplateView
           template={describeTemplate(municipality.chronicleStyleText)}
           style={summarizeStyle(municipality.chronicleStyleText)}
+        />
+        <Materials
+          municipalityId={id}
+          years={years}
+          defaultYear={defaultYear}
         />
         <MunicipalitySection id="people" title="Lidé s přístupem">
           <LeaveMunicipality

@@ -1,5 +1,19 @@
-import { eq, and, or, gte, lte, isNull, isNotNull, count } from "drizzle-orm";
-import type { KnowledgeItem, KnowledgeItemType } from "@/domain/entities";
+import {
+  eq,
+  and,
+  or,
+  gte,
+  lte,
+  isNull,
+  isNotNull,
+  count,
+  inArray,
+} from "drizzle-orm";
+import type {
+  KnowledgeItem,
+  KnowledgeItemType,
+  KnowledgeSourceType,
+} from "@/domain/entities";
 import type { KnowledgeItemRepository } from "@/domain/repositories";
 import type { DateRange } from "@/domain/value-objects";
 import type { Database } from "../client";
@@ -129,5 +143,33 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
 
   async delete(id: string): Promise<void> {
     await this.db.delete(knowledgeItems).where(eq(knowledgeItems.id, id));
+  }
+
+  async deleteMany(municipalityId: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db
+      .delete(knowledgeItems)
+      .where(
+        and(
+          eq(knowledgeItems.municipalityId, municipalityId),
+          inArray(knowledgeItems.id, ids),
+        ),
+      );
+  }
+
+  async deleteBySource(
+    municipalityId: string,
+    sourceType: KnowledgeSourceType,
+    sourceId: string,
+  ): Promise<void> {
+    await this.db
+      .delete(knowledgeItems)
+      .where(
+        and(
+          eq(knowledgeItems.municipalityId, municipalityId),
+          eq(knowledgeItems.sourceType, sourceType),
+          eq(knowledgeItems.sourceId, sourceId),
+        ),
+      );
   }
 }

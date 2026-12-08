@@ -1,0 +1,46 @@
+import { NextResponse, after } from "next/server";
+import { sessionMember } from "@/app/api/_lib/session";
+import { getContainer } from "@/container";
+import { getCrawlStatus } from "@/application/use-cases/get-crawl-status";
+import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
+
+type Params = { params: Promise<{ id: string }> };
+
+/** How the reading of the municipality's website went last time. */
+export async function GET(_request: Request, { params }: Params) {
+  const { id } = await params;
+  const access = await sessionMember(id);
+  if (!access.ok) return access.response;
+  const container = getContainer();
+  const [job, municipality] = await Promise.all([
+    getCrawlStatus(container, id),
+    container.municipalityRepository.findById(id),
+  ]);
+  return NextResponse.json({
+    websiteUrl: municipality?.websiteUrl ?? null,
+    job: job && {
+      status: job.status,
+      pagesCrawled: job.pagesCrawled,
+      startedAt: job.startedAt,
+      completedAt: job.completedAt,
+      errorMessage: job.errorMessage,
+    },
+  });
+}
+
+/** Reads the municipality's website again (in the background). */
+export async function POST(_request: Request, { params }: Params) {
+  const { id } = await params;
+  const access = await sessionMember(id);
+  if (!access.ok) return access.response;
+  const container = getContainer();
+  const municipality = await container.municipalityRepository.findById(id);
+  if (!municipality?.websiteUrl) {
+    return NextResponse.json(
+      { error: "Obec nemá uložený web. Doplňte ho v údajích o obci." },
+      { status: 400 },
+    );
+  }
+  await startWebsiteCrawl(container, id, access.userId, (task) => after(task));
+  return NextResponse.json({ started: true });
+}

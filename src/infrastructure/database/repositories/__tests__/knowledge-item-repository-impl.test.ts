@@ -60,3 +60,28 @@ describe("KnowledgeItemRepositoryImpl.countByMunicipality", () => {
     expect(queries[0]).toContain('"knowledge_items"."municipality_id" = $1');
   });
 });
+
+describe("KnowledgeItemRepositoryImpl deleting", () => {
+  it("deletes the given items of the municipality only", async () => {
+    const { repo, queries } = fakeDb();
+    await repo.deleteMany("m1", ["k1", "k2"]);
+    expect(queries[0]).toMatch(/^delete from "knowledge_items"/i);
+    expect(queries[0]).toContain('"knowledge_items"."municipality_id" = $1');
+    expect(queries[0]).toMatch(/"knowledge_items"."id" in \(\$2, \$3\)/);
+  });
+
+  it("deletes nothing for no ids", async () => {
+    const { repo, queries } = fakeDb();
+    await repo.deleteMany("m1", []);
+    expect(queries).toEqual([]);
+  });
+
+  it("deletes the items that came from one source", async () => {
+    const { repo, queries } = fakeDb();
+    await repo.deleteBySource("m1", "upload", "up1");
+    expect(queries[0]).toMatch(/^delete from "knowledge_items"/i);
+    expect(queries[0]).toContain('"knowledge_items"."municipality_id" = $1');
+    expect(queries[0]).toContain('"knowledge_items"."source_type" = $2');
+    expect(queries[0]).toContain('"knowledge_items"."source_id" = $3');
+  });
+});

@@ -91,6 +91,23 @@ export function sourceHref(
   }
 }
 
+/**
+ * Which public source an item came from, by the marks each fetcher leaves.
+ * Munipolis goes first: its announcements carry topic categories (volby…).
+ */
+export function publicSourceOf(
+  item: Pick<KnowledgeItem, "category" | "tags">,
+): PublicSource | null {
+  const tags = item.tags ?? [];
+  if (tags.includes("munipolis")) return "munipolis";
+  if (tags.includes("wikipedie")) return "wikipedia";
+  if (item.category === "pocasi" || tags.includes("pocasi")) return "weather";
+  if (item.category === "volby" || tags.includes("volby")) return "elections";
+  if (item.category === "finance" || tags.includes("rozpocet")) return "budget";
+  if (item.category === "population") return "population";
+  return null;
+}
+
 /** Items relevant to a chronicle year (undated items, ±2 years window). */
 export function filterItemsForYear<T extends { date: Date | null }>(
   items: T[],

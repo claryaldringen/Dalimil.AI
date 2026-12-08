@@ -36,4 +36,8 @@ export class UploadRepositoryImpl implements UploadRepository {
       .returning();
     return upload as Upload;
   }
+
+  async delete(id: string): Promise<void> {
+    await this.db.delete(uploads).where(eq(uploads.id, id));
+  }
 }
