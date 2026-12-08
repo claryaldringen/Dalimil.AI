@@ -17,7 +17,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("next-auth/react", () => ({ signOut: vi.fn() }));
 
 const { NewChronicleForm } = await import("../new-chronicle-form");
-const { AppSidebar } = await import("../app-sidebar");
 
 const lastYear = new Date().getFullYear() - 1;
 
@@ -107,25 +106,5 @@ describe("NewChronicleForm", () => {
       expect(push).toHaveBeenCalledWith(`/chronicle/entry-${lastYear}`),
     );
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("AppSidebar", () => {
-  afterEach(cleanup);
-
-  it("opens a new chronicle in the main panel", () => {
-    render(
-      <ChronicleListProvider initialChronicles={[chronicle(lastYear)]}>
-        <AppSidebar
-          userName="Martin"
-          userEmail="m@example.cz"
-          municipalityName="Obec"
-        />
-      </ChronicleListProvider>,
-    );
-    const link = screen.getByRole("link", { name: "Nová kronika" });
-    expect(link.getAttribute("href")).toBe("/chronicle/new");
-    expect(link.getAttribute("aria-current")).toBe("page");
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

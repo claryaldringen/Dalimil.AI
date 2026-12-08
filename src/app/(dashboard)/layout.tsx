@@ -3,10 +3,10 @@ import { SessionProvider } from "next-auth/react";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
-import { firstMunicipalityId } from "@/application/access/first-municipality";
+import { listMunicipalities } from "@/application/use-cases/list-municipalities";
 import { AppSidebar } from "@/components/workspace/app-sidebar";
 import { ChronicleListProvider } from "@/components/workspace/chronicle-list-context";
-import { EXPIRED_LOGIN, getCurrentUser, getSetupOpen } from "./current-user";
+import { EXPIRED_LOGIN, getCurrentUser } from "./current-user";
 
 export default async function DashboardLayout({
   children,
@@ -19,24 +19,21 @@ export default async function DashboardLayout({
   if (!user) redirect(EXPIRED_LOGIN);
 
   const container = getContainer();
-  const municipalityId = await firstMunicipalityId(container, user.id);
-  const [municipality, chronicles, setupOpen] = municipalityId
-    ? await Promise.all([
-        container.municipalityRepository.findById(municipalityId),
-        listChronicles(container, user.id),
-        getSetupOpen(),
-      ])
-    : [null, [], true];
+  const [chronicles, municipalities] = await Promise.all([
+    listChronicles(container, user.id),
+    listMunicipalities(container, user.id),
+  ]);
 
   return (
     <SessionProvider session={session}>
-      <ChronicleListProvider initialChronicles={chronicles}>
+      <ChronicleListProvider
+        initialChronicles={chronicles}
+        initialMunicipalities={municipalities}
+      >
         <div className="flex h-dvh overflow-hidden">
           <AppSidebar
             userName={session.user.name ?? ""}
             userEmail={session.user.email ?? ""}
-            municipalityName={municipality?.name ?? ""}
-            setupMode={setupOpen}
           />
           <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
         </div>
