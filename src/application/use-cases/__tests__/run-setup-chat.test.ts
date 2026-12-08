@@ -134,7 +134,7 @@ function fakeContainer(opts: {
     chroniclePreparationRepository: {
       create: vi.fn(async () => ({ id: "p1" })),
     },
-    chronicleMessageRepository: { saveConversation: vi.fn(async () => {}) },
+    chronicleMessageRepository: { saveMessages: vi.fn(async () => {}) },
     setupMessageRepository: {
       findByUser: vi.fn(async () =>
         setupStore.map((message, position) => ({
@@ -362,9 +362,7 @@ describe("runSetupChat", () => {
         "user-1",
       ),
     );
-    expect(
-      fake.chronicleMessageRepository.saveConversation,
-    ).toHaveBeenCalledWith(
+    expect(fake.chronicleMessageRepository.saveMessages).toHaveBeenCalledWith(
       "e1",
       expect.arrayContaining([expect.objectContaining({ id: "u0" })]),
     );

@@ -184,7 +184,7 @@ export async function runSetupChat(
       try {
         if (state.createdEntryId) {
           // The setup is over: the conversation continues in the chronicle.
-          await container.chronicleMessageRepository.saveConversation(
+          await container.chronicleMessageRepository.saveMessages(
             state.createdEntryId,
             toStored(finalMessages),
           );

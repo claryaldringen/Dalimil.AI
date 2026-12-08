@@ -57,8 +57,15 @@ const steps = (): StreamResult[] => [
     }),
   },
 ];
+// Runs while the model streams: lets a test write to the conversation
+// in the middle of a turn, as a Claude Code push would.
+let duringStream: (() => void) | null = null;
 const model = new MockLanguageModelV3({
-  doStream: async () => steps()[streamCall++],
+  doStream: async () => {
+    duringStream?.();
+    duringStream = null;
+    return steps()[streamCall++];
+  },
 });
 
 const languageModel = vi.fn(() => model);
@@ -67,6 +74,10 @@ vi.mock("@/infrastructure/ai/provider-registry", () => ({
 }));
 
 const { runChronicleChat } = await import("../run-chronicle-chat");
+const { planMessageSave } =
+  await import("@/application/chat/plan-message-save");
+
+type Row = { id: string; role: string; message: unknown; position: number };
 
 function fakeContainer() {
   const entry = {
@@ -82,7 +93,7 @@ function fakeContainer() {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
-  let stored: { id: string; role: string; message: unknown }[] = [];
+  let stored: Row[] = [];
 
   const container = {
     chronicleEntryRepository: {
@@ -117,16 +128,30 @@ function fakeContainer() {
     },
     chronicleMessageRepository: {
       findByEntry: vi.fn(async () =>
-        stored.map((s, position) => ({
-          ...s,
-          entryId: "e1",
-          position,
-          createdAt: new Date(),
-        })),
+        [...stored]
+          .sort((a, b) => a.position - b.position)
+          .map((s) => ({ ...s, entryId: "e1", createdAt: new Date() })),
       ),
-      saveConversation: vi.fn(
-        async (_entryId: string, messages: typeof stored) => {
-          stored = messages;
+      saveMessages: vi.fn(
+        async (
+          _entryId: string,
+          messages: Omit<Row, "position">[],
+          options?: { removeIds?: string[] },
+        ) => {
+          const plan = planMessageSave(
+            stored,
+            messages,
+            options?.removeIds ?? [],
+          );
+          const byId = new Map(messages.map((m) => [m.id, m]));
+          stored = stored
+            .filter((r) => !plan.deletes.includes(r.id))
+            .map((r) =>
+              plan.updates.includes(r.id) ? { ...r, ...byId.get(r.id)! } : r,
+            );
+          for (const ins of plan.inserts) {
+            stored.push({ ...byId.get(ins.id)!, position: ins.position });
+          }
         },
       ),
     },
@@ -135,7 +160,11 @@ function fakeContainer() {
   return {
     entry,
     container: container as unknown as Container,
-    getStored: () => stored,
+    getStored: () => [...stored].sort((a, b) => a.position - b.position),
+    append: (row: Omit<Row, "position">) => {
+      const position = Math.max(-1, ...stored.map((r) => r.position)) + 1;
+      stored.push({ ...row, position });
+    },
   };
 }
 
@@ -143,6 +172,7 @@ describe("runChronicleChat", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     streamCall = 0;
+    duringStream = null;
   });
 
   it("runs a tool, updates the chronicle, streams events and saves the conversation", async () => {
@@ -221,5 +251,36 @@ describe("runChronicleChat", () => {
     await vi.waitFor(() => expect(getStored()).toHaveLength(2));
     expect(getStored()[0]).toMatchObject({ id: "u1", role: "user" });
     expect(getStored()[1]).toMatchObject({ role: "assistant" });
+  });
+  it("keeps messages appended by others during a turn", async () => {
+    const { container, getStored, append } = fakeContainer();
+    duringStream = () =>
+      append({
+        id: "ext-1",
+        role: "user",
+        message: { id: "ext-1", role: "user", parts: [] },
+      });
+
+    const stream = await runChronicleChat(container, {
+      entryId: "e1",
+      municipalityId: "m1",
+      userId: "user-1",
+      message: {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
+      },
+      abortSignal: new AbortController().signal,
+    });
+    const reader = stream.getReader();
+    while (!(await reader.read()).done) {
+      // drain
+    }
+
+    await vi.waitFor(() => expect(getStored()).toHaveLength(3));
+    const ids = getStored().map((r) => r.id);
+    expect(ids).toContain("ext-1");
+    expect(ids[0]).toBe("u1");
+    expect(getStored().some((r) => r.role === "assistant")).toBe(true);
   });
 });

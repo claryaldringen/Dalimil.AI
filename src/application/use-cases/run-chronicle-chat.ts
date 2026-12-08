@@ -76,6 +76,15 @@ function toStored(messages: ChronicleUIMessage[]) {
   return messages.map((m) => ({ id: m.id, role: m.role, message: m }));
 }
 
+/** Ids of `before` that `after` no longer contains. */
+function missingIds(
+  before: ChronicleUIMessage[],
+  after: ChronicleUIMessage[],
+): string[] {
+  const kept = new Set(after.map((m) => m.id));
+  return before.filter((m) => !kept.has(m.id)).map((m) => m.id);
+}
+
 export async function runChronicleChat(
   container: Container,
   input: RunChronicleChatInput,
@@ -100,9 +109,11 @@ export async function runChronicleChat(
   });
 
   // Persist the user's message right away so it survives a failed turn.
-  await container.chronicleMessageRepository.saveConversation(
+  // A retried user message drops its old answer (missing from `messages`).
+  await container.chronicleMessageRepository.saveMessages(
     entry.id,
     toStored(messages),
+    { removeIds: missingIds(history, messages) },
   );
 
   const styleReference = municipality.chronicleStyleText ?? undefined;
@@ -161,9 +172,10 @@ export async function runChronicleChat(
     },
     onFinish: async ({ messages: finalMessages }) => {
       try {
-        await container.chronicleMessageRepository.saveConversation(
+        await container.chronicleMessageRepository.saveMessages(
           entry.id,
           toStored(finalMessages),
+          { removeIds: missingIds(messages, finalMessages) },
         );
       } catch (e) {
         console.error("[chronicle-chat] failed to save conversation", e);

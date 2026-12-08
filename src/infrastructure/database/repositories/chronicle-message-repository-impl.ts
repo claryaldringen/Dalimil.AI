@@ -1,4 +1,5 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { planMessageSave } from "@/application/chat/plan-message-save";
 import type { ChronicleMessage } from "@/domain/entities/chronicle-message";
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
 import type { Database } from "../client";
@@ -23,24 +24,56 @@ export class ChronicleMessageRepositoryImpl implements ChronicleMessageRepositor
     }));
   }
 
-  async saveConversation(
+  async saveMessages(
     entryId: string,
     messages: Array<Pick<ChronicleMessage, "id" | "role" | "message">>,
+    options?: { removeIds?: string[] },
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx
-        .delete(chronicleMessages)
+      const existing = await tx
+        .select({
+          id: chronicleMessages.id,
+          position: chronicleMessages.position,
+        })
+        .from(chronicleMessages)
         .where(eq(chronicleMessages.entryId, entryId));
-      if (messages.length === 0) return;
-      await tx.insert(chronicleMessages).values(
-        messages.map((m, position) => ({
-          id: m.id,
-          entryId,
-          role: m.role,
-          position,
-          message: m.message,
-        })),
+      const plan = planMessageSave(
+        existing,
+        messages,
+        options?.removeIds ?? [],
       );
+      const byId = new Map(messages.map((m) => [m.id, m]));
+
+      if (plan.deletes.length > 0) {
+        await tx
+          .delete(chronicleMessages)
+          .where(
+            and(
+              eq(chronicleMessages.entryId, entryId),
+              inArray(chronicleMessages.id, plan.deletes),
+            ),
+          );
+      }
+      for (const id of plan.updates) {
+        const m = byId.get(id)!;
+        await tx
+          .update(chronicleMessages)
+          .set({ role: m.role, message: m.message })
+          .where(
+            and(
+              eq(chronicleMessages.entryId, entryId),
+              eq(chronicleMessages.id, id),
+            ),
+          );
+      }
+      if (plan.inserts.length > 0) {
+        await tx.insert(chronicleMessages).values(
+          plan.inserts.map(({ id, position }) => {
+            const m = byId.get(id)!;
+            return { id, entryId, role: m.role, position, message: m.message };
+          }),
+        );
+      }
     });
   }
 }
