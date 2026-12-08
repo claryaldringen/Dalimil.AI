@@ -3,7 +3,10 @@ import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { runChronicleChat } from "@/application/use-cases/run-chronicle-chat";
+import {
+  loadChronicleConversation,
+  runChronicleChat,
+} from "@/application/use-cases/run-chronicle-chat";
 import { NotFoundError } from "@/domain/errors";
 import { InvalidChatMessageError } from "@/application/chat/merge-incoming-message";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
@@ -20,6 +23,25 @@ const bodySchema = z.object({
     })
     .passthrough(),
 });
+
+/** The stored conversation, to show messages written elsewhere. */
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const session = await auth();
+  if (!session?.user?.municipalityId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const { id } = await params;
+  const container = getContainer();
+  const entry = await container.chronicleEntryRepository.findById(id);
+  if (!entry || entry.municipalityId !== session.user.municipalityId) {
+    return NextResponse.json({ error: "Kronika nenalezena" }, { status: 404 });
+  }
+  const messages = await loadChronicleConversation(container, id);
+  return NextResponse.json({ messages });
+}
 
 export async function POST(
   request: Request,

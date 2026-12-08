@@ -18,6 +18,7 @@ import {
   Paperclip,
   RotateCcw,
   Square,
+  Terminal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +30,10 @@ import {
   MAX_USER_TEXT_CHARS,
   type AttachmentRef,
 } from "@/lib/chat-parts";
+import {
+  EXTERNAL_SOURCE_LABELS,
+  type ChronicleMessageMetadata,
+} from "@/lib/chronicle-chat";
 import { AttachmentTile, type TileState } from "./attachment-tile";
 import { attachmentsOf, uploadsReadyTrigger } from "./attachments";
 import { useUploadStatuses, type UploadInfo } from "./use-upload-statuses";
@@ -76,6 +81,12 @@ export interface ChatPanelProps {
   /** Extra progress shown under a running tool. */
   toolDetail?: (toolName: string) => ReactNode;
   footnote?: string;
+  /**
+   * Loads the stored conversation again; called when the window gets focus
+   * while no turn is running, to show messages written elsewhere (Claude
+   * Code).
+   */
+  reloadMessages?: () => Promise<UIMessage[] | null>;
 }
 
 /** A file attached to the message being written, not sent yet. */
@@ -254,6 +265,9 @@ function MessageView({
   ) => void;
 }) {
   if (isHiddenMessage(message)) return null;
+  const source = (message.metadata as ChronicleMessageMetadata | undefined)
+    ?.source;
+  const sourceLabel = source ? EXTERNAL_SOURCE_LABELS[source] : null;
 
   if (message.role === "user") {
     const text = message.parts
@@ -262,6 +276,11 @@ function MessageView({
     const files = attachmentsOf(message);
     return (
       <div className="flex flex-col items-end gap-2">
+        {sourceLabel && (
+          <span className="text-muted-foreground -mb-1 text-xs">
+            {sourceLabel.from}
+          </span>
+        )}
         {files.length > 0 && (
           <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
             {files.map((f) => (
@@ -287,7 +306,23 @@ function MessageView({
 
   return (
     <div className="space-y-3">
+      {sourceLabel && (
+        <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+          <Terminal className="size-3.5" />
+          {sourceLabel.name}
+        </div>
+      )}
       {message.parts.map((part, i) => {
+        if (part.type === "data-actions") {
+          const notes = (part.data as { notes?: string[] })?.notes ?? [];
+          return (
+            <ul key={i} className="text-muted-foreground space-y-0.5 text-sm">
+              {notes.map((note, j) => (
+                <li key={j}>✓ {note}</li>
+              ))}
+            </ul>
+          );
+        }
         if (part.type === "text") {
           if (!part.text.trim()) return null;
           return (
@@ -333,6 +368,7 @@ export function ChatPanel({
   onTurnFinished,
   onClientToolCall,
   toolDetail,
+  reloadMessages,
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -370,6 +406,7 @@ export function ChatPanel({
     status,
     stop,
     error,
+    setMessages,
     addToolOutput,
     addToolApprovalResponse,
   } = useChat<UIMessage>({
@@ -434,6 +471,32 @@ export function ChatPanel({
   };
 
   const busy = status === "submitted" || status === "streaming";
+
+  // Back in this window: show messages written meanwhile in Claude Code.
+  const latest = useRef({ messages, busy });
+  useEffect(() => {
+    latest.current = { messages, busy };
+  });
+  useEffect(() => {
+    if (!reloadMessages) return;
+    const onFocus = async () => {
+      if (latest.current.busy) return;
+      const next = await reloadMessages().catch(() => null);
+      if (!next || latest.current.busy) return;
+      const current = latest.current.messages;
+      const last = current.at(-1);
+      const nextLast = next.at(-1);
+      if (
+        next.length !== current.length ||
+        nextLast?.id !== last?.id ||
+        nextLast?.parts.length !== last?.parts.length
+      ) {
+        setMessages(next);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [reloadMessages, setMessages]);
 
   const sentIds = messages.flatMap((m) =>
     attachmentsOf(m).map((f) => f.uploadId),

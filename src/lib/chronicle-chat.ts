@@ -29,6 +29,15 @@ export type ChronicleEvent =
 /** Tool outside the app that wrote a message (absent: written in the app). */
 export type ExternalSource = "claude-code" | "mcp";
 
+/** How messages from tools outside the app are labelled. */
+export const EXTERNAL_SOURCE_LABELS: Record<
+  ExternalSource,
+  { name: string; from: string }
+> = {
+  "claude-code": { name: "Claude Code", from: "z Claude Code" },
+  mcp: { name: "AI nástroj", from: "z jiného AI nástroje" },
+};
+
 export interface ChronicleMessageMetadata {
   source?: ExternalSource;
 }

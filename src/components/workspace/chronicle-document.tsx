@@ -161,7 +161,9 @@ export function ChronicleDocument({
     null,
   );
   const draftRef = useRef(draft);
-  draftRef.current = draft;
+  useEffect(() => {
+    draftRef.current = draft;
+  });
 
   // Text changed elsewhere (by the AI): show it, dropping the local copy.
   useEffect(() => {

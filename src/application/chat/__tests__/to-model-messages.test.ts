@@ -185,3 +185,38 @@ describe("toModelMessages", () => {
     expect(JSON.stringify(result)).toContain("Je to vaše obec?");
   });
 });
+
+describe("toModelMessages with messages from other tools", () => {
+  it("turns notes of what Claude Code changed into text", async () => {
+    const messages = [
+      {
+        id: "u1",
+        role: "user",
+        metadata: { source: "claude-code" },
+        parts: [{ type: "text", text: "Zapiš úvod." }],
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        metadata: { source: "claude-code" },
+        parts: [
+          {
+            type: "data-actions",
+            data: { notes: ["Zapsáno: Úvod", "Staženo: počasí"] },
+          },
+          { type: "text", text: "Hotovo." },
+        ],
+      },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: chronicleTools,
+      describeUploads,
+    });
+
+    expect(result).toHaveLength(2);
+    const text = JSON.stringify(result[1].content);
+    expect(text).toContain("(Claude Code: Zapsáno: Úvod; Staženo: počasí)");
+    expect(text).toContain("Hotovo.");
+  });
+});

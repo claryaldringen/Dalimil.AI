@@ -4,6 +4,7 @@ import type { ExternalLink } from "@/domain/entities";
 import { loadChronicleConversation } from "@/application/use-cases/run-chronicle-chat";
 import {
   CHAT_TOOL_LABELS,
+  EXTERNAL_SOURCE_LABELS,
   type ChronicleUIMessage,
   type ExternalSource,
 } from "@/lib/chronicle-chat";
@@ -26,11 +27,6 @@ export function isLinkLive(
 }
 
 type Deps = Pick<Container, "chronicleMessageRepository">;
-
-const SOURCE_LABELS: Record<ExternalSource, string> = {
-  "claude-code": "Claude Code",
-  mcp: "AI nástroj",
-};
 
 async function save(
   container: Deps,
@@ -168,9 +164,11 @@ function messageText(message: ChronicleUIMessage): string {
 function speaker(message: ChronicleUIMessage): string {
   const source = message.metadata?.source;
   if (message.role === "user") {
-    return source ? `Uživatel (${SOURCE_LABELS[source]})` : "Uživatel";
+    return source
+      ? `Uživatel (${EXTERNAL_SOURCE_LABELS[source].name})`
+      : "Uživatel";
   }
-  return source ? SOURCE_LABELS[source] : "Dalimil";
+  return source ? EXTERNAL_SOURCE_LABELS[source].name : "Dalimil";
 }
 
 const TRIMMED_NOTE = "[Starší část rozhovoru vynechána.]";

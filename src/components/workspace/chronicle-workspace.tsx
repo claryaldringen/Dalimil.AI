@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import type { UIMessage } from "ai";
 import { cn } from "@/lib/utils";
 import {
   CHAT_TOOL_LABELS,
@@ -103,6 +104,13 @@ export function ChronicleWorkspace({
     [handleEvent],
   );
 
+  const reloadMessages = useCallback(async () => {
+    const res = await fetch(`/api/chronicle/entries/${entry.id}/chat`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data.messages ?? null) as UIMessage[] | null;
+  }, [entry.id]);
+
   const toolDetail = (toolName: string) =>
     toolName === "fetchPublicData" && fetchLog.length > 0 ? (
       <ul className="ml-6 space-y-0.5 text-xs">
@@ -182,6 +190,7 @@ export function ChronicleWorkspace({
               onData={handleData}
               onTurnFinished={handleTurnFinished}
               toolDetail={toolDetail}
+              reloadMessages={reloadMessages}
             />
           </div>
         </section>

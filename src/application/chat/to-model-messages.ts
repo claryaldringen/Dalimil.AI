@@ -16,6 +16,10 @@ import {
   type UIMessage,
 } from "ai";
 import type { AttachmentRef, ChatTrigger } from "@/lib/chat-parts";
+import {
+  EXTERNAL_SOURCE_LABELS,
+  type ChronicleMessageMetadata,
+} from "@/lib/chronicle-chat";
 
 type AnyPart = { type: string; data?: unknown };
 
@@ -60,6 +64,16 @@ function keepPart(
   return true;
 }
 
+/** What a tool outside the app changed, as a line for the model. */
+function actionsAsText(part: AnyPart, message: UIMessage): AnyPart {
+  if (part.type !== "data-actions") return part;
+  const notes = (part.data as { notes?: string[] })?.notes ?? [];
+  const source = (message.metadata as ChronicleMessageMetadata | undefined)
+    ?.source;
+  const label = EXTERNAL_SOURCE_LABELS[source ?? "claude-code"].name;
+  return { type: "text", text: `(${label}: ${notes.join("; ")})` } as AnyPart;
+}
+
 function hasContent(message: UIMessage): boolean {
   return message.parts.some((p) => p.type !== "step-start");
 }
@@ -81,9 +95,9 @@ export async function toModelMessages(
   const filtered = messages
     .map((m, i) => ({
       ...m,
-      parts: (m.parts as AnyPart[]).filter((p) =>
-        keepPart(p, options.tools, i === messages.length - 1),
-      ) as UIMessage["parts"],
+      parts: (m.parts as AnyPart[])
+        .filter((p) => keepPart(p, options.tools, i === messages.length - 1))
+        .map((p) => actionsAsText(p, m)) as UIMessage["parts"],
     }))
     .filter(hasContent);
 

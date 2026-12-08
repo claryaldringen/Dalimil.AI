@@ -1,0 +1,110 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import type { UIMessage } from "ai";
+import {
+  CHAT_TOOL_LABELS,
+  type ChronicleUIMessage,
+} from "@/lib/chronicle-chat";
+import { ChatPanel } from "../chat-panel";
+
+const messages: ChronicleUIMessage[] = [
+  {
+    id: "u1",
+    role: "user",
+    metadata: { source: "claude-code" },
+    parts: [{ type: "text", text: "Zapiš úvod podle zápisu." }],
+  },
+  {
+    id: "a1",
+    role: "assistant",
+    metadata: { source: "claude-code" },
+    parts: [
+      { type: "data-actions", data: { notes: ["Zapsáno: Úvod"] } },
+      { type: "text", text: "Úvod je zapsaný." },
+    ],
+  },
+  {
+    id: "u2",
+    role: "user",
+    parts: [{ type: "text", text: "Zpráva z aplikace" }],
+  },
+];
+
+function renderPanel(
+  initial: ChronicleUIMessage[],
+  reloadMessages?: () => Promise<UIMessage[] | null>,
+) {
+  return render(
+    <ChatPanel
+      api="/api/chronicle/entries/e1/chat"
+      initialMessages={initial as UIMessage[]}
+      uploadsEnabled={false}
+      toolLabels={CHAT_TOOL_LABELS}
+      reloadMessages={reloadMessages}
+    />,
+  );
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ uploads: [] })),
+  );
+  Element.prototype.scrollTo = () => {};
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ChatPanel with messages from Claude Code", () => {
+  it("marks a message the user wrote in Claude Code", () => {
+    renderPanel(messages);
+    expect(screen.getByText("z Claude Code")).toBeTruthy();
+    expect(screen.getByText("Zapiš úvod podle zápisu.")).toBeTruthy();
+    // A message written in the app has no caption.
+    expect(screen.getAllByText(/z Claude Code/)).toHaveLength(1);
+  });
+
+  it("shows the reply of Claude Code with what it changed", () => {
+    renderPanel(messages);
+    expect(screen.getByText("Claude Code")).toBeTruthy();
+    expect(screen.getByText("✓ Zapsáno: Úvod")).toBeTruthy();
+    expect(screen.getByText("Úvod je zapsaný.")).toBeTruthy();
+  });
+
+  it("loads messages written elsewhere when the window gets focus", async () => {
+    const reload = vi.fn(
+      async () =>
+        [
+          ...messages,
+          {
+            id: "a2",
+            role: "assistant",
+            metadata: { source: "claude-code" },
+            parts: [{ type: "text", text: "Doplnil jsem pouť." }],
+          },
+        ] as UIMessage[],
+    );
+    renderPanel(messages, reload);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(reload).toHaveBeenCalled();
+    expect(await screen.findByText("Doplnil jsem pouť.")).toBeTruthy();
+  });
+
+  it("notices a reply added to the last message", async () => {
+    const withoutReply = messages
+      .slice(0, 2)
+      .map((m) => (m.id === "a1" ? { ...m, parts: m.parts.slice(0, 1) } : m));
+    const reload = vi.fn(async () => messages.slice(0, 2) as UIMessage[]);
+    renderPanel(withoutReply, reload);
+    expect(screen.queryByText("Úvod je zapsaný.")).toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await screen.findByText("Úvod je zapsaný.")).toBeTruthy();
+  });
+});
