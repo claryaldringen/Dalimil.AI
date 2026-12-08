@@ -185,6 +185,41 @@ export function fakeContainer(
         if (link) link.cursorMessageId = messageId;
       },
       touchEntry: vi.fn(async () => {}),
+      bindSession: async (
+        tokenId: string,
+        entryId: string,
+        sessionId: string,
+      ) => {
+        let link = links.find(
+          (l) => l.tokenId === tokenId && l.sessionId === sessionId,
+        );
+        if (link) {
+          if (link.entryId !== entryId) link.cursorMessageId = null;
+          link.entryId = entryId;
+          link.lastActivityAt = new Date();
+        } else {
+          link = {
+            id: `l${links.length + 1}`,
+            tokenId,
+            entryId,
+            sessionId,
+            cursorMessageId: null,
+            lastActivityAt: new Date(),
+            createdAt: new Date(),
+          };
+          links.push(link);
+        }
+        return link;
+      },
+      findBySession: async (tokenId: string, sessionId: string) =>
+        links.find((l) => l.tokenId === tokenId && l.sessionId === sessionId) ??
+        null,
+      deleteSession: async (tokenId: string, sessionId: string) => {
+        const index = links.findIndex(
+          (l) => l.tokenId === tokenId && l.sessionId === sessionId,
+        );
+        if (index !== -1) links.splice(index, 1);
+      },
     },
   } as unknown as Container;
 
