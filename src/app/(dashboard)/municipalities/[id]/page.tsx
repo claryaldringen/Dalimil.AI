@@ -1,0 +1,89 @@
+import { notFound } from "next/navigation";
+import { getContainer } from "@/container";
+import { requireUser } from "@/app/(dashboard)/current-user";
+import { requireMember } from "@/application/access/require-member";
+import {
+  describeTemplate,
+  summarizeStyle,
+} from "@/application/chronicle/template";
+import { deletionSummary } from "@/application/use-cases/delete-municipality";
+import { NotFoundError } from "@/domain/errors";
+import { DEFAULT_WRITING_MODEL_ID } from "@/lib/constants";
+import { MunicipalityHeader } from "@/components/municipality/municipality-header";
+import { MunicipalityChronicles } from "@/components/municipality/municipality-chronicles";
+import { TemplateView } from "@/components/municipality/template-view";
+import { MunicipalitySection } from "@/components/municipality/municipality-section";
+import { LeaveMunicipality } from "@/components/municipality/leave-municipality";
+import { MunicipalityData } from "@/components/municipality/municipality-data";
+import type {
+  HydroStation,
+  WeatherStation,
+} from "@/components/municipality/chmu-stations";
+
+export default async function MunicipalityPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const user = await requireUser();
+  const container = getContainer();
+  try {
+    await requireMember(container, user.id, id);
+  } catch (e) {
+    if (e instanceof NotFoundError) notFound();
+    throw e;
+  }
+
+  const sources = container.municipalitySourceRepository;
+  const [municipality, chronicles, members, summary, weather, hydro] =
+    await Promise.all([
+      container.municipalityRepository.findById(id),
+      container.chronicleEntryRepository.findByMunicipality(id),
+      container.municipalityMemberRepository.countMembers(id),
+      deletionSummary(container, id),
+      sources.findByMunicipalityAndAdapter(id, "chmu_weather"),
+      sources.findByMunicipalityAndAdapter(id, "chmu_hydro"),
+    ]);
+  if (!municipality) notFound();
+
+  const weatherConfig = weather?.config as Partial<WeatherStation> | undefined;
+  const hydroConfig = hydro?.config as
+    | { stations?: HydroStation[] }
+    | undefined;
+
+  return (
+    <div className="pb-12">
+      <MunicipalityHeader municipality={municipality} />
+      <div className="mx-auto max-w-3xl space-y-8 px-4 pt-8 sm:px-6">
+        <MunicipalityChronicles chronicles={chronicles} />
+        <TemplateView
+          template={describeTemplate(municipality.chronicleStyleText)}
+          style={summarizeStyle(municipality.chronicleStyleText)}
+        />
+        <MunicipalitySection id="people" title="Lidé s přístupem">
+          <LeaveMunicipality
+            municipalityId={id}
+            municipalityName={municipality.name}
+            lastMember={members <= 1}
+            summary={summary}
+          />
+        </MunicipalitySection>
+        <MunicipalityData
+          municipality={municipality}
+          defaultAiModelId={DEFAULT_WRITING_MODEL_ID}
+          chmu={{
+            weather:
+              weatherConfig?.stationId && weatherConfig.stationName
+                ? {
+                    stationId: weatherConfig.stationId,
+                    stationName: weatherConfig.stationName,
+                  }
+                : null,
+            hydro: hydroConfig?.stations ?? [],
+          }}
+        />
+      </div>
+    </div>
+  );
+}

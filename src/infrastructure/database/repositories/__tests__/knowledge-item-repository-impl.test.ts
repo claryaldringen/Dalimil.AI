@@ -51,3 +51,12 @@ describe("KnowledgeItemRepositoryImpl.createMany", () => {
     );
   });
 });
+
+describe("KnowledgeItemRepositoryImpl.countByMunicipality", () => {
+  it("counts the municipality's items in the database", async () => {
+    const { repo, queries } = fakeDb();
+    expect(await repo.countByMunicipality("m1")).toBe(0);
+    expect(queries[0]).toMatch(/count\(\*\)/i);
+    expect(queries[0]).toContain('"knowledge_items"."municipality_id" = $1');
+  });
+});

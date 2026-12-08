@@ -9,4 +9,6 @@ export interface MunicipalityRepository {
   findAll(): Promise<Municipality[]>;
   findAllWithWebsite(): Promise<Municipality[]>;
   update(id: string, data: Partial<Municipality>): Promise<Municipality>;
+  /** Deletes the municipality with everything under it (all or nothing). */
+  delete(id: string): Promise<void>;
 }

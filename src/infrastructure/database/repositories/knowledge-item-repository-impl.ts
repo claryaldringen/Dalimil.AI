@@ -1,4 +1,4 @@
-import { eq, and, or, gte, lte, isNull, isNotNull } from "drizzle-orm";
+import { eq, and, or, gte, lte, isNull, isNotNull, count } from "drizzle-orm";
 import type { KnowledgeItem, KnowledgeItemType } from "@/domain/entities";
 import type { KnowledgeItemRepository } from "@/domain/repositories";
 import type { DateRange } from "@/domain/value-objects";
@@ -15,6 +15,14 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
       .where(eq(knowledgeItems.id, id))
       .limit(1);
     return (item as KnowledgeItem | undefined) ?? null;
+  }
+
+  async countByMunicipality(municipalityId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(knowledgeItems)
+      .where(eq(knowledgeItems.municipalityId, municipalityId));
+    return Number(row?.n ?? 0);
   }
 
   async findByMunicipality(

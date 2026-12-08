@@ -3,6 +3,8 @@ import type { DateRange } from "../value-objects";
 
 export interface KnowledgeItemRepository {
   findById(id: string): Promise<KnowledgeItem | null>;
+  /** How many items the municipality has (all sources). */
+  countByMunicipality(municipalityId: string): Promise<number>;
   findByMunicipality(
     municipalityId: string,
     filters?: {

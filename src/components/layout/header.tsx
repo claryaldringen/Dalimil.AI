@@ -4,7 +4,7 @@ import { SidebarToggle } from "@/components/workspace/app-sidebar";
 
 interface HeaderProps {
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   children?: React.ReactNode;
 }
 
@@ -16,7 +16,7 @@ export function Header({ title, description, children }: HeaderProps) {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold">{title}</h1>
           {description && (
-            <p className="text-muted-foreground text-sm">{description}</p>
+            <div className="text-muted-foreground text-sm">{description}</div>
           )}
         </div>
       </div>
