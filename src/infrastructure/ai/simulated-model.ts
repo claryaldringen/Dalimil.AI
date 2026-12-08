@@ -128,7 +128,10 @@ export function createSimulatedModel(
   modelId: string,
   options: { dir?: string; pollMs?: number; timeoutMs?: number } = {},
 ): LanguageModelV3 {
-  const dir = resolve(options.dir ?? SIMULATED_MODEL_DIR);
+  // Statically scoped, so a production build does not trace the whole project.
+  const dir = options.dir
+    ? resolve(/* turbopackIgnore: true */ options.dir)
+    : join(process.cwd(), SIMULATED_MODEL_DIR);
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const [provider] = modelId.split(":");
