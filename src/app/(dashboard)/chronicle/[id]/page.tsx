@@ -1,22 +1,24 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getContainer } from "@/container";
 import { loadChronicleConversation } from "@/application/use-cases/run-chronicle-chat";
 import { ChronicleWorkspace } from "@/components/workspace/chronicle-workspace";
-import { requireMunicipalityId } from "../../require-municipality";
+import { requireChronicleAccess } from "@/application/access/require-member";
+import { EXPIRED_LOGIN, getCurrentUser } from "../../require-municipality";
 
 export default async function ChroniclePage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const municipalityId = await requireMunicipalityId();
+  const user = await getCurrentUser();
+  if (!user) redirect(EXPIRED_LOGIN);
 
   const { id } = await params;
   const container = getContainer();
-  const entry = await container.chronicleEntryRepository.findById(id);
-  if (!entry || entry.municipalityId !== municipalityId) {
-    notFound();
-  }
+  const entry = await requireChronicleAccess(container, user.id, id).catch(
+    () => null,
+  );
+  if (!entry) notFound();
   const messages = await loadChronicleConversation(container, entry.id);
 
   return (
@@ -29,6 +31,7 @@ export default async function ChroniclePage({
         year: entry.year,
         period: entry.period,
         status: entry.status,
+        municipalityId: entry.municipalityId,
       }}
       initialMessages={messages}
     />

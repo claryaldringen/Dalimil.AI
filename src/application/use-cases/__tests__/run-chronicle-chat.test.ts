@@ -181,7 +181,6 @@ describe("runChronicleChat", () => {
 
     const stream = await runChronicleChat(container, {
       entryId: "e1",
-      municipalityId: "m1",
       userId: "user-1",
       message: userMessage,
       abortSignal: new AbortController().signal,
@@ -256,7 +255,6 @@ describe("runChronicleChat", () => {
 
     const stream = await runChronicleChat(container, {
       entryId: "e1",
-      municipalityId: "m1",
       userId: "user-1",
       message: {
         id: "u1",

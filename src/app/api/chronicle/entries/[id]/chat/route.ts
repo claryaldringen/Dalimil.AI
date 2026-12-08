@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
-import { auth } from "@/infrastructure/auth/auth";
+import { sessionChronicle } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import {
   loadChronicleConversation,
@@ -29,17 +29,10 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user?.municipalityId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
   const { id } = await params;
-  const container = getContainer();
-  const entry = await container.chronicleEntryRepository.findById(id);
-  if (!entry || entry.municipalityId !== session.user.municipalityId) {
-    return NextResponse.json({ error: "Kronika nenalezena" }, { status: 404 });
-  }
-  const messages = await loadChronicleConversation(container, id);
+  const access = await sessionChronicle(id);
+  if (!access.ok) return access.response;
+  const messages = await loadChronicleConversation(getContainer(), id);
   return NextResponse.json({ messages });
 }
 
@@ -47,10 +40,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user?.municipalityId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { id } = await params;
+  const access = await sessionChronicle(id);
+  if (!access.ok) return access.response;
 
   let body: unknown;
   try {
@@ -69,12 +61,10 @@ export async function POST(
     );
   }
 
-  const { id } = await params;
   try {
     const stream = await runChronicleChat(getContainer(), {
       entryId: id,
-      municipalityId: session.user.municipalityId,
-      userId: session.user.id,
+      userId: access.userId,
       message: parsed.data.message as unknown as ChronicleUIMessage,
       abortSignal: request.signal,
     });

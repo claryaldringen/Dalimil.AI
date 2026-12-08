@@ -33,7 +33,6 @@ const generateMessageId = createIdGenerator({ prefix: "msg", size: 16 });
 
 export interface RunChronicleChatInput {
   entryId: string;
-  municipalityId: string;
   userId: string;
   message: ChronicleUIMessage;
   abortSignal: AbortSignal;
@@ -68,14 +67,11 @@ export async function runChronicleChat(
   const entry = await container.chronicleEntryRepository.findById(
     input.entryId,
   );
-  if (!entry || entry.municipalityId !== input.municipalityId) {
-    throw new NotFoundError("ChronicleEntry", input.entryId);
-  }
-  const municipality = await container.municipalityRepository.findById(
-    input.municipalityId,
-  );
-  if (!municipality)
-    throw new NotFoundError("Municipality", input.municipalityId);
+  if (!entry) throw new NotFoundError("ChronicleEntry", input.entryId);
+  const municipalityId = entry.municipalityId;
+  const municipality =
+    await container.municipalityRepository.findById(municipalityId);
+  if (!municipality) throw new NotFoundError("Municipality", municipalityId);
 
   const history = await loadChronicleConversation(container, entry.id);
   const messages = mergeIncomingMessage(history, input.message, {
@@ -103,10 +99,7 @@ export async function runChronicleChat(
     municipalitySummary: municipality.context?.summary ?? null,
   });
   const modelId = CHAT_MODEL_ID;
-  const describeUploads = createUploadDescriber(
-    container,
-    input.municipalityId,
-  );
+  const describeUploads = createUploadDescriber(container, municipalityId);
 
   return createUIMessageStream<ChronicleUIMessage>({
     originalMessages: messages,
@@ -114,7 +107,7 @@ export async function runChronicleChat(
     execute: async ({ writer }) => {
       const tools = buildChronicleChatTools({
         entryId: entry.id,
-        municipalityId: input.municipalityId,
+        municipalityId,
         userId: input.userId,
         year: entry.year,
         period: entry.period,

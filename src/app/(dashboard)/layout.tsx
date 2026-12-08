@@ -27,7 +27,7 @@ export default async function DashboardLayout({
   const [municipality, chronicles, setupOpen] = municipalityId
     ? await Promise.all([
         container.municipalityRepository.findById(municipalityId),
-        listChronicles(container, municipalityId),
+        listChronicles(container, user.id),
         getSetupOpen(),
       ])
     : [null, [], true];

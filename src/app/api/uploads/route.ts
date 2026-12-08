@@ -8,6 +8,7 @@ import {
 import { initiateUpload } from "@/application/use-cases/initiate-upload";
 import { processUpload } from "@/application/use-cases/process-upload";
 import { getUploads } from "@/application/use-cases/get-uploads";
+import { sessionMember } from "@/app/api/_lib/session";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -15,18 +16,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
-  }
-
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
   if (!file) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
+  // Transitional: the old materials page sends no municipality and uses the
+  // one in the session (removed with that page).
+  const requested = formData.get("municipalityId");
+  const municipalityId =
+    typeof requested === "string" && requested
+      ? requested
+      : session.user.municipalityId;
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
+  }
+  const member = await sessionMember(municipalityId);
+  if (!member.ok) return member.response;
 
   const mimeType = resolveMimeType(file.name, file.type);
   const parsed = uploadFileSchema.safeParse({
@@ -49,8 +55,8 @@ export async function POST(request: Request) {
       uploadRepository: container.uploadRepository,
       fileStorageService: container.fileStorageService,
     },
-    session.user.municipalityId,
-    session.user.id,
+    municipalityId,
+    member.userId,
     buffer,
     file.name,
     parsed.data.mimeType,
@@ -73,23 +79,25 @@ export async function POST(request: Request) {
   return NextResponse.json({ upload });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  // Transitional fallback to the session's municipality, as in POST.
+  const municipalityId =
+    new URL(request.url).searchParams.get("municipalityId") ??
+    session.user.municipalityId;
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
   }
+  const member = await sessionMember(municipalityId);
+  if (!member.ok) return member.response;
 
   const container = getContainer();
   const uploads = await getUploads(
     { uploadRepository: container.uploadRepository },
-    session.user.municipalityId,
+    municipalityId,
   );
 
   return NextResponse.json({ uploads });

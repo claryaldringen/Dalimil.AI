@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/infrastructure/auth/auth";
+import { sessionChronicle } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import { updateEntrySchema } from "@/application/validators/chronicle-entry";
 import { contentVersion } from "@/lib/content-version";
@@ -8,44 +8,19 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
-  }
-
   const { id } = await params;
-  const container = getContainer();
-  const entry = await container.chronicleEntryRepository.findById(id);
-
-  if (!entry || entry.municipalityId !== session.user.municipalityId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  return NextResponse.json({ entry });
+  const access = await sessionChronicle(id);
+  if (!access.ok) return access.response;
+  return NextResponse.json({ entry: access.entry });
 }
 
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
-  }
-
   const { id } = await params;
+  const access = await sessionChronicle(id);
+  if (!access.ok) return access.response;
   let body;
   try {
     body = await request.json();
@@ -64,10 +39,7 @@ export async function PATCH(
   }
 
   const container = getContainer();
-  const existing = await container.chronicleEntryRepository.findById(id);
-  if (!existing || existing.municipalityId !== session.user.municipalityId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
+  const existing = access.entry;
 
   const { baseVersion, ...changes } = parsed.data;
   // Never save over text that was changed elsewhere (another tab, Claude Code).
@@ -92,24 +64,10 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
-  }
-
   const { id } = await params;
-  const container = getContainer();
-  const existing = await container.chronicleEntryRepository.findById(id);
-  if (!existing || existing.municipalityId !== session.user.municipalityId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
+  const access = await sessionChronicle(id);
+  if (!access.ok) return access.response;
 
-  await container.chronicleEntryRepository.delete(id);
+  await getContainer().chronicleEntryRepository.delete(id);
   return NextResponse.json({ success: true });
 }

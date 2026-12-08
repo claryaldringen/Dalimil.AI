@@ -1,16 +1,28 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const entries: Record<string, { id: string; municipalityId: string }> = {
   e1: { id: "e1", municipalityId: "m1" },
   e2: { id: "e2", municipalityId: "m2" },
 };
+let memberOf = ["m1"];
+const runChronicleChat = vi.fn(
+  async (_container: unknown, _input: Record<string, unknown>) =>
+    new ReadableStream(),
+);
 vi.mock("@/infrastructure/auth/auth", () => ({
-  auth: async () => ({ user: { id: "u1", municipalityId: "m1" } }),
+  auth: async () => ({ user: { id: "u1" } }),
+}));
+vi.mock("@/application/use-cases/run-chronicle-chat", async (original) => ({
+  ...(await original<object>()),
+  runChronicleChat,
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
     chronicleEntryRepository: {
       findById: async (id: string) => entries[id] ?? null,
+    },
+    municipalityMemberRepository: {
+      isMember: async (_u: string, m: string) => memberOf.includes(m),
     },
     chronicleMessageRepository: {
       findByEntry: async () => [
@@ -27,7 +39,7 @@ vi.mock("@/container", () => ({
   }),
 }));
 
-const { GET } = await import("../route");
+const { GET, POST } = await import("../route");
 
 const get = (id: string) =>
   GET(new Request(`http://localhost/api/chronicle/entries/${id}/chat`), {
@@ -35,6 +47,10 @@ const get = (id: string) =>
   });
 
 describe("GET /api/chronicle/entries/[id]/chat", () => {
+  beforeEach(() => {
+    memberOf = ["m1"];
+  });
+
   it("returns the stored conversation", async () => {
     const res = await get("e1");
     expect(res.status).toBe(200);
@@ -46,5 +62,44 @@ describe("GET /api/chronicle/entries/[id]/chat", () => {
   it("does not show a chronicle of another municipality", async () => {
     expect((await get("e2")).status).toBe(404);
     expect((await get("missing")).status).toBe(404);
+  });
+});
+
+describe("POST /api/chronicle/entries/[id]/chat", () => {
+  const post = (id: string) =>
+    POST(
+      new Request(`http://localhost/api/chronicle/entries/${id}/chat`, {
+        method: "POST",
+        body: JSON.stringify({
+          message: {
+            id: "x",
+            role: "user",
+            parts: [{ type: "text", text: "Ahoj" }],
+          },
+        }),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+
+  beforeEach(() => {
+    memberOf = ["m1"];
+    runChronicleChat.mockClear();
+  });
+
+  it("answers 404 when the user is no longer a member", async () => {
+    memberOf = [];
+    expect((await post("e1")).status).toBe(404);
+    expect(runChronicleChat).not.toHaveBeenCalled();
+  });
+
+  it("runs the chat for a member without a municipality from the session", async () => {
+    expect((await post("e1")).status).toBe(200);
+    expect(runChronicleChat).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ entryId: "e1", userId: "u1" }),
+    );
+    expect(runChronicleChat.mock.calls[0][1]).not.toHaveProperty(
+      "municipalityId",
+    );
   });
 });

@@ -1,27 +1,24 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
+import { sessionUser } from "@/app/api/_lib/session";
 
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
-  }
+  const user = await sessionUser();
+  if (!user.ok) return user.response;
 
   const { id } = await params;
   const container = getContainer();
   const upload = await container.uploadRepository.findById(id);
-
-  if (!upload || upload.municipalityId !== session.user.municipalityId) {
+  if (
+    !upload ||
+    !(await container.municipalityMemberRepository.isMember(
+      user.userId,
+      upload.municipalityId,
+    ))
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

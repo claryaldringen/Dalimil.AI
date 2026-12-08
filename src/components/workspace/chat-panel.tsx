@@ -65,6 +65,8 @@ export interface ChatPanelProps {
   initialMessages: UIMessage[];
   /** Files can be attached (off until the user has a municipality). */
   uploadsEnabled: boolean;
+  /** The municipality the attached files belong to. */
+  uploadMunicipalityId?: string | null;
   toolLabels: Record<string, ToolLabel>;
   /** Shown while the conversation has no visible message (without kickoff). */
   emptyState?: ReactNode;
@@ -362,6 +364,7 @@ export function ChatPanel({
   api,
   initialMessages,
   uploadsEnabled,
+  uploadMunicipalityId = null,
   toolLabels,
   emptyState,
   suggestions = [],
@@ -559,6 +562,9 @@ export function ChatPanel({
 
       const body = new FormData();
       body.append("file", file);
+      if (uploadMunicipalityId) {
+        body.append("municipalityId", uploadMunicipalityId);
+      }
       void fetch("/api/uploads", { method: "POST", body })
         .then(async (res) => {
           const json = await res.json().catch(() => ({}));

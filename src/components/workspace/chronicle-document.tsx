@@ -50,6 +50,8 @@ export interface WorkspaceEntry {
   year: number;
   period: string | null;
   status: EntryStatus;
+  /** The municipality the chronicle belongs to (where attachments go). */
+  municipalityId?: string;
 }
 
 export interface GenerationState {

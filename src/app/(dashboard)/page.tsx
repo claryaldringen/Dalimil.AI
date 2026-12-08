@@ -41,7 +41,7 @@ export default async function HomePage() {
   }
 
   if (!user.municipalityId) redirect(EXPIRED_LOGIN);
-  const chronicles = await listChronicles(container, user.municipalityId);
+  const chronicles = await listChronicles(container, user.id);
   const latest = [...chronicles].sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt),
   )[0];

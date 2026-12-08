@@ -12,16 +12,25 @@ const update = vi.fn(async (_id: string, data: Record<string, unknown>) => ({
   ...data,
 }));
 
+let memberOf = ["m1"];
+const remove = vi.fn(async () => {});
 vi.mock("@/infrastructure/auth/auth", () => ({
-  auth: async () => ({ user: { id: "u1", municipalityId: "m1" } }),
+  auth: async () => ({ user: { id: "u1" } }),
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
-    chronicleEntryRepository: { findById: async () => entry, update },
+    chronicleEntryRepository: {
+      findById: async () => entry,
+      update,
+      delete: remove,
+    },
+    municipalityMemberRepository: {
+      isMember: async (_u: string, m: string) => memberOf.includes(m),
+    },
   }),
 }));
 
-const { PATCH } = await import("../route");
+const { GET, PATCH, DELETE } = await import("../route");
 
 function patch(body: unknown) {
   return PATCH(
@@ -33,8 +42,42 @@ function patch(body: unknown) {
   );
 }
 
+const params = { params: Promise.resolve({ id: "e1" }) };
+const url = "http://localhost/api/chronicle/entries/e1";
+
+describe("chronicle routes and membership", () => {
+  beforeEach(() => {
+    memberOf = ["m2"];
+    update.mockClear();
+    remove.mockClear();
+  });
+
+  it("answers 404 for a chronicle of a municipality the user does not belong to", async () => {
+    expect((await GET(new Request(url), params)).status).toBe(404);
+    expect(
+      (
+        await PATCH(
+          new Request(url, {
+            method: "PATCH",
+            body: JSON.stringify({ title: "Cizí" }),
+          }),
+          params,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await DELETE(new Request(url, { method: "DELETE" }), params)).status,
+    ).toBe(404);
+    expect(update).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+});
+
 describe("PATCH /api/chronicle/entries/[id]", () => {
-  beforeEach(() => update.mockClear());
+  beforeEach(() => {
+    memberOf = ["m1"];
+    update.mockClear();
+  });
 
   it("refuses a content change based on an older version", async () => {
     const res = await patch({

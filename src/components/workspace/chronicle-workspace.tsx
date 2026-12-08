@@ -173,6 +173,7 @@ export function ChronicleWorkspace({
               api={`/api/chronicle/entries/${entry.id}/chat`}
               initialMessages={initialMessages}
               uploadsEnabled
+              uploadMunicipalityId={entry.municipalityId ?? null}
               toolLabels={CHAT_TOOL_LABELS}
               emptyState={
                 <>
