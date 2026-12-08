@@ -62,6 +62,38 @@ describe("applyOutline", () => {
     expect(keptWithText).toEqual([]);
   });
 
+  it("promotes a subchapter with text to a chapter later in the outline", () => {
+    const md = "# Události\n\n## Povodeň\n\nVoda stoupla.\n\n# Kultura";
+    const result = applyOutline(md, [
+      { heading: "Události" },
+      { heading: "Povodeň" },
+      { heading: "Kultura" },
+    ]);
+    expect(result.content).toBe(
+      "# Události\n\n# Povodeň\n\nVoda stoupla.\n\n# Kultura",
+    );
+    expect(result.keptWithText).toEqual([]);
+  });
+
+  it("moves a subchapter with text to a later chapter", () => {
+    const md = "# A\n\n## X\n\nText X.\n\n# B";
+    const result = applyOutline(md, [
+      { heading: "A" },
+      { heading: "B", children: [{ heading: "X" }] },
+    ]);
+    expect(result.content).toBe("# A\n\n# B\n\n## X\n\nText X.");
+    expect(result.keptWithText).toEqual([]);
+  });
+
+  it("does not repeat a subchapter of a moved chapter that the outline places elsewhere", () => {
+    const md = "# A\n\nText A.\n\n## Y\n\nText Y.\n\n# B";
+    const result = applyOutline(md, [
+      { heading: "B", children: [{ heading: "A" }] },
+      { heading: "Y" },
+    ]);
+    expect(result.content).toBe("# B\n\n## A\n\nText A.\n\n# Y\n\nText Y.");
+  });
+
   it("keeps text before the first chapter at the top", () => {
     const md = "Kronika obce Dolní Lhota\n\n# Úvod\n\nText.";
     expect(

@@ -83,7 +83,18 @@ export function applyOutline(
     return undefined;
   };
 
-  // Children of an existing chapter that the outline does not place: kept
+  // First every chapter and subchapter of the outline takes its text, so a
+  // subchapter can move anywhere – also to a chapter later in the outline.
+  const placed = outline.map((chapter) => {
+    const existing = take(chapter.heading, nodes, allChildren);
+    const children = (chapter.children ?? []).map((child) => ({
+      heading: child.heading,
+      found: take(child.heading, existing?.children ?? [], nodes, allChildren),
+    }));
+    return { heading: chapter.heading, existing, children };
+  });
+
+  // Then the subchapters the outline does not place stay in their chapter
   // when they have text.
   const leftovers = (existing: Node | undefined): Node[] =>
     (existing?.children ?? []).filter((c) => {
@@ -93,27 +104,19 @@ export function applyOutline(
       return true;
     });
 
-  const chapters: Node[] = outline.map((chapter) => {
-    const existing = take(chapter.heading, nodes, allChildren);
-    const children = (chapter.children ?? []).map((child) => {
-      const found = take(
-        child.heading,
-        existing?.children ?? [],
-        nodes,
-        allChildren,
-      );
-      return {
+  const chapters: Node[] = placed.map(({ heading, existing, children }) => ({
+    heading,
+    body: existing?.body ?? [],
+    children: [
+      ...children.map((child) => ({
         heading: child.heading,
-        body: found?.body ?? [],
-        children: found?.children.filter((c) => !used.has(c)) ?? [],
-      };
-    });
-    return {
-      heading: chapter.heading,
-      body: existing?.body ?? [],
-      children: [...children, ...leftovers(existing)],
-    };
-  });
+        body: child.found?.body ?? [],
+        // A chapter moved under another one keeps its unplaced subchapters.
+        children: child.found?.children.filter((c) => !used.has(c)) ?? [],
+      })),
+      ...leftovers(existing),
+    ],
+  }));
 
   for (const node of nodes) {
     if (used.has(node)) continue;

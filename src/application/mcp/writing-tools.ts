@@ -47,7 +47,9 @@ const chronicleId = z
 const version = z
   .string()
   .min(1)
-  .describe("Version from your last open_chronicle or read_chronicle.");
+  .describe(
+    "The latest version you know: from open_chronicle, read_chronicle or your last save (each save returns the new version).",
+  );
 
 const headingSchema = z.string().trim().min(1).max(120);
 const outlineSchema = z

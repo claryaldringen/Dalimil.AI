@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -46,6 +46,14 @@ for a in "$@"; do
   prev="$a"
 done
 echo "BODY $(cat)" >> "${log}"
+if [ -n "$STUB_FAIL" ]; then
+  # Like curl: the error body is printed unless --fail was given.
+  case " $* " in
+    *" -f "*|*" --fail "*|*" -fsS "*|*" -sSf "*) exit 22 ;;
+  esac
+  printf '%s' '{"error":"Neplatný token."}'
+  exit 0
+fi
 printf '%s' '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"x"}}'
 `,
   );
@@ -167,6 +175,39 @@ describe("plugin hook script", () => {
     utimesSync(marker(), earlier, earlier);
     run("touch", { hook_event_name: "PostToolUse" });
     expect(Date.now() - statSync(marker()).mtimeMs).toBeLessThan(60_000);
+  });
+
+  it("close is not undone by a touch hook running at the same time", async () => {
+    const runAsync = (mode: string, input: Record<string, unknown>) =>
+      new Promise<void>((done) => {
+        const child = spawn("sh", [HOOK, mode], {
+          env: {
+            PATH: `${join(dir, "bin")}:/usr/bin:/bin`,
+            HOME: dir,
+            NODE_ENV: "test" as const,
+            CLAUDE_PLUGIN_DATA: data,
+            [TOKEN_VAR]: "dlm_test",
+            [URL_VAR]: "http://localhost:3007",
+          },
+        });
+        child.stdin.end(JSON.stringify({ session_id: "s-1", ...input }));
+        child.on("close", () => done());
+      });
+    const close = {
+      hook_event_name: "PostToolUse",
+      tool_name: "mcp__plugin_dalimil_dalimil__close_chronicle",
+    };
+    for (let i = 0; i < 40; i++) {
+      run("open", open);
+      await Promise.all([runAsync("close", close), runAsync("touch", close)]);
+      expect(existsSync(marker())).toBe(false);
+    }
+  }, 30_000);
+
+  it("prints nothing when the app answers with an error", () => {
+    run("open", open);
+    const result = run("prompt", prompt, { STUB_FAIL: "1" });
+    expect(result).toEqual({ status: 0, stdout: "" });
   });
 
   it("does nothing without a token or address", () => {

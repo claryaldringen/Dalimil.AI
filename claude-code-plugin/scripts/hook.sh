@@ -36,7 +36,8 @@ send() {
   [ -n "$token" ] && [ -n "$url" ] || return 0
   # Headers go through a config on fd 3, so the token is not visible in the
   # process list.
-  curl -sS -m "$1" -X POST --config /dev/fd/3 --data-binary @- \
+  # --fail: an error answer is not printed as this hook's output.
+  curl -fsS -m "$1" -X POST --config /dev/fd/3 --data-binary @- \
     "$url/api/claude-code/hooks" 2>/dev/null 3<<CONFIG
 header = "Authorization: Bearer $token"
 header = "Content-Type: application/json"
@@ -79,7 +80,9 @@ case "$mode" in
     printf '%s' "$input" | send 8 >/dev/null
     ;;
   touch)
-    if is_live; then touch "$marker"; fi
+    # -c: never brings back a marker that close removed meanwhile (hooks of
+    # one tool call run in parallel).
+    if is_live; then touch -c "$marker"; fi
     ;;
   resume)
     rm -f "$marker"

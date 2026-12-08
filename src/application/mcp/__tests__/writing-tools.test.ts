@@ -51,6 +51,34 @@ describe("MCP writing tools", () => {
     findMissingPublicSources.mockReset();
   });
 
+  it("tells the agent to carry on with the version a save returns", async () => {
+    const f = fakeContainer({ entries: [entry({ content: "# Úvod" })] });
+    const tools = writingTools(context(f.container, "claude-code-plugin"));
+    for (const name of ["save_section", "save_chronicle", "set_chapters"]) {
+      const tool = tools.find((t) => t.name === name)!;
+      const schema = tool.inputSchema.version as { description?: string };
+      expect(schema.description).toMatch(/each save returns/i);
+    }
+    const { CHRONICLE_WORKFLOW } =
+      await import("@/infrastructure/ai/prompts/chronicle-workflow");
+    expect(CHRONICLE_WORKFLOW).toMatch(/each save returns the new version/i);
+
+    // Two saves in a row: the second uses the version the first returned.
+    const first = (await call(tools, "save_section", {
+      chronicleId: "e1",
+      version: contentVersion("# Úvod"),
+      heading: "Úvod",
+      content: "# Úvod\n\nPrvní.",
+    })) as { version: string };
+    const second = await call(tools, "save_section", {
+      chronicleId: "e1",
+      version: first.version,
+      heading: "Doprava",
+      content: "# Doprava\n\nDruhá.",
+    });
+    expect(second).toMatchObject({ ok: true });
+  });
+
   it("refuses a stale version", async () => {
     const { f, tools } = setup();
     const result = await call(tools, "save_section", {
