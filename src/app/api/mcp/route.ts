@@ -38,6 +38,35 @@ async function runTool(tool: McpToolDef, args: unknown): Promise<ToolResult> {
   }
 }
 
+/**
+ * Newer clients (Claude Code) first send `server/discover` in a protocol
+ * version the SDK does not know; it answers 400 with no request id, so the
+ * client waits for its probe to time out before connecting the old way.
+ * Answering "method not found" to that request makes it fall back at once.
+ */
+async function versionProbeAnswer(request: Request): Promise<Response | null> {
+  let message: unknown;
+  try {
+    message = await request.clone().json();
+  } catch {
+    return null;
+  }
+  if (
+    !message ||
+    typeof message !== "object" ||
+    Array.isArray(message) ||
+    (message as { method?: unknown }).method !== "server/discover" ||
+    !("id" in message)
+  ) {
+    return null;
+  }
+  return NextResponse.json({
+    jsonrpc: "2.0",
+    id: (message as { id: unknown }).id,
+    error: { code: -32601, message: "Method not found" },
+  });
+}
+
 async function handle(request: Request): Promise<Response> {
   const auth = await authenticateBearer(request);
   if (!auth) {
@@ -46,6 +75,8 @@ async function handle(request: Request): Promise<Response> {
       { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
     );
   }
+  const probeAnswer = await versionProbeAnswer(request);
+  if (probeAnswer) return probeAnswer;
 
   const client: McpContext["client"] =
     request.headers.get("x-dalimil-client") === "claude-code-plugin"

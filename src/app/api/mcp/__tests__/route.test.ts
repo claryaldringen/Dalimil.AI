@@ -63,6 +63,24 @@ describe("/api/mcp", () => {
     expect(del.status).toBe(405);
   });
 
+  it("answers the version probe of newer clients at once with method not found", async () => {
+    // Claude Code first asks server/discover in a newer protocol version and
+    // only falls back once it gets an answer to that request (or times out).
+    for (const version of ["2026-07-28", "2025-06-18"]) {
+      const { status, body } = await rpc(
+        "server/discover",
+        {},
+        { Authorization: "Bearer dlm_good", "MCP-Protocol-Version": version },
+      );
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32601 },
+      });
+    }
+  });
+
   it("401 without a valid token", async () => {
     expect((await rpc("tools/list", {}, {})).status).toBe(401);
     expect(
