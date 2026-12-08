@@ -21,6 +21,7 @@ import { CategorizerServiceImpl } from "@/infrastructure/ai/categorizer-service-
 import { UploadRepositoryImpl } from "@/infrastructure/database/repositories/upload-repository-impl";
 import { InviteRepositoryImpl } from "@/infrastructure/database/repositories/invite-repository-impl";
 import { ApiTokenRepositoryImpl } from "@/infrastructure/database/repositories/api-token-repository-impl";
+import { ExternalLinkRepositoryImpl } from "@/infrastructure/database/repositories/external-link-repository-impl";
 import { LocalFileStorageService } from "@/infrastructure/storage/local-file-storage-service";
 import { DocumentExtractorServiceImpl } from "@/infrastructure/document/document-extractor-service-impl";
 import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-processor-service-impl";
@@ -45,6 +46,7 @@ import type { MunicipalitySourceRepository } from "@/domain/repositories/municip
 import type { UploadRepository } from "@/domain/repositories/upload-repository";
 import type { InviteRepository } from "@/domain/repositories/invite-repository";
 import type { ApiTokenRepository } from "@/domain/repositories/api-token-repository";
+import type { ExternalLinkRepository } from "@/domain/repositories/external-link-repository";
 import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
 import type { SetupMessageRepository } from "@/domain/repositories/setup-message-repository";
@@ -83,6 +85,7 @@ export interface Container {
   uploadRepository: UploadRepository;
   inviteRepository: InviteRepository;
   apiTokenRepository: ApiTokenRepository;
+  externalLinkRepository: ExternalLinkRepository;
   chroniclePreparationRepository: ChroniclePreparationRepository;
   chronicleMessageRepository: ChronicleMessageRepository;
   setupMessageRepository: SetupMessageRepository;
@@ -124,6 +127,7 @@ export function getContainer(): Container {
       uploadRepository: new UploadRepositoryImpl(db),
       inviteRepository: new InviteRepositoryImpl(db),
       apiTokenRepository: new ApiTokenRepositoryImpl(db),
+      externalLinkRepository: new ExternalLinkRepositoryImpl(db),
       chroniclePreparationRepository: new ChroniclePreparationRepositoryImpl(
         db,
       ),

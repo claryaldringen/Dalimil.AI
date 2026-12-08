@@ -14,5 +14,6 @@ export { sessions, verificationTokens, accounts } from "./auth";
 export { uploads } from "./uploads";
 export { invites } from "./invites";
 export { apiTokens } from "./api-tokens";
+export { externalLinks } from "./external-links";
 export { chronicleMessages } from "./chronicle-messages";
 export { setupMessages } from "./setup-messages";

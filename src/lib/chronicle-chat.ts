@@ -26,9 +26,20 @@ export type ChronicleEvent =
       created?: number;
     };
 
+/** Tool outside the app that wrote a message (absent: written in the app). */
+export type ExternalSource = "claude-code" | "mcp";
+
+export interface ChronicleMessageMetadata {
+  source?: ExternalSource;
+}
+
+/**
+ * `data-actions` sits in a message pushed from Claude Code (or another MCP
+ * client) and lists what the tool changed, e.g. "Zapsáno: Úvod".
+ */
 export type ChronicleUIMessage = UIMessage<
-  never,
-  { chronicle: ChronicleEvent } & ChatDataParts
+  ChronicleMessageMetadata,
+  { chronicle: ChronicleEvent; actions: { notes: string[] } } & ChatDataParts
 >;
 
 /** Czech labels for chat tool calls shown in the conversation. */

@@ -10,6 +10,7 @@ export type { MunicipalitySourceRepository } from "./municipality-source-reposit
 export type { UploadRepository } from "./upload-repository";
 export type { InviteRepository } from "./invite-repository";
 export type { ApiTokenRepository } from "./api-token-repository";
+export type { ExternalLinkRepository } from "./external-link-repository";
 export type { ChroniclePreparationRepository } from "./chronicle-preparation-repository";
 export type { ChronicleMessageRepository } from "./chronicle-message-repository";
 export type { SetupMessageRepository } from "./setup-message-repository";
