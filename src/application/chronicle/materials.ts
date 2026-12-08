@@ -10,6 +10,10 @@ import { filterItemsForYear } from "@/application/use-cases/chronicle-sources";
 
 export const MATERIAL_ITEM_MAX_CHARS = 6_000;
 export const MATERIALS_PAGE_CHARS = 40_000;
+/** All materials for one model call: ~80k tokens, room left for the rest. */
+export const MATERIALS_BUDGET_CHARS = 240_000;
+/** Shortest content an item is cut to when the materials do not fit. */
+export const MIN_ITEM_CHARS = 300;
 
 const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
   crawl: "web obce",
@@ -42,7 +46,10 @@ function formatDate(date: Date | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-export function formatMaterialItem(item: KnowledgeItem): string {
+export function formatMaterialItem(
+  item: KnowledgeItem,
+  maxChars = MATERIAL_ITEM_MAX_CHARS,
+): string {
   const header = [
     `[${item.id}] ${formatDate(item.date)}`,
     item.type,
@@ -50,8 +57,8 @@ export function formatMaterialItem(item: KnowledgeItem): string {
     ORIGIN_LABELS[item.sourceType] ?? item.sourceType,
   ].join(" | ");
   let content = item.content ?? "";
-  if (content.length > MATERIAL_ITEM_MAX_CHARS) {
-    content = `${content.slice(0, MATERIAL_ITEM_MAX_CHARS)}… [zkráceno]`;
+  if (content.length > maxChars) {
+    content = `${content.slice(0, maxChars)}… [zkráceno]`;
   }
   return [header, item.title, content].filter(Boolean).join("\n");
 }
@@ -79,5 +86,69 @@ export function paginateMaterials(
     page,
     pages: pages.length,
     total: items.length,
+  };
+}
+
+export interface MaterialsForModel {
+  /** All items, formatted and joined; "(no materials)" when there are none. */
+  text: string;
+  total: number;
+  /** Items whose content was cut. */
+  shortened: number;
+  /** Per-item content cap that was used. */
+  itemLimit: number;
+  /** For the model; null when nothing was cut. */
+  note: string | null;
+}
+
+function joinItems(items: KnowledgeItem[], cap: number): string {
+  return items.map((item) => formatMaterialItem(item, cap)).join("\n\n");
+}
+
+/**
+ * Every material of the year in one text within `budgetChars`. When they do
+ * not fit, each item's content is cut to the largest common length that fits
+ * (never below MIN_ITEM_CHARS); no item is ever left out.
+ */
+export function materialsForModel(
+  items: KnowledgeItem[],
+  budgetChars = MATERIALS_BUDGET_CHARS,
+): MaterialsForModel {
+  if (items.length === 0) {
+    return {
+      text: "(no materials)",
+      total: 0,
+      shortened: 0,
+      itemLimit: MATERIAL_ITEM_MAX_CHARS,
+      note: null,
+    };
+  }
+  let itemLimit = MATERIAL_ITEM_MAX_CHARS;
+  if (joinItems(items, itemLimit).length > budgetChars) {
+    let low = MIN_ITEM_CHARS;
+    let high = MATERIAL_ITEM_MAX_CHARS - 1;
+    itemLimit = MIN_ITEM_CHARS;
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      if (joinItems(items, mid).length <= budgetChars) {
+        itemLimit = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+  }
+  const shortened = items.filter(
+    (item) => (item.content ?? "").length > itemLimit,
+  ).length;
+  return {
+    text: joinItems(items, itemLimit),
+    total: items.length,
+    shortened,
+    itemLimit,
+    note:
+      shortened > 0
+        ? `Note: ${shortened} of ${items.length} materials were shortened to ${itemLimit} characters (marked "[zkráceno]"). Do not guess what was cut.`
+        : null,
   };
 }

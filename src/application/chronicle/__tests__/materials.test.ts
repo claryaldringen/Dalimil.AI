@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 import {
   MATERIAL_ITEM_MAX_CHARS,
+  MIN_ITEM_CHARS,
   formatMaterialItem,
   loadYearMaterials,
+  materialsForModel,
   paginateMaterials,
 } from "../materials";
 
@@ -169,6 +171,60 @@ describe("paginateMaterials", () => {
       page: 1,
       pages: 1,
       total: 0,
+    });
+  });
+});
+
+describe("materialsForModel", () => {
+  const sized = (id: string, chars: number) =>
+    item({ id, content: "x".repeat(chars), date: new Date(2025, 2, 1) });
+
+  it("keeps every item whole when under the budget", () => {
+    const items = [
+      sized("a", 100),
+      item({ id: "b", content: "y".repeat(100) }),
+    ];
+    const m = materialsForModel(items, 10_000);
+    expect(m.shortened).toBe(0);
+    expect(m.note).toBeNull();
+    expect(m.total).toBe(2);
+    expect(m.text).toContain("[a]");
+    expect(m.text).toContain("[b]");
+    expect(m.text).toContain("y".repeat(100));
+  });
+
+  it("shortens long items instead of dropping any when over the budget", () => {
+    const items = Array.from({ length: 30 }, (_, i) => sized(`i${i}`, 5000));
+    const m = materialsForModel(items, 60_000);
+    for (let i = 0; i < 30; i++) expect(m.text).toContain(`[i${i}]`);
+    expect(m.text.length).toBeLessThanOrEqual(60_000);
+    expect(m.shortened).toBe(30);
+    expect(m.note).toContain("30 of 30");
+    expect(m.note).toContain(String(m.itemLimit));
+  });
+
+  it("never drops items even when the minimum length does not fit", () => {
+    const items = Array.from({ length: 500 }, (_, i) => sized(`n${i}`, 1000));
+    const m = materialsForModel(items, 10_000);
+    for (let i = 0; i < 500; i++) expect(m.text).toContain(`[n${i}]`);
+    expect(m.itemLimit).toBe(MIN_ITEM_CHARS);
+  });
+
+  it("counts items cut by the per-item cap", () => {
+    const m = materialsForModel(
+      [sized("long", MATERIAL_ITEM_MAX_CHARS + 1000)],
+      1_000_000,
+    );
+    expect(m.shortened).toBe(1);
+    expect(m.note).toContain("1 of 1");
+  });
+
+  it("says so when there are no materials", () => {
+    expect(materialsForModel([], 1000)).toMatchObject({
+      text: "(no materials)",
+      total: 0,
+      shortened: 0,
+      note: null,
     });
   });
 });
