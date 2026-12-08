@@ -15,8 +15,8 @@ Odpověz POUZE platným JSON objektem podle tohoto schématu:
     "sectionTree": [
       {
         "name": "přesný název hlavní sekce z kroniky",
-        "description": "co sekce obsahuje, jak je strukturována",
-        "keyTerms": ["konkrétní entity z textu — místní jména, čísla tratí, organizace, opakující se témata"],
+        "description": "jaký obsah do sekce patří a jak je strukturována",
+        "keyTerms": ["trvalé entity z textu — místní jména, čísla tratí, organizace, instituce"],
         "children": [
           {
             "name": "přesný název podsekce",
@@ -44,9 +44,9 @@ PRAVIDLA:
 
 1. **sectionTree musí být STROM odpovídající skutečným kapitolám/nadpisům v kronice.** Hlavní sekce jsou top-level uzly, podsekce jsou v "children". Např. pokud kronika má "Úvod" se sekcemi "Světové události" a "Volby", pak "Úvod" je rodičovský uzel a "Světové události" + "Volby" jsou jeho children. NEPOVAŽUJ řádky tabulek, body programu zastupitelstva, názvy akcí ani jiný běžný obsah za sekce — sekce jsou POUZE skutečné kapitoly/nadpisy kroniky.
 
-2. **keyTerms** jsou konkrétní entity nalezené v textu dané sekce — místní názvy (Račický potok, trať 174, silnice II/227), organizace (ZŠ a MŠ Křivoklát, Sbor dobrovolných hasičů), opakující se osoby nebo témata. Slouží jako "watchlist" pro detekci chybějících dat v budoucích ročnících. NEVYMÝŠLEJ si — uveď POUZE entity skutečně nalezené v textu.
+2. **keyTerms** jsou entity nalezené v textu dané sekce, jen trvalé entity (místa, organizace, instituce) – žádná čísla, data ani jednorázové události. Např. místní názvy (Račický potok, trať 174, silnice II/227) a organizace (ZŠ a MŠ Křivoklát, Sbor dobrovolných hasičů). Slouží jako "watchlist" pro detekci chybějících dat v budoucích ročnících. NEVYMÝŠLEJ si — uveď POUZE entity skutečně nalezené v textu.
 
-3. **Sekce popisuj detailně.** Např. u sekce zastupitelstva uveď, že obsahuje body programu, jména zastupitelů, počet hostů. U počasí uveď, že jde o měsíční přehledy s min/max teplotami, srážkami atd.
+3. **Sekce popisuj detailně, ale obecně.** Profil slouží pro další ročníky: description popisuje, JAKÝ obsah do sekce patří v každém ročníku, nikdy konkrétní události, data, čísla ani jména z tohoto ročníku. Např. u sekce zastupitelstva uveď, že obsahuje počet zasedání, body programu a jména zastupitelů (ne „zastupitelstvo zasedalo šestkrát“). U počasí uveď, že jde o přehled ročních období s teplotami a srážkami (ne „červnová vedra přes 35 °C“).
 
 4. **formality**: 1 = neformální konverzační, 5 = úřední jazyk.
 

@@ -66,6 +66,7 @@ export function buildChronicleGuide(input: {
     "- Co v podkladech není, vynech. Žádné zástupné texty jako „[doplnit]“ nebo „XY“.",
     "- Kapitolu, ke které nejsou podklady, nech prázdnou a řekni to uživateli.",
     "- Ze starší kroniky ber jen kapitoly a styl, nikdy její obsah.",
+    "- Popisy pod kapitolami říkají jen, jaký obsah do kapitoly patří; nejsou to fakta o tomto roce.",
     "",
     "FORMÁT:",
     "- Markdown. Každá kapitola začíná nadpisem „# Název“, podkapitola „## Název“.",

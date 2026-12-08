@@ -68,6 +68,19 @@ describe("buildChronicleGuide", () => {
   });
 });
 
+describe("chapter descriptions", () => {
+  it("says the descriptions are no facts about this year", () => {
+    const guide = buildChronicleGuide({
+      municipalityName: "Dolní Lhota",
+      year: 2025,
+      styleText: null,
+    });
+    expect(guide).toContain(
+      "Popisy pod kapitolami říkají jen, jaký obsah do kapitoly patří; nejsou to fakta o tomto roce.",
+    );
+  });
+});
+
 describe("buildMcpInstructions", () => {
   it("contains the workflow", () => {
     expect(buildMcpInstructions({ recordExchange: false })).toContain(
