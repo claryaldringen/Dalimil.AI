@@ -9,6 +9,7 @@ import type { FileStorageService } from "@/domain/services/file-storage-service"
 import type { StyleProfileService } from "@/domain/services/style-profile-service";
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import {
+  describeTemplate,
   saveMunicipalityTemplate,
   summarizeStyle,
   type TemplateDescription,
@@ -50,6 +51,8 @@ export type TemplateFromSourceResult =
 
 const TEMPLATE_EXISTS =
   "Obec už vzor má. Zeptejte se uživatele, jestli ho nahradit.";
+const NO_CHAPTERS =
+  "V kronice nejsou rozpoznatelné kapitoly (aspoň čtyři nadpisy), takže z ní vzor nejde vzít. Nic se neuložilo.";
 
 interface SourceDocument {
   text: string;
@@ -145,6 +148,11 @@ export async function createTemplateFromSource(
     document.html,
     document.pdfBuffer,
   );
+  // Saved, it would look like no template at all: Dalimil would ask for the
+  // older chronicle again and then be refused with "the template exists".
+  if (describeTemplate(styleText).isDefault) {
+    return { ok: false, error: NO_CHAPTERS };
+  }
   const saved = await saveMunicipalityTemplate(
     deps,
     input.municipalityId,

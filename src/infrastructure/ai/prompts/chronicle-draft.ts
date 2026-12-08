@@ -411,8 +411,12 @@ export function resolveSections(styleReference?: string): ChronicleSection[] {
   try {
     const parsed = JSON.parse(trimmed) as StyleProfile;
 
-    // Prefer sectionTree (new tree format)
-    const tree = parsed.structure?.sectionTree as SectionTreeNode[] | undefined;
+    // Prefer sectionTree (new tree format). A single top-level node (the
+    // chronicle's title over its chapters) gives way to its children.
+    let tree = parsed.structure?.sectionTree as SectionTreeNode[] | undefined;
+    while (tree?.length === 1 && tree[0].children?.length) {
+      tree = tree[0].children;
+    }
     if (tree && tree.length >= MIN_PARSED_SECTIONS) {
       return treeToSections(tree);
     }

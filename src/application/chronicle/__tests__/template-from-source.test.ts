@@ -14,7 +14,7 @@ const PROFILE_JSON = JSON.stringify({
 
 const PDF = Buffer.from("%PDF-1.4 kronika");
 
-function setup(options: { styleText?: string | null } = {}) {
+function setup(options: { styleText?: string | null; profile?: string } = {}) {
   const uploads: Record<string, object> = {
     u1: {
       id: "u1",
@@ -76,7 +76,7 @@ function setup(options: { styleText?: string | null } = {}) {
       supportsMimeType: vi.fn((mime: string) => mime === "application/pdf"),
     },
     styleProfileService: {
-      extractStyleProfile: vi.fn(async () => PROFILE_JSON),
+      extractStyleProfile: vi.fn(async () => options.profile ?? PROFILE_JSON),
     },
     crawlerService: { fetchFile: vi.fn(async () => null) },
   };
@@ -158,6 +158,49 @@ describe("createTemplateFromSource", () => {
       fromUpload("u1", true),
     );
     expect(r.ok).toBe(true);
+  });
+
+  it("takes the chapters under a single title heading", async () => {
+    const titled = JSON.stringify({
+      structure: {
+        sectionTree: [
+          {
+            name: "Kronika obce Testov 2019",
+            description: "Celý ročník.",
+            children: ["Úvod", "Samospráva", "Školství", "Různé"].map(
+              (name) => ({ name, description: `Co patří do ${name}.` }),
+            ),
+          },
+        ],
+      },
+      style: { tone: "věcný" },
+    });
+    const deps = setup({ profile: titled });
+    const r = await createTemplateFromSource(deps as never, fromUpload("u1"));
+    if (!r.ok) throw new Error(r.error);
+    expect(r.template.isDefault).toBe(false);
+    expect(r.template.chapters.map((c) => c.name)).toEqual([
+      "Úvod",
+      "Samospráva",
+      "Školství",
+      "Různé",
+    ]);
+  });
+
+  it("refuses a chronicle without chapters and keeps its materials", async () => {
+    const flat = JSON.stringify({
+      structure: {
+        sectionTree: [{ name: "Kronika 2019", description: "Celý ročník." }],
+      },
+      style: { tone: "věcný" },
+    });
+    const deps = setup({ profile: flat });
+    const r = await createTemplateFromSource(deps as never, fromUpload("u1"));
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.error).toMatch(/kapitol/);
+    expect(deps.municipalityRepository.update).not.toHaveBeenCalled();
+    expect(deps.knowledgeItemRepository.delete).not.toHaveBeenCalled();
   });
 
   it("refuses a file of another municipality", async () => {
