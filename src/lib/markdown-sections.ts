@@ -11,14 +11,15 @@ export interface SectionHeading {
   level: number;
 }
 
-interface HeadingLine extends SectionHeading {
+export interface HeadingLine extends SectionHeading {
   line: number;
 }
 
 const HEADING_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const FENCE_RE = /^\s*(```|~~~)/;
 
-function normalize(heading: string): string {
+/** Heading as compared: trimmed, single spaces, lower case, no trailing colon or dot. */
+export function normalizeHeading(heading: string): string {
   return heading
     .trim()
     .replace(/[\s:.]+$/u, "")
@@ -26,7 +27,8 @@ function normalize(heading: string): string {
     .toLocaleLowerCase("cs");
 }
 
-function findHeadings(lines: string[]): HeadingLine[] {
+/** Heading lines of `lines` (split markdown), skipping fenced code blocks. */
+export function findHeadings(lines: string[]): HeadingLine[] {
   const result: HeadingLine[] = [];
   let inFence = false;
   lines.forEach((text, line) => {
@@ -60,8 +62,10 @@ function locate(
 ): { lines: string[]; start: number; end: number; level: number } | null {
   const lines = markdown.split("\n");
   const headings = findHeadings(lines);
-  const wanted = normalize(heading);
-  const index = headings.findIndex((h) => normalize(h.heading) === wanted);
+  const wanted = normalizeHeading(heading);
+  const index = headings.findIndex(
+    (h) => normalizeHeading(h.heading) === wanted,
+  );
   if (index === -1) return null;
   const [start, end] = sectionRange(headings, index, lines.length);
   return { lines, start, end, level: headings[index].level };
