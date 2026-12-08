@@ -25,9 +25,18 @@ describe("sign-in redirects", () => {
       "/\\evil.example",
       "https://evil.example/",
       "javascript:alert(1)",
+      "/\t/evil.example",
+      "/\n/evil.example",
+      "/\r/evil.example",
     ]) {
       expect(safeCallbackUrl(bad)).toBe("/");
     }
+  });
+
+  it("keeps the path, query and hash of an in-app callback", () => {
+    expect(safeCallbackUrl("/chronicle/e1?x=1#end")).toBe(
+      "/chronicle/e1?x=1#end",
+    );
   });
 
   it("finds the invitation a sign-in comes back to", () => {
