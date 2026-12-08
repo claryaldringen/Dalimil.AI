@@ -42,6 +42,28 @@ export interface WriteChronicleResult {
 const HEADING = /^(#{1,6})\s+\S/;
 const CHAPTER_HEADING = /^#\s+\S/;
 
+const FENCE = /^\s*(```|~~~)/;
+
+/**
+ * Models sometimes wrap Markdown in a code fence. A fence around the whole
+ * output goes, and so does one left open: in the chronicle it would turn
+ * every chapter after it into code.
+ */
+function withoutFences(lines: string[]): string[] {
+  const result = [...lines];
+  const firstText = result.findIndex((line) => line.trim());
+  if (firstText !== -1 && FENCE.test(result[firstText])) {
+    result.splice(firstText, 1);
+  }
+  const lastText = result.findLastIndex((line) => line.trim());
+  if (lastText !== -1 && FENCE.test(result[lastText])) {
+    result.splice(lastText, 1);
+  }
+  const fences = result.flatMap((line, i) => (FENCE.test(line) ? [i] : []));
+  if (fences.length % 2 === 1) result.splice(fences.at(-1)!, 1);
+  return result;
+}
+
 /**
  * The model's output as one chapter under `heading`: text before its first
  * chapter heading goes, that heading becomes `# heading`, later chapter
@@ -51,7 +73,7 @@ export function normalizeChapter(
   output: string,
   heading: string,
 ): string | null {
-  const lines = output.split("\n");
+  const lines = withoutFences(output.split("\n"));
   const first = lines.findIndex((line) => CHAPTER_HEADING.test(line));
   const body = (first === -1 ? lines : lines.slice(first + 1)).map((line) =>
     CHAPTER_HEADING.test(line) ? `#${line}` : line,

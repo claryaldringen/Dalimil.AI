@@ -320,6 +320,21 @@ describe("normalizeChapter", () => {
     );
   });
 
+  it("takes the chapter out of a code fence around the whole output", () => {
+    expect(
+      normalizeChapter("```markdown\n# Úvod\n\nText.\n```\n", "Úvod"),
+    ).toBe("# Úvod\n\nText.");
+    expect(normalizeChapter("```\n# Úvod\n\nText.\n```", "Úvod")).toBe(
+      "# Úvod\n\nText.",
+    );
+  });
+
+  it("drops a fence left open, so the chapters after it stay chapters", () => {
+    expect(normalizeChapter("# Úvod\n\nText.\n```", "Úvod")).toBe(
+      "# Úvod\n\nText.",
+    );
+  });
+
   it("returns null when there is no text, only headings", () => {
     expect(normalizeChapter("# Úvod\n\n## Volby\n", "Úvod")).toBeNull();
     expect(normalizeChapter("  ", "Úvod")).toBeNull();
