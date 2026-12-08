@@ -1,6 +1,5 @@
 export type {
   AiService,
-  GenerateDraftInput,
   GenerateSectionInput,
   GenerateDraftResult,
 } from "./ai-service";

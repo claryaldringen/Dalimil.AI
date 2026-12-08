@@ -1,21 +1,3 @@
-export interface GenerateDraftInput {
-  municipalityName: string;
-  year: number;
-  period: string | null;
-  knowledgeItems: {
-    title: string;
-    content: string | null;
-    type: string;
-    date: Date | null;
-    category: string | null;
-    tags?: string[];
-    metadata?: Record<string, unknown> | null;
-  }[];
-  styleReference?: string;
-  existingContent?: string;
-  instructions?: string;
-}
-
 export interface GenerateSectionInput {
   municipalityName: string;
   year: number;
@@ -78,30 +60,7 @@ export interface ChroniclePlan {
   missing: { chapter: string; questions: string[] }[];
 }
 
-export interface StreamDraftCallbacks {
-  onChunk: (text: string) => void;
-  onDone: (result: GenerateDraftResult) => void;
-}
-
 export interface AiService {
-  generateDraft(
-    modelId: string,
-    input: GenerateDraftInput,
-  ): Promise<GenerateDraftResult>;
-
-  streamDraft(
-    modelId: string,
-    input: GenerateDraftInput,
-  ): AsyncIterable<string>;
-
-  streamDraftWithUsage(
-    modelId: string,
-    input: GenerateDraftInput,
-  ): {
-    textStream: AsyncIterable<string>;
-    finalResult: Promise<GenerateDraftResult>;
-  };
-
   streamSectionDraft(
     modelId: string,
     input: GenerateSectionInput,

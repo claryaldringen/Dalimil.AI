@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  createEntrySchema,
-  updateEntrySchema,
-  generateDraftSchema,
-} from "./chronicle-entry";
+import { createEntrySchema, updateEntrySchema } from "./chronicle-entry";
 
 describe("createEntrySchema", () => {
   it("validates correct input", () => {
@@ -55,32 +51,5 @@ describe("updateEntrySchema", () => {
   it("rejects invalid status", () => {
     const result = updateEntrySchema.safeParse({ status: "invalid" });
     expect(result.success).toBe(false);
-  });
-});
-
-describe("generateDraftSchema", () => {
-  it("validates correct input", () => {
-    const result = generateDraftSchema.safeParse({
-      year: 2024,
-      knowledgeItemIds: ["id1", "id2"],
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it("rejects empty knowledgeItemIds", () => {
-    const result = generateDraftSchema.safeParse({
-      year: 2024,
-      knowledgeItemIds: [],
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it("accepts optional instructions", () => {
-    const result = generateDraftSchema.safeParse({
-      year: 2024,
-      knowledgeItemIds: ["id1"],
-      instructions: "Zaměř se na kulturu",
-    });
-    expect(result.success).toBe(true);
   });
 });

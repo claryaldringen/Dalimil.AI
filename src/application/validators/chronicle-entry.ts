@@ -30,28 +30,6 @@ export const updateEntrySchema = z.object({
 });
 export type UpdateEntryInput = z.infer<typeof updateEntrySchema>;
 
-export const generateDraftSchema = z
-  .object({
-    chronicleEntryId: z.string().optional(),
-    year: z
-      .number()
-      .int()
-      .min(1900)
-      .max(new Date().getFullYear() + 1),
-    period: z.string().max(100).optional(),
-    knowledgeItemIds: z.array(z.string()).optional(),
-    preparationId: z.string().optional(),
-    instructions: z.string().max(1000).optional(),
-    sectionIds: z.array(z.string()).optional(),
-  })
-  .refine(
-    (data) =>
-      (data.knowledgeItemIds && data.knowledgeItemIds.length > 0) ||
-      data.preparationId,
-    { message: "Vyberte položky nebo dokončete přípravu dat" },
-  );
-export type GenerateDraftInput = z.infer<typeof generateDraftSchema>;
-
 export const createChronicleSchema = z.object({
   year: z
     .number()

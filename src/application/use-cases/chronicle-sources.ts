@@ -18,10 +18,6 @@ import type {
   MunipolisService,
   PopulationService,
 } from "@/domain/services";
-import {
-  resolveSections,
-  mapItemsToSections,
-} from "@/infrastructure/ai/prompts/chronicle-draft";
 import { fetchWikipediaEvents } from "./fetch-wikipedia-events";
 import { fetchWeather } from "./fetch-weather";
 import { fetchElectionResults } from "./fetch-election-results";
@@ -56,13 +52,6 @@ export interface ChronicleSourcesDeps {
   budgetService: BudgetService;
   populationService: PopulationService;
   munipolisService: MunipolisService;
-}
-
-export interface SectionCoverageRow {
-  id: string;
-  name: string;
-  status: "complete" | "partial" | "empty";
-  itemCount: number;
 }
 
 export interface FetchResult {
@@ -298,37 +287,4 @@ export async function fetchPublicSources(
     onProgress?.(result);
   }
   return results;
-}
-
-/** How many knowledge items feed each top-level chronicle section. */
-export async function computeSectionCoverage(
-  deps: Pick<
-    ChronicleSourcesDeps,
-    "knowledgeItemRepository" | "municipalityRepository"
-  >,
-  municipalityId: string,
-  year: number,
-): Promise<SectionCoverageRow[]> {
-  const municipality =
-    await deps.municipalityRepository.findById(municipalityId);
-  if (!municipality) throw new Error("Obec nenalezena");
-
-  const items = filterItemsForYear(
-    await deps.knowledgeItemRepository.findByMunicipality(municipalityId),
-    year,
-  );
-  const sections = resolveSections(
-    municipality.chronicleStyleText ?? undefined,
-  );
-  const sectionMap = mapItemsToSections(items, sections);
-
-  return sections.map((s) => {
-    let itemCount = (sectionMap.get(s.id) ?? []).length;
-    for (const child of s.children ?? []) {
-      itemCount += (sectionMap.get(child.id) ?? []).length;
-    }
-    const status: SectionCoverageRow["status"] =
-      itemCount > 3 ? "complete" : itemCount >= 1 ? "partial" : "empty";
-    return { id: s.id, name: s.name, status, itemCount };
-  });
 }
