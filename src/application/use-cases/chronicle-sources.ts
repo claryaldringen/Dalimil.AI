@@ -248,6 +248,19 @@ async function fetchOne(
 }
 
 /** Fetches the given public sources one after another; never throws. */
+const MAX_ERROR_CHARS = 200;
+
+/**
+ * The error as the model and the user get it: a short message as it is, a
+ * long technical one (e.g. a failed SQL query) only in the server log.
+ */
+function shortError(source: PublicSource, e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  if (message.length <= MAX_ERROR_CHARS) return message;
+  console.error(`[fetchPublicSources] ${source} failed:`, e);
+  return "Technická chyba při ukládání – podrobnosti jsou v logu serveru.";
+}
+
 export async function fetchPublicSources(
   deps: ChronicleSourcesDeps,
   input: {
@@ -280,7 +293,7 @@ export async function fetchPublicSources(
         source,
         label: PUBLIC_SOURCE_LABELS[source],
         ok: false,
-        error: e instanceof Error ? e.message : String(e),
+        error: shortError(source, e),
       };
     }
     results.push(result);

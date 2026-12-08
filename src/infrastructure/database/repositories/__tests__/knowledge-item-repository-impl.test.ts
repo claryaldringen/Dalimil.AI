@@ -1,0 +1,53 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest";
+import { drizzle, type NodePgClient } from "drizzle-orm/node-postgres";
+import type { Database } from "../../client";
+import * as schema from "../../schema";
+import { KnowledgeItemRepositoryImpl } from "../knowledge-item-repository-impl";
+
+function fakeDb() {
+  const queries: string[] = [];
+  const client = {
+    query: async (config: { text: string }) => {
+      queries.push(config.text);
+      return { rows: [], rowCount: 0, fields: [] };
+    },
+  };
+  const db = drizzle({
+    client: client as unknown as NodePgClient,
+    schema,
+  }) as unknown as Database;
+  return { repo: new KnowledgeItemRepositoryImpl(db), queries };
+}
+
+describe("KnowledgeItemRepositoryImpl.createMany", () => {
+  it("skips duplicates through the partial unique index on the content hash", async () => {
+    // ki_municipality_content_hash_uniq is partial (content_hash IS NOT NULL):
+    // Postgres matches ON CONFLICT to it only when the predicate is repeated.
+    const { repo, queries } = fakeDb();
+    await repo.createMany([
+      {
+        municipalityId: "m1",
+        title: "Událost",
+        content: "Obsah",
+        type: "fact",
+        category: null,
+        sourceType: "api",
+        sourceId: null,
+        sourceUrl: null,
+        contentHash: "abc",
+        date: null,
+        dateEnd: null,
+        confidence: 1,
+        verified: false,
+        relevance: 1,
+        tags: [],
+        metadata: null,
+        createdBy: "u1",
+      },
+    ] as never);
+    expect(queries[0]).toContain(
+      'on conflict ("municipality_id","content_hash") where "knowledge_items"."content_hash" is not null do nothing',
+    );
+  });
+});

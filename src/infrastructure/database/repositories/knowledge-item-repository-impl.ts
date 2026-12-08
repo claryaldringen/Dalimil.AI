@@ -101,6 +101,8 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
       .values(items)
       .onConflictDoNothing({
         target: [knowledgeItems.municipalityId, knowledgeItems.contentHash],
+        // The unique index is partial; Postgres needs its predicate here.
+        where: isNotNull(knowledgeItems.contentHash),
       })
       .returning() as Promise<KnowledgeItem[]>;
   }
