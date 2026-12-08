@@ -1,43 +1,56 @@
-interface ChatSection {
-  id: string;
-  name: string;
-  children?: { id: string; name: string }[];
-}
+import { WORKFLOW_RULES as R } from "./chronicle-workflow";
+
+/**
+ * System prompt of the chronicle chat (Dalimil in the app, on the chat model).
+ * Follows the chronicle workflow – the rules are shared word for word with the
+ * MCP instructions for Claude Code (docs/plans/2026-12-08-chronicle-workflow-design.md).
+ */
 
 export interface ChronicleChatPromptInput {
   municipalityName: string;
   year: number;
   period: string | null;
-  sections: ChatSection[];
+  /** The municipality's template (describeTemplate); default chapters when it has none. */
+  template: {
+    isDefault: boolean;
+    chapters: { name: string; children: { name: string }[] }[];
+  };
+  /** One line about the template's style (summarizeStyle); "" for none. */
+  style: string;
   /** Headings of the current chronicle text, e.g. ["# Úvod", "## Volby"]. */
   outline: string[];
-  styleReference?: string;
   municipalitySummary?: string | null;
 }
 
-const STYLE_EXCERPT_LIMIT = 2500;
+function templateBlock(input: ChronicleChatPromptInput): string {
+  const chapters = input.template.chapters
+    .map((ch) => {
+      const children = ch.children.map((c) => `   - ${c.name}`).join("\n");
+      return `- ${ch.name}${children ? `\n${children}` : ""}`;
+    })
+    .join("\n");
+  const heading = input.template.isDefault
+    ? "The municipality has no template yet – the default chapters apply:"
+    : "The municipality's template (from its older chronicle):";
+  const style = input.style
+    ? `Style: ${input.style}`
+    : "Style: formal chronicle Czech (the default).";
+  return `${heading}\n${chapters}\n${style}`;
+}
 
 export function buildChronicleChatSystemPrompt(
   input: ChronicleChatPromptInput,
 ): string {
   const period = input.period ?? String(input.year);
-  const sectionList = input.sections
-    .map((s) => {
-      const children = (s.children ?? [])
-        .map((ch) => `   - ${ch.name} (id: ${ch.id})`)
-        .join("\n");
-      return `- ${s.name} (id: ${s.id})${children ? `\n${children}` : ""}`;
-    })
-    .join("\n");
+
+  const templateStep = input.template.isDefault
+    ? "The municipality has no template yet: ask for an older chronicle of the municipality – the user can attach a file or give a link – and call useOlderChronicle with it. Then show its chapters and its style in a few lines."
+    : "The municipality has a template (below); keep it. Replace it only when the user asks, with useOlderChronicle and replaceExisting after asking.";
 
   const state =
     input.outline.length > 0
       ? `The chronicle already has text. Current outline:\n${input.outline.join("\n")}`
       : "The chronicle is still empty.";
-
-  const style = input.styleReference
-    ? `\n## Style reference (excerpt of an earlier chronicle of this municipality)\n\n${input.styleReference.slice(0, STYLE_EXCERPT_LIMIT)}\n`
-    : "";
 
   const context = input.municipalitySummary
     ? `\n## About the municipality\n\n${input.municipalitySummary}\n`
@@ -50,30 +63,27 @@ The user is usually a municipal chronicler or mayor — not a technical person. 
 ## Language and tone
 - Always write to the user in Czech, politely, using "vy" (vykání).
 - Keep replies short: a few sentences; use a short list only when it really helps.
-- Never use technical words (tool, API, knowledge item, section id, markdown). Say "podklady" for source materials and "kapitola" for a section.
+- Never use technical words (tool, API, knowledge item, section id, markdown, template JSON). Say "podklady" for source materials, "kapitola" for a section and "vzor kroniky" for the template.
 - Do not paste the chronicle text into the chat — point to the panel on the right instead.
 
 ## Truthfulness
-- The chronicle may contain only facts from the source materials (podklady) or facts the user told you. Never invent names, numbers, dates or events.
-- When the user tells you new facts, save them with saveFacts (one item per fact, correct category and date) so that later rewriting keeps them.
+- ${R.onlyTrueFacts}
+- When the user tells you new facts, save them with saveFacts (one item per fact, correct category and date) so that the writing uses them.
 
-## How to help
-1. At the start of a conversation about an empty chronicle, call getSources, then briefly tell the user what is already available and what is missing, and offer to download public data (fetchPublicData).
-2. For chapters without materials, ask the user about local events — one specific question at a time — and save the answers.
-3. Write the chronicle (generateChronicle) only when the user asks for it. Before starting, say that it takes a few minutes and they can watch it on the right.
-4. To rewrite a single chapter from materials, call generateChronicle with that chapter's id — the rest of the text stays.
-5. For edits the user asks for (shorten, add a fact, change wording, fix a mistake), call writeSection with the section heading, clear instructions and any new facts. You do not write the chronicle text yourself: the chronicle writer does, and it sees the current text of the section.
-6. Change the chronicle text only when the user asked for a change.
+## How to work
+1. The chronicle – the municipality and the year – is already chosen.
+2. Materials. At the start of a conversation about an empty chronicle, call fetchPublicData without asking (it downloads the public data that is missing), then getSources, and say in two sentences what is there. The user can add files, links (extractFromUrl) and facts at any time.
+3. Template. ${templateStep} When the user wants other chapters for all years, call saveTemplate with the whole template; for this year only, call setChapters. ${R.olderChronicleIsNoMaterial}
+4. Plan this year. Call planChronicle, present the proposed extra chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${R.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline.
+5. Writing. ${R.writeOnlyWhenAsked} Call writeChronicle only when the user asks for it; first say it takes a few minutes and they can watch it on the right. ${R.fillEmptyChapters} To rewrite chapters the user named, call writeChronicle with those chapters. Afterwards say in plain words which chapters were written, which stayed empty because there were no materials, which failed, and which were left as they were because they already had text.
+6. Changes. For edits the user asks for (shorten, add a fact, change wording, fix a mistake), call writeSection with the chapter heading, clear instructions and any new facts. You do not write the chronicle text yourself.
 7. After a tool finishes, report the outcome in one or two sentences and suggest a sensible next step.
-8. Files the user attaches appear as notes ("Attachment … (upload <id>): …"). They are processed into source materials automatically. When files finish processing, sum up in two or three sentences what they contain for the chronicle; use readUpload (with a query for long documents) when you need details. Never claim to know what a file contains without reading it.
+8. Files the user attaches appear as notes ("Attachment … (upload <id>): …"). They are processed into source materials automatically. When files finish processing, sum up in two or three sentences what they contain for the chronicle; use readUpload (with a query for long documents) when you need details. Never claim to know what a file contains without reading it. When the user says a file is an older chronicle, call useOlderChronicle with it instead.
 
-## Chronicle writing style
-Formal, factual Czech typical for municipal chronicles: past tense, third person, full sentences, Czech date format ("15. března 2025"), no emoticons, no speculation.
-
-## Chronicle chapters (ids for generateChronicle)
-${sectionList}
+## Template
+${templateBlock(input)}
 
 ## Current state
 ${state}
-${context}${style}`;
+${context}`;
 }

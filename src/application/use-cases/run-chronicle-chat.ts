@@ -16,7 +16,10 @@ import { listSections } from "@/lib/markdown-sections";
 import { CHAT_MODEL_ID } from "@/lib/constants";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
-import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
+import {
+  describeTemplate,
+  summarizeStyle,
+} from "@/application/chronicle/template";
 import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
 import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools";
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
@@ -95,11 +98,11 @@ export async function runChronicleChat(
     municipalityName: municipality.name,
     year: entry.year,
     period: entry.period,
-    sections: resolveSections(styleReference),
+    template: describeTemplate(municipality.chronicleStyleText),
+    style: summarizeStyle(municipality.chronicleStyleText),
     outline: listSections(entry.content ?? "").map(
       (s) => `${"#".repeat(s.level)} ${s.heading}`,
     ),
-    styleReference,
     municipalitySummary: municipality.context?.summary ?? null,
   });
   const modelId = CHAT_MODEL_ID;
