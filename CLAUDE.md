@@ -53,6 +53,8 @@ yarn db:studio    # Open Drizzle Studio
 npx tsc --noEmit
 ```
 
+Bez placeného API: `ANTHROPIC_API_KEY= OPENAI_API_KEY= SIMULATE_MODELS=1 yarn dev` – modely aplikace pak odpovídají ze souborů v `.dev-model/` a odpovědi píšou subagenti Claude Code na předplatném (`docs/dev/simulated-models.md`).
+
 ### Environment variables
 
 Copy `.env.example` to `.env.local` and fill in values:

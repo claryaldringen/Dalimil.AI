@@ -10,6 +10,8 @@ export const env = createEnv({
     CRON_SECRET: z.string().optional(),
     /** Shown to users who hit a limit; optional. */
     SUPPORT_EMAIL: z.string().optional(),
+    /** "1" in development: models are answered from files (docs/dev/simulated-models.md). */
+    SIMULATE_MODELS: z.enum(["0", "1"]).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     BANKID_CLIENT_ID: z.string().optional(),
@@ -34,6 +36,7 @@ export const env = createEnv({
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     CRON_SECRET: process.env.CRON_SECRET,
     SUPPORT_EMAIL: process.env.SUPPORT_EMAIL,
+    SIMULATE_MODELS: process.env.SIMULATE_MODELS,
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     BANKID_CLIENT_ID: process.env.BANKID_CLIENT_ID,
