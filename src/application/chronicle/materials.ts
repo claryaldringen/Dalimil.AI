@@ -15,7 +15,7 @@ export const MATERIALS_BUDGET_CHARS = 240_000;
 /** Shortest content an item is cut to when the materials do not fit. */
 export const MIN_ITEM_CHARS = 300;
 
-const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
+export const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
   crawl: "web obce",
   upload: "nahraný soubor",
   api: "veřejná data",

@@ -9,6 +9,7 @@ const INITIAL = "# Úvod\n\nStarý úvod.\n\n# Různé\n\nNic dalšího.";
 function setup(
   content = INITIAL,
   draft: Promise<string> = Promise.resolve("# Úvod\n\nNový úvod."),
+  items: unknown[] = [],
 ) {
   const entry = { id: "e1", municipalityId: "m1", content };
   const chronicleEntryRepository = {
@@ -29,6 +30,36 @@ function setup(
       })),
     })),
   };
+  const municipalityRepository = {
+    findById: vi.fn(async () => ({
+      id: "m1",
+      name: "Testov",
+      aiModelId: null,
+      chronicleStyleText: null,
+      context: null,
+    })),
+    update: vi.fn(async () => ({})),
+  };
+  const knowledgeItemRepository = {
+    findByMunicipality: vi.fn(async () => items),
+    delete: vi.fn(async () => {}),
+  };
+  Object.assign(aiService, {
+    streamChapter: vi.fn((_model: string, input: { chapter: string }) => {
+      const text = `# ${input.chapter}\n\nNapsáno.`;
+      return {
+        textStream: (async function* () {
+          yield text;
+        })(),
+        finalResult: Promise.resolve({
+          content: text,
+          tokensUsed: 0,
+          model: "m",
+          durationMs: 0,
+        }),
+      };
+    }),
+  });
   const written: unknown[] = [];
   const writer = {
     write: (part: unknown) => written.push(part),
@@ -45,7 +76,12 @@ function setup(
     preparationId: "p1",
     writingModelId: "anthropic:claude-sonnet-5-5",
     municipalityName: "Testov",
-    container: { chronicleEntryRepository, aiService } as unknown as Container,
+    container: {
+      chronicleEntryRepository,
+      aiService,
+      municipalityRepository,
+      knowledgeItemRepository,
+    } as unknown as Container,
     writer,
   });
   return { entry, tools, written, aiService };
@@ -157,5 +193,107 @@ describe("readChronicle tool", () => {
     const { tools } = setup("");
     const result = await tools.readChronicle.execute!({}, callOptions);
     expect(result).toEqual({ ok: true, empty: true, outline: [] });
+  });
+});
+
+const events = (written: unknown[]) =>
+  written
+    .filter((p) => (p as { type: string }).type === "data-chronicle")
+    .map((p) => (p as { data: { kind: string; ok?: boolean } }).data);
+
+describe("writeChronicle tool", () => {
+  it("writes the empty chapters and reports them", async () => {
+    const { tools, entry, written } = setup("# Úvod\n\nHotovo.\n\n# Různé\n");
+    const result = await tools.writeChronicle.execute!({}, callOptions);
+    expect(result).toMatchObject({
+      written: ["Různé"],
+      skippedWithText: ["Úvod"],
+    });
+    expect(entry.content).toContain("# Různé\n\nNapsáno.");
+    expect(events(written)).toContainEqual(
+      expect.objectContaining({ kind: "generation-finished", ok: true }),
+    );
+  });
+});
+
+describe("setChapters tool", () => {
+  it("lays out the agreed chapters and keeps text", async () => {
+    const { tools, entry, written } = setup();
+    const result = await tools.setChapters.execute!(
+      {
+        outline: [
+          { heading: "Úvod" },
+          { heading: "Povodeň" },
+          { heading: "Různé" },
+        ],
+      },
+      callOptions,
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(entry.content).toContain("# Povodeň");
+    expect(entry.content).toContain("Starý úvod.");
+    expect(events(written)).toContainEqual(
+      expect.objectContaining({ kind: "content-updated" }),
+    );
+  });
+});
+
+describe("useOlderChronicle tool", () => {
+  it("needs exactly one of a file or a link", () => {
+    const { tools } = setup();
+    const schema = tools.useOlderChronicle.inputSchema as unknown as {
+      safeParse: (v: unknown) => { success: boolean };
+    };
+    expect(schema.safeParse({ replaceExisting: false }).success).toBe(false);
+    expect(
+      schema.safeParse({
+        uploadId: "u1",
+        url: "https://x.cz/k.pdf",
+        replaceExisting: false,
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({ uploadId: "u1", replaceExisting: false }).success,
+    ).toBe(true);
+  });
+});
+
+describe("getSources tool", () => {
+  it("counts the year's materials by origin", async () => {
+    const item = (id: string, sourceType: string) => ({
+      id,
+      title: id,
+      content: "obsah",
+      type: "event",
+      category: "kultura",
+      sourceType,
+      tags: [],
+      date: new Date(2025, 3, 1),
+    });
+    const { tools } = setup(INITIAL, undefined, [
+      item("a", "crawl"),
+      item("b", "crawl"),
+      item("c", "api"),
+    ]);
+    expect(await tools.getSources.execute!({}, callOptions)).toMatchObject({
+      ok: true,
+      materials: { total: 3, byOrigin: { "web obce": 2, "veřejná data": 1 } },
+    });
+  });
+});
+
+describe("tool set", () => {
+  it("offers no generateChronicle tool", () => {
+    const { tools } = setup();
+    expect(Object.keys(tools)).not.toContain("generateChronicle");
+    expect(Object.keys(tools)).toEqual(
+      expect.arrayContaining([
+        "useOlderChronicle",
+        "saveTemplate",
+        "planChronicle",
+        "setChapters",
+        "writeChronicle",
+      ]),
+    );
   });
 });

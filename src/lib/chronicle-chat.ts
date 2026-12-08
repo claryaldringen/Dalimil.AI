@@ -71,7 +71,20 @@ export const CHAT_TOOL_LABELS: Record<
   },
   readUpload: { running: "Čtu soubor…", done: "Soubor přečten" },
   readChronicle: { running: "Čtu kroniku…", done: "Kronika přečtena" },
-  generateChronicle: {
+  useOlderChronicle: {
+    running: "Čtu starší kroniku…",
+    done: "Vzor kroniky uložen",
+  },
+  saveTemplate: {
+    running: "Ukládám vzor kroniky…",
+    done: "Vzor kroniky uložen",
+  },
+  planChronicle: {
+    running: "Promýšlím kapitoly na tento rok…",
+    done: "Návrh kapitol hotový",
+  },
+  setChapters: { running: "Upravuji kapitoly…", done: "Kapitoly upraveny" },
+  writeChronicle: {
     running: "Píšu kroniku…",
     done: "Kronika napsána",
   },

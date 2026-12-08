@@ -16,11 +16,22 @@ import {
 import {
   PUBLIC_SOURCES,
   PUBLIC_SOURCE_LABELS,
-  computeSectionCoverage,
   fetchPublicSources,
   findMissingPublicSources,
 } from "@/application/use-cases/chronicle-sources";
-import { executeChronicleGeneration } from "@/application/use-cases/execute-chronicle-generation";
+import { applyOutline, outlineInputSchema } from "@/lib/chronicle-outline";
+import {
+  ORIGIN_LABELS,
+  loadYearMaterials,
+} from "@/application/chronicle/materials";
+import { writeChronicle } from "@/application/chronicle/write-chronicle";
+import { planChronicle } from "@/application/chronicle/plan-chronicle";
+import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
+import {
+  saveMunicipalityTemplate,
+  templateInputSchema,
+  templateToStyleText,
+} from "@/application/chronicle/template";
 import { createReadUploadTool } from "./read-upload-tool";
 import {
   createExtractFromUrlTool,
@@ -89,17 +100,22 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
   return {
     getSources: tool({
       description:
-        "Returns how well each chronicle section is covered by source materials (podklady) for this year, and which public data sources have not been downloaded yet. Call this before suggesting what to do next.",
+        "Returns how many source materials (podklady) this chronicle year has, by origin, and which public data sources have not been downloaded yet. Call this before saying what is available.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const [coverage, missing] = await Promise.all([
-            computeSectionCoverage(sourcesDeps, ctx.municipalityId, ctx.year),
+          const [items, missing] = await Promise.all([
+            loadYearMaterials(c, ctx.municipalityId, ctx.year),
             findMissingPublicSources(sourcesDeps, ctx.municipalityId, ctx.year),
           ]);
+          const byOrigin: Record<string, number> = {};
+          for (const item of items) {
+            const origin = ORIGIN_LABELS[item.sourceType] ?? item.sourceType;
+            byOrigin[origin] = (byOrigin[origin] ?? 0) + 1;
+          }
           return {
             ok: true as const,
-            sections: coverage,
+            materials: { total: items.length, byOrigin },
             missingPublicSources: missing.map((s) => ({
               id: s,
               label: PUBLIC_SOURCE_LABELS[s],
@@ -194,99 +210,148 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       },
     }),
 
-    generateChronicle: tool({
+    useOlderChronicle: tool({
       description:
-        "Writes the chronicle text from the source materials using the full writing pipeline (curation, per-section writing, fact checking). Without `sectionIds` writes the whole chronicle and replaces its text; with `sectionIds` rewrites only those sections and keeps the rest. Takes several minutes. Only call when the user asked to write or regenerate.",
+        "Turns an older chronicle of the municipality – a file the user attached (uploadId) or a link (url) – into the municipality's template: its chapters and its style. Removes what was extracted from that file as materials, because an older chronicle is not a material for this year. Takes a minute or two.",
+      inputSchema: z
+        .object({
+          uploadId: z
+            .string()
+            .optional()
+            .describe("Upload id from the attachment note."),
+          url: z.string().url().optional().describe("Link to the chronicle."),
+          replaceExisting: z
+            .boolean()
+            .describe(
+              "true only after the user agreed to replace the existing template.",
+            ),
+        })
+        .refine((v) => Boolean(v.uploadId) !== Boolean(v.url), {
+          message: "Give either uploadId or url.",
+        }),
+      execute: async ({ uploadId, url, replaceExisting }) => {
+        try {
+          const result = await createTemplateFromSource(c, {
+            municipalityId: ctx.municipalityId,
+            source: uploadId ? { uploadId } : { url: url! },
+            replaceExisting,
+          });
+          if (!result.ok) return result;
+          return {
+            ok: true as const,
+            chapters: result.template.chapters.map((ch) => ({
+              name: ch.name,
+              children: ch.children.map((child) => child.name),
+            })),
+            style: result.style,
+            removedMaterials: result.removedMaterials,
+          };
+        } catch (e) {
+          return { ok: false as const, error: errorMessage(e) };
+        }
+      },
+    }),
+
+    saveTemplate: tool({
+      description:
+        "Saves the municipality's template (all chapters with what belongs in each, and the style) – for changes the user wants for all later years too. Send the whole template.",
       inputSchema: z.object({
-        sectionIds: z
-          .array(z.string())
+        template: templateInputSchema,
+        replaceExisting: z.boolean(),
+      }),
+      execute: async ({ template, replaceExisting }) => {
+        try {
+          const saved = await saveMunicipalityTemplate(
+            c,
+            ctx.municipalityId,
+            templateToStyleText(template),
+            replaceExisting,
+          );
+          if (!saved.ok) {
+            return {
+              ok: false as const,
+              error:
+                "Obec už vzor má. Zeptejte se uživatele, jestli ho nahradit.",
+            };
+          }
+          return {
+            ok: true as const,
+            chapters: saved.template.chapters.map((ch) => ch.name),
+          };
+        } catch (e) {
+          return { ok: false as const, error: errorMessage(e) };
+        }
+      },
+    }),
+
+    planChronicle: tool({
+      description:
+        "Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a minute.",
+      inputSchema: z.object({}),
+      execute: async (_input, { abortSignal }) => {
+        try {
+          return {
+            ok: true as const,
+            ...(await planChronicle(c, {
+              entryId: ctx.entryId,
+              municipalityId: ctx.municipalityId,
+              abortSignal,
+            })),
+          };
+        } catch (e) {
+          return { ok: false as const, error: errorMessage(e) };
+        }
+      },
+    }),
+
+    setChapters: tool({
+      description:
+        "Writes the agreed chapters into the chronicle as headings (# chapters, ## subchapters), in this order. Chapters keep their text; a chapter with text missing from the outline stays and is returned in keptWithText.",
+      inputSchema: z.object({ outline: outlineInputSchema }),
+      execute: async ({ outline }) => {
+        try {
+          const applied = applyOutline(await loadContent(ctx), outline);
+          await saveContent(ctx, applied.content);
+          return { ok: true as const, keptWithText: applied.keptWithText };
+        } catch (e) {
+          return { ok: false as const, error: errorMessage(e) };
+        }
+      },
+    }),
+
+    writeChronicle: tool({
+      description:
+        "Writes the chronicle chapter by chapter from all materials. Without `chapters` fills every chapter that has no text yet; with `chapters` rewrites those chapters. Takes several minutes. Only call when the user asked to write.",
+      inputSchema: z.object({
+        chapters: z
+          .array(z.string().max(120))
+          .max(40)
           .optional()
-          .describe("Section ids from the section list; omit for all."),
+          .describe("Chapter headings to (re)write; omit for all empty ones."),
         instructions: z
           .string()
           .max(1000)
           .optional()
           .describe("Extra wishes of the user for the writing, in Czech."),
       }),
-      execute: async ({ sectionIds, instructions }, { abortSignal }) => {
-        const ids = sectionIds?.length ? sectionIds : undefined;
-        emit(ctx, { kind: "generation-started", sectionIds: ids ?? null });
-
-        const warnings: string[] = [];
-        let streamedError: string | undefined;
+      execute: async ({ chapters, instructions }, { abortSignal }) => {
         try {
-          await executeChronicleGeneration(
+          return await writeChronicle(
+            c,
             {
-              chronicleEntryRepository: c.chronicleEntryRepository,
-              knowledgeItemRepository: c.knowledgeItemRepository,
-              municipalityRepository: c.municipalityRepository,
-              aiGenerationRepository: c.aiGenerationRepository,
-              chroniclePreparationRepository: c.chroniclePreparationRepository,
-              municipalitySourceRepository: c.municipalitySourceRepository,
-              userRepository: c.userRepository,
-              aiService: c.aiService,
-              chmuService: c.chmuService,
-            },
-            {
+              entryId: ctx.entryId,
               municipalityId: ctx.municipalityId,
-              userId: ctx.userId,
-              year: ctx.year,
-              period: ctx.period ?? undefined,
-              preparationId: ctx.preparationId,
-              chronicleEntryId: ctx.entryId,
-              sectionIds: ids,
+              chapters,
               instructions,
+              abortSignal: abortSignal ?? new AbortController().signal,
             },
-            (event) => {
-              if ("text" in event) {
-                emit(ctx, { kind: "generation-text", text: event.text });
-              } else if ("totalSteps" in event) {
-                emit(ctx, {
-                  kind: "generation-step",
-                  label: "Připravuji podklady",
-                  totalSteps: event.totalSteps,
-                });
-              } else if ("curatingSection" in event) {
-                emit(ctx, {
-                  kind: "generation-step",
-                  label: event.curatingSection,
-                });
-              } else if ("sectionStart" in event) {
-                emit(ctx, {
-                  kind: "generation-step",
-                  label: `Píšu sekci „${event.sectionStart}“`,
-                });
-              } else if ("warnings" in event) {
-                warnings.push(
-                  ...event.warnings.map((w) => `${w.section}: ${w.warning}`),
-                );
-              } else if ("error" in event) {
-                streamedError = event.error;
-              }
-            },
-            abortSignal ?? new AbortController().signal,
+            (event) => emit(ctx, event),
           );
         } catch (e) {
-          streamedError = errorMessage(e);
+          const error = errorMessage(e);
+          emit(ctx, { kind: "generation-finished", ok: false, error });
+          return { ok: false as const, error };
         }
-
-        if (streamedError) {
-          emit(ctx, {
-            kind: "generation-finished",
-            ok: false,
-            error: streamedError,
-          });
-          return { ok: false as const, error: streamedError };
-        }
-
-        const content = await loadContent(ctx);
-        emit(ctx, { kind: "generation-finished", ok: true });
-        emit(ctx, { kind: "content-updated", content });
-        return {
-          ok: true as const,
-          outline: outline(content),
-          missingDataWarnings: warnings.slice(0, 20),
-        };
       },
     }),
 

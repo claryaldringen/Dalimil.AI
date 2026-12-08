@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { findHeadings, normalizeHeading } from "./markdown-sections";
 
 /**
@@ -146,3 +147,16 @@ export function listChapters(
     hasText: hasText(node),
   }));
 }
+
+const outlineHeading = z.string().trim().min(1).max(120);
+
+/** An agreed outline as tools receive it: chapters with subchapters, in order. */
+export const outlineInputSchema = z
+  .array(
+    z.object({
+      heading: outlineHeading,
+      children: z.array(z.object({ heading: outlineHeading })).optional(),
+    }),
+  )
+  .min(1)
+  .max(40);

@@ -24,7 +24,11 @@ import {
   createSaveKnowledgeItemsTool,
   saveKnowledgeItemsInputSchema,
 } from "@/infrastructure/ai/agent-tools/save-knowledge-items-tool";
-import { applyOutline, type OutlineChapter } from "@/lib/chronicle-outline";
+import {
+  applyOutline,
+  outlineInputSchema,
+  type OutlineChapter,
+} from "@/lib/chronicle-outline";
 import { contentVersion } from "@/lib/content-version";
 import { replaceSection } from "@/lib/markdown-sections";
 import { loadOwnChronicle } from "./chronicle-access";
@@ -52,15 +56,6 @@ const version = z
   );
 
 const headingSchema = z.string().trim().min(1).max(120);
-const outlineSchema = z
-  .array(
-    z.object({
-      heading: headingSchema,
-      children: z.array(z.object({ heading: headingSchema })).optional(),
-    }),
-  )
-  .min(1)
-  .max(40);
 
 export function writingTools(ctx: McpContext): McpToolDef[] {
   const { container: c } = ctx;
@@ -159,7 +154,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
       name: "set_chapters",
       description:
         "Writes the agreed outline into the chronicle as headings (# chapters, ## subchapters), in this order. Chapters keep their text; a chapter with text missing from the outline stays and is returned in keptWithText.",
-      inputSchema: { chronicleId, version, outline: outlineSchema },
+      inputSchema: { chronicleId, version, outline: outlineInputSchema },
       handler: async (input: {
         chronicleId: string;
         version: string;
