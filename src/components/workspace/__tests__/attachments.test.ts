@@ -57,6 +57,28 @@ describe("uploadsReadyTrigger", () => {
     ).toEqual(["a", "b"]);
   });
 
+  it("waits while Dalimil's question waits for the user's answer", () => {
+    const question = {
+      id: "m2",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-offerChoices",
+          toolCallId: "c1",
+          state: "input-available",
+          input: { options: [{ id: "no", label: "Nemám" }] },
+        },
+      ],
+    } as UIMessage;
+    expect(
+      uploadsReadyTrigger(
+        [withFiles("m1", ["a", "b"]), question],
+        { a: "completed", b: "completed" },
+        awaiting,
+      ),
+    ).toBeNull();
+  });
+
   it("waits while a file is still processing", () => {
     const messages = [withFiles("m1", ["a", "b"]), answer("m2")];
     expect(

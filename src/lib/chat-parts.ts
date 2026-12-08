@@ -99,6 +99,23 @@ export function awaitsWebsiteRead(messages: UIMessage[]): boolean {
   return waiting;
 }
 
+/**
+ * Whether Dalimil's last message waits for the user: a choice card not yet
+ * answered or a step waiting for approval. A trigger sent now would close it
+ * unanswered, so triggers wait for the answer.
+ */
+export function waitsForUser(messages: UIMessage[]): boolean {
+  const last = messages.at(-1);
+  if (last?.role !== "assistant") return false;
+  return last.parts.some((p) => {
+    const state = (p as { state?: string }).state;
+    return (
+      state === "approval-requested" ||
+      (state === "input-available" && p.type === `tool-${OFFER_CHOICES_TOOL}`)
+    );
+  });
+}
+
 /** A user message made only of triggers: sent, stored, never shown. */
 export function isHiddenMessage(message: UIMessage): boolean {
   return (

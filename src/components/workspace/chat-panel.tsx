@@ -33,6 +33,7 @@ import {
   type ChatTrigger,
   type OfferChoicesInput,
   type OfferChoicesOutput,
+  waitsForUser,
 } from "@/lib/chat-parts";
 import {
   EXTERNAL_SOURCE_LABELS,
@@ -580,7 +581,9 @@ export function ChatPanel({
   useEffect(() => {
     watchRef.current = watch;
   });
-  const watching = Boolean(watch && !busy && watch.active(messages));
+  const watching = Boolean(
+    watch && !busy && !waitsForUser(messages) && watch.active(messages),
+  );
   useEffect(() => {
     if (!watching) return;
     let stopped = false;

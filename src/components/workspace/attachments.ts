@@ -2,7 +2,11 @@
  * Pure helpers for files attached in the chat.
  */
 import type { UIMessage } from "ai";
-import type { AttachmentRef, ChatTrigger } from "@/lib/chat-parts";
+import {
+  waitsForUser,
+  type AttachmentRef,
+  type ChatTrigger,
+} from "@/lib/chat-parts";
 
 export type UploadState = "processing" | "completed" | "failed";
 
@@ -44,8 +48,8 @@ function triggeredIds(message: UIMessage): string[] {
  *
  * Looks at the latest user message with attachments. Fires once Dalimil has
  * answered that message, every file is done (or failed), at least one of them
- * was still being read when it was sent (`awaiting`), and no later trigger
- * already reported them.
+ * was still being read when it was sent (`awaiting`), no later trigger
+ * already reported them, and no question of Dalimil's waits for an answer.
  */
 export function uploadsReadyTrigger(
   messages: UIMessage[],
@@ -60,6 +64,7 @@ export function uploadsReadyTrigger(
     }
   }
   if (index === -1) return null;
+  if (waitsForUser(messages)) return null;
 
   const ids = attachmentsOf(messages[index]).map((f) => f.uploadId);
   const later = messages.slice(index + 1);

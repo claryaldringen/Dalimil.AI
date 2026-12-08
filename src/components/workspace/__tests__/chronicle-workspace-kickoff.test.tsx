@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 
 vi.mock("../chronicle-list-context", () => ({
@@ -137,6 +143,50 @@ describe("ChronicleWorkspace", () => {
     expect(chatBodies()[0].message.parts).toEqual([
       { type: "data-trigger", data: { kind: "website-read" } },
     ]);
+  });
+
+  it("does not interrupt a question waiting for the user's answer when the website has been read", async () => {
+    websiteStatus = "completed";
+    render(
+      <ChronicleWorkspace
+        initialEntry={entry}
+        initialMessages={[
+          {
+            id: "a2",
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-readWebsite",
+                toolCallId: "w1",
+                state: "output-available",
+                input: {},
+                output: { ok: true, finished: false, pages: 12 },
+              } as unknown as ChronicleUIMessage["parts"][number],
+              { type: "text", text: "Máte starší kroniku obce?" },
+              {
+                type: "tool-offerChoices",
+                toolCallId: "c1",
+                state: "input-available",
+                input: {
+                  options: [
+                    { id: "yes", label: "Ano, nahraji ji" },
+                    { id: "no", label: "Nemám" },
+                  ],
+                },
+              } as unknown as ChronicleUIMessage["parts"][number],
+            ],
+          },
+        ]}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(chatBodies()).toHaveLength(0);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Nemám" }));
+    await waitFor(() => expect(chatBodies()).toHaveLength(1));
+    expect(JSON.stringify(chatBodies()[0].message.parts)).toContain(
+      '"chosen":"no"',
+    );
   });
 
   it("does not tell Dalimil while the website is still being read", async () => {
