@@ -13,6 +13,10 @@ export interface ScrapedMunicipalityData {
 }
 
 export interface WebsiteDiscoveryService {
-  discoverWebsite(municipalityName: string): Promise<string | null>;
+  /** Tries the usual addresses; `onCheck` hears each one as it is tried. */
+  discoverWebsite(
+    municipalityName: string,
+    onCheck?: (url: string, found: boolean) => void,
+  ): Promise<string | null>;
   scrapeData(url: string): Promise<ScrapedMunicipalityData>;
 }

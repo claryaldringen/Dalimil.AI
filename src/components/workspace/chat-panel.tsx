@@ -44,6 +44,13 @@ import { useUploadStatuses, type UploadInfo } from "./use-upload-statuses";
 import { shouldSendAutomatically } from "@/lib/chat-continuation";
 import { chatErrorText } from "./chat-error";
 import { ChoiceCard } from "./choice-card";
+import { ActivityTrail } from "./activity-trail";
+import {
+  activityOf,
+  mergeActivity,
+  type ActivityEvent,
+  type ActivityItem,
+} from "@/lib/activity";
 
 export interface ToolLabel {
   running: string;
@@ -87,8 +94,6 @@ export interface ChatPanelProps {
   onData?: (part: { type: string; data: unknown }) => void;
   onTurnFinished?: () => void;
   onClientToolCall?: (toolName: string, input: unknown) => Promise<unknown>;
-  /** Extra progress shown under a running tool. */
-  toolDetail?: (toolName: string) => ReactNode;
   footnote?: string;
   /**
    * Loads the stored conversation again; called when the window gets focus
@@ -164,14 +169,15 @@ function ToolStatus({
   part,
   labels: allLabels,
   approval,
-  detail,
+  live,
   inLastMessage,
   onApprovalResponse,
 }: {
   part: ToolPart;
   labels: Record<string, ToolLabel>;
   approval?: ApprovalConfig;
-  detail?: ReactNode;
+  /** What the tool goes through while it runs. */
+  live?: ActivityItem[];
   /** Only the last message can still be waiting for an answer. */
   inLastMessage: boolean;
   onApprovalResponse: (
@@ -241,13 +247,28 @@ function ToolStatus({
     );
   }
 
+  if (running && live && live.length > 0) {
+    return <ActivityTrail items={live} summary={labels.running} live />;
+  }
+  const finished = running
+    ? []
+    : activityOf(part.state === "output-available" ? part.output : null);
+  if (finished.length > 0) {
+    return (
+      <ActivityTrail
+        items={finished}
+        summary={failed ? failedText : labels.done}
+        failed={failed}
+      />
+    );
+  }
+
   return (
     <div className="text-muted-foreground flex flex-col gap-1 text-sm">
       <StatusLine
         icon={running ? "running" : failed ? "failed" : "done"}
         text={running ? labels.running : failed ? failedText : labels.done}
       />
-      {running && detail}
     </div>
   );
 }
@@ -258,7 +279,7 @@ function MessageView({
   uploads,
   toolLabels,
   approvals,
-  toolDetail,
+  liveActivity,
   onApprovalResponse,
   onChoose,
 }: {
@@ -267,7 +288,7 @@ function MessageView({
   uploads: Record<string, UploadInfo>;
   toolLabels: Record<string, ToolLabel>;
   approvals?: Record<string, ApprovalConfig>;
-  toolDetail?: (toolName: string) => ReactNode;
+  liveActivity: Record<string, ActivityItem[]>;
   onApprovalResponse: (
     approvalId: string,
     approved: boolean,
@@ -376,7 +397,7 @@ function MessageView({
               part={part}
               labels={toolLabels}
               approval={approvals?.[name]}
-              detail={toolDetail?.(name)}
+              live={liveActivity[part.toolCallId]}
               inLastMessage={isLast}
               onApprovalResponse={onApprovalResponse}
             />
@@ -403,11 +424,14 @@ export function ChatPanel({
   onData,
   onTurnFinished,
   onClientToolCall,
-  toolDetail,
   reloadMessages,
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  /** What running tools go through, by tool call (data-activity). */
+  const [liveActivity, setLiveActivity] = useState<
+    Record<string, ActivityItem[]>
+  >({});
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -482,7 +506,16 @@ export function ChatPanel({
         }
       })();
     },
-    onData: (part) => callbacks.current.onData?.(part),
+    onData: (part) => {
+      if (part.type === "data-activity") {
+        const { toolCallId, item } = part.data as ActivityEvent;
+        setLiveActivity((all) => ({
+          ...all,
+          [toolCallId]: mergeActivity(all[toolCallId] ?? [], item),
+        }));
+      }
+      callbacks.current.onData?.(part);
+    },
     onFinish: () => callbacks.current.onTurnFinished?.(),
   });
 
@@ -772,7 +805,7 @@ export function ChatPanel({
                 uploads={uploads}
                 toolLabels={toolLabels}
                 approvals={approvals}
-                toolDetail={toolDetail}
+                liveActivity={liveActivity}
                 onApprovalResponse={respondToApproval}
                 onChoose={choose}
               />

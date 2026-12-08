@@ -27,6 +27,18 @@ import {
 import { requireChronicleAccess } from "@/application/access/require-member";
 import { offerChoicesInputSchema } from "@/lib/chat-parts";
 import { createReadUploadTool } from "./read-upload-tool";
+import { createActivityReporter, shortUrl } from "./activity-reporter";
+import { czechPlural } from "@/lib/activity";
+
+const ARES = {
+  label: "Registr ekonomických subjektů (ARES)",
+  href: "https://ares.gov.cz/",
+};
+const MAP = {
+  label: "Mapa (OpenStreetMap)",
+  href: "https://www.openstreetmap.org/",
+};
+const municipalities = (n: number) => czechPlural(n, "obec", "obce", "obcí");
 
 export interface SetupChatState {
   /** The municipality settled in the draft. */
@@ -102,20 +114,45 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
         lat: z.number().min(-90).max(90),
         lon: z.number().min(-180).max(180),
       }),
-      execute: async ({ lat, lon }) => {
+      execute: async ({ lat, lon }, { toolCallId }) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
+          activity.report({ ...MAP, state: "running" });
           const place = await c.reverseGeocodingService.findPlace(lat, lon);
           if (!place) {
+            activity.report({
+              ...MAP,
+              state: "failed",
+              note: "obec nenalezena",
+            });
             return {
               ok: false as const,
               error: "No municipality found at this location.",
+              activity: activity.items(),
             };
           }
+          activity.report({
+            ...MAP,
+            state: "done",
+            note: place.municipalityName,
+          });
+          activity.report({ ...ARES, state: "running" });
           const names = [place.municipalityName, ...place.alternativeNames];
           const results: AresSearchResult[] = [];
           for (const name of names) {
             results.push(...(await c.aresService.searchMunicipalities(name)));
           }
+          const candidates = rank(
+            results,
+            names,
+            place.district,
+            MAX_LOCATION_CANDIDATES,
+          );
+          activity.report({
+            ...ARES,
+            state: "done",
+            note: municipalities(candidates.length),
+          });
           return {
             ok: true as const,
             place: {
@@ -124,15 +161,15 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
               district: place.district,
               region: place.region,
             },
-            candidates: rank(
-              results,
-              names,
-              place.district,
-              MAX_LOCATION_CANDIDATES,
-            ),
+            candidates,
+            activity: activity.items(),
           };
         } catch (e) {
-          return { ok: false as const, error: errorMessage(e) };
+          return {
+            ok: false as const,
+            error: errorMessage(e),
+            activity: activity.items(),
+          };
         }
       },
     }),
@@ -144,22 +181,40 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
         name: z.string().min(2).max(100),
         district: z.string().max(100).optional(),
       }),
-      execute: async ({ name, district }) => {
+      execute: async ({ name, district }, { toolCallId }) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
+        activity.report({ ...ARES, state: "running" });
         try {
           const results = await c.aresService.searchMunicipalities(
             plainMunicipalityName(name),
           );
+          const candidates = rank(
+            results,
+            [name],
+            district ?? null,
+            MAX_SEARCH_CANDIDATES,
+          );
+          activity.report({
+            ...ARES,
+            state: "done",
+            note: municipalities(candidates.length),
+          });
           return {
             ok: true as const,
-            candidates: rank(
-              results,
-              [name],
-              district ?? null,
-              MAX_SEARCH_CANDIDATES,
-            ),
+            candidates,
+            activity: activity.items(),
           };
         } catch (e) {
-          return { ok: false as const, error: errorMessage(e) };
+          activity.report({
+            ...ARES,
+            state: "failed",
+            note: "Registr neodpovídá.",
+          });
+          return {
+            ok: false as const,
+            error: errorMessage(e),
+            activity: activity.items(),
+          };
         }
       },
     }),
@@ -247,8 +302,16 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
       description:
         "Looks for the confirmed municipality's website. Returns the address or null.",
       inputSchema: z.object({}),
-      execute: async () => {
+      execute: async (_input, { toolCallId }) => {
         if (!state.municipalityId) return NOT_CONFIRMED;
+        const activity = createActivityReporter(ctx.writer, toolCallId);
+        const onCheck = (url: string, found: boolean) =>
+          activity.report({
+            label: shortUrl(url),
+            href: url,
+            state: "done",
+            note: found ? "nalezeno" : "nenalezeno",
+          });
         try {
           const municipality = await c.municipalityRepository.findById(
             state.municipalityId,
@@ -256,15 +319,24 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
           if (!municipality) return NOT_CONFIRMED;
           const plain = plainMunicipalityName(municipality.name);
           const websiteUrl =
-            (await c.websiteDiscoveryService.discoverWebsite(plain)) ??
+            (await c.websiteDiscoveryService.discoverWebsite(plain, onCheck)) ??
             (plain !== municipality.name
               ? await c.websiteDiscoveryService.discoverWebsite(
                   municipality.name,
+                  onCheck,
                 )
               : null);
-          return { ok: true as const, websiteUrl };
+          return {
+            ok: true as const,
+            websiteUrl,
+            activity: activity.items(),
+          };
         } catch (e) {
-          return { ok: false as const, error: errorMessage(e) };
+          return {
+            ok: false as const,
+            error: errorMessage(e),
+            activity: activity.items(),
+          };
         }
       },
     }),

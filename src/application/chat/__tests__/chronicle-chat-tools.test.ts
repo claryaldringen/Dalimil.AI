@@ -4,6 +4,15 @@ import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { buildChronicleChatTools } from "../chronicle-chat-tools";
 
+const fetchPublicSources = vi.hoisted(() => vi.fn());
+vi.mock(
+  "@/application/use-cases/chronicle-sources",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    fetchPublicSources,
+  }),
+);
+
 const INITIAL = "# Úvod\n\nStarý úvod.\n\n# Různé\n\nNic dalšího.";
 
 function setup(
@@ -31,13 +40,15 @@ function setup(
     })),
   };
   const municipalityRepository = {
-    findById: vi.fn(async () => ({
-      id: "m1",
-      name: "Testov",
-      aiModelId: null,
-      chronicleStyleText: null,
-      context: null,
-    })),
+    findById: vi.fn(
+      async (): Promise<Record<string, unknown>> => ({
+        id: "m1",
+        name: "Testov",
+        aiModelId: null,
+        chronicleStyleText: null,
+        context: null,
+      }),
+    ),
     update: vi.fn(async () => ({})),
   };
   const knowledgeItemRepository = {
@@ -83,7 +94,7 @@ function setup(
     } as unknown as Container,
     writer,
   });
-  return { entry, tools, written, aiService };
+  return { entry, tools, written, aiService, municipalityRepository };
 }
 
 const callOptions = { toolCallId: "t1", messages: [] };
@@ -322,5 +333,108 @@ describe("offerChoices tool", () => {
     const offer = (tools as Record<string, { execute?: unknown }>).offerChoices;
     expect(offer).toBeDefined();
     expect(offer.execute).toBeUndefined();
+  });
+});
+
+describe("fetchPublicData tool", () => {
+  type Callbacks = {
+    onStart?: (r: { source: string; label: string; href?: string }) => void;
+    onDone?: (r: Record<string, unknown>) => void;
+  };
+  const weather = {
+    source: "weather",
+    label: "Počasí (ČHMÚ)",
+    href: "https://www.chmi.cz/",
+  };
+  const elections = {
+    source: "elections",
+    label: "Výsledky voleb (ČSÚ)",
+    href: "https://www.volby.cz/",
+  };
+
+  function fakeFetch() {
+    fetchPublicSources.mockReset();
+    fetchPublicSources.mockImplementation(
+      async (_deps: unknown, _input: unknown, cb: Callbacks = {}) => {
+        const results = [
+          { ...weather, ok: true, created: 12 },
+          { ...elections, ok: false, error: "Služba neodpovídá." },
+        ];
+        for (const r of results) {
+          cb.onStart?.({ source: r.source, label: r.label, href: r.href });
+          cb.onDone?.(r);
+        }
+        return results;
+      },
+    );
+  }
+
+  it("fetchPublicData reports each source with its page and the number of items", async () => {
+    fakeFetch();
+    const { tools, written } = setup();
+    const result = (await tools.fetchPublicData.execute!(
+      { sources: ["weather", "elections"] },
+      callOptions,
+    )) as { activity: unknown[] };
+
+    expect(result.activity).toEqual([
+      {
+        label: "Počasí (ČHMÚ)",
+        href: "https://www.chmi.cz/",
+        state: "done",
+        note: "12 položek",
+      },
+      {
+        label: "Výsledky voleb (ČSÚ)",
+        href: "https://www.volby.cz/",
+        state: "failed",
+        note: "Služba neodpovídá.",
+      },
+    ]);
+    const activity = (written as { type: string; data: unknown }[]).filter(
+      (p) => p.type === "data-activity",
+    );
+    expect(activity).toContainEqual(
+      expect.objectContaining({
+        transient: true,
+        data: {
+          toolCallId: "t1",
+          item: {
+            label: "Počasí (ČHMÚ)",
+            href: "https://www.chmi.cz/",
+            state: "running",
+          },
+        },
+      }),
+    );
+  });
+
+  it("fetchPublicData waits for the municipality's data before fetching", async () => {
+    vi.useFakeTimers();
+    try {
+      fakeFetch();
+      const { tools, municipalityRepository } = setup();
+      municipalityRepository.findById
+        .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: "fetching" })
+        .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: null });
+
+      const pending = tools.fetchPublicData.execute!(
+        { sources: ["weather"] },
+        callOptions,
+      ) as unknown as Promise<{ activity: { label: string; state: string }[] }>;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchPublicSources).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await pending;
+
+      expect(fetchPublicSources).toHaveBeenCalledTimes(1);
+      expect(result.activity[0]).toEqual({
+        label: "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)",
+        state: "done",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -49,4 +49,42 @@ describe("fetchPublicSources", () => {
     });
     expect(result.error).toBe("Obec nemá vyplněné IČO.");
   });
+
+  it("gives each result the public page of its source", async () => {
+    const fail = () => {
+      throw new Error("Nedostupné.");
+    };
+    const municipality = {
+      id: "m1",
+      ico: "00248363",
+      munipolisSlug: "kaliste",
+    };
+    const deps = new Proxy(
+      {},
+      {
+        get: (_t, key) =>
+          key === "municipalityRepository"
+            ? { findById: async () => municipality, findAll: fail }
+            : new Proxy({}, { get: () => fail }),
+      },
+    );
+    const started: string[] = [];
+    const results = await fetchPublicSources(
+      deps as never,
+      {
+        municipalityId: "m1",
+        year: 2024,
+        userId: "u1",
+        sources: ["wikipedia", "elections", "budget", "munipolis"],
+      },
+      { onStart: (r) => started.push(r.href ?? "") },
+    );
+    const hrefs = Object.fromEntries(results.map((r) => [r.source, r.href]));
+    expect(hrefs.wikipedia).toBe("https://cs.wikipedia.org/wiki/2024");
+    expect(hrefs.elections).toContain("volby.cz");
+    expect(hrefs.budget).toContain("monitor.statnipokladna.gov.cz");
+    expect(hrefs.budget).toContain("00248363");
+    expect(hrefs.munipolis).toBe("https://kaliste.munipolis.cz");
+    expect(started).toEqual(results.map((r) => r.href));
+  });
 });

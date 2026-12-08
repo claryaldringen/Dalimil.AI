@@ -5,7 +5,10 @@ import type {
 } from "@/domain/services/website-discovery-service";
 
 export class WebsiteDiscoveryServiceImpl implements WebsiteDiscoveryService {
-  async discoverWebsite(municipalityName: string): Promise<string | null> {
+  async discoverWebsite(
+    municipalityName: string,
+    onCheck?: (url: string, found: boolean) => void,
+  ): Promise<string | null> {
     const normalized = this.normalizeName(municipalityName);
     const candidates = [
       `https://www.${normalized}.cz`,
@@ -21,9 +24,11 @@ export class WebsiteDiscoveryServiceImpl implements WebsiteDiscoveryService {
           redirect: "follow",
           signal: AbortSignal.timeout(5000),
         });
+        onCheck?.(url, response.ok);
         if (response.ok) return url;
       } catch {
         // URL not reachable, try next
+        onCheck?.(url, false);
       }
     }
 

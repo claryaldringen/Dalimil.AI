@@ -34,6 +34,12 @@ import {
 } from "@/application/chronicle/template";
 import { createReadUploadTool } from "./read-upload-tool";
 import {
+  createActivityReporter,
+  itemCount,
+  shortUrl,
+  type ActivityReporter,
+} from "./activity-reporter";
+import {
   createExtractFromUrlTool,
   createSaveKnowledgeItemsTool,
 } from "@/infrastructure/ai/agent-tools";
@@ -59,6 +65,106 @@ export interface ChronicleChatToolContext {
 
 function emit(ctx: ChronicleChatToolContext, event: ChronicleEvent) {
   ctx.writer.write({ type: "data-chronicle", data: event, transient: true });
+}
+
+const DISCOVERY_BUSY = new Set(["fetching", "analyzing", "saving"]);
+const DISCOVERY_POLL_MS = 2000;
+const DISCOVERY_MAX_WAIT_MS = 90_000;
+const DISCOVERY_LABEL = "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)";
+
+/**
+ * Waits while the municipality's context discovery runs: it sets the codes
+ * that elections, population and weather need, so fetching before it ends
+ * would skip or fail them.
+ */
+async function waitForContextDiscovery(
+  ctx: ChronicleChatToolContext,
+  activity: ActivityReporter,
+): Promise<void> {
+  const busy = async () => {
+    const m = await ctx.container.municipalityRepository.findById(
+      ctx.municipalityId,
+    );
+    return Boolean(
+      m?.contextDiscoveryStep && DISCOVERY_BUSY.has(m.contextDiscoveryStep),
+    );
+  };
+  if (!(await busy())) return;
+  activity.report({ label: DISCOVERY_LABEL, state: "running" });
+  let waited = 0;
+  let stillBusy = true;
+  while (stillBusy && waited < DISCOVERY_MAX_WAIT_MS) {
+    await new Promise((r) => setTimeout(r, DISCOVERY_POLL_MS));
+    waited += DISCOVERY_POLL_MS;
+    stillBusy = await busy();
+  }
+  activity.report(
+    stillBusy
+      ? {
+          label: DISCOVERY_LABEL,
+          state: "failed",
+          note: "Trvá to déle, pokračuji bez nich.",
+        }
+      : { label: DISCOVERY_LABEL, state: "done" },
+  );
+}
+
+/** extractFromUrl that shows the page it reads. */
+function withPageActivity(
+  ctx: ChronicleChatToolContext,
+  inner: ReturnType<typeof createExtractFromUrlTool>,
+) {
+  return tool({
+    description: inner.description,
+    inputSchema: inner.inputSchema,
+    execute: async (input: { url: string }, options) => {
+      const activity = createActivityReporter(ctx.writer, options.toolCallId);
+      const page = { label: shortUrl(input.url), href: input.url };
+      activity.report({ ...page, state: "running" });
+      const result = (await inner.execute!(input, options)) as {
+        success: boolean;
+        itemsCreated?: number;
+        error?: string;
+      };
+      activity.report({
+        ...page,
+        state: result.success ? "done" : "failed",
+        note: result.success
+          ? itemCount(result.itemsCreated ?? 0)
+          : result.error,
+      });
+      return { ...result, activity: activity.items() };
+    },
+  });
+}
+
+/** readUpload that shows the file it read. */
+function withFileActivity(
+  ctx: ChronicleChatToolContext,
+  inner: ReturnType<typeof createReadUploadTool>,
+) {
+  return tool({
+    description: inner.description,
+    inputSchema: inner.inputSchema,
+    execute: async (input: { uploadId: string; query?: string }, options) => {
+      const activity = createActivityReporter(ctx.writer, options.toolCallId);
+      const result = (await inner.execute!(input, options)) as {
+        ok: boolean;
+        fileName?: string;
+        error?: string;
+      };
+      activity.report({
+        label: result.fileName ?? "Soubor",
+        state: result.ok ? "done" : "failed",
+        ...(result.ok
+          ? input.query
+            ? { note: `hledáno: ${input.query}` }
+            : {}
+          : { note: "Soubor se nepodařilo přečíst." }),
+      });
+      return { ...result, activity: activity.items() };
+    },
+  });
 }
 
 function errorMessage(e: unknown): string {
@@ -134,8 +240,10 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           .optional()
           .describe("Specific sources to download; omit for all missing."),
       }),
-      execute: async ({ sources }) => {
+      execute: async ({ sources }, { toolCallId }) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
+          await waitForContextDiscovery(ctx, activity);
           const toFetch =
             sources && sources.length > 0
               ? sources
@@ -145,7 +253,12 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
                   ctx.year,
                 );
           if (toFetch.length === 0) {
-            return { ok: true as const, results: [], note: "Nothing missing." };
+            return {
+              ok: true as const,
+              results: [],
+              note: "Nothing missing.",
+              activity: activity.items(),
+            };
           }
           const results = await fetchPublicSources(
             sourcesDeps,
@@ -155,24 +268,39 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
               userId: ctx.userId,
               sources: toFetch,
             },
-            (r) =>
-              emit(ctx, {
-                kind: "fetch-progress",
-                label: r.label,
-                ok: r.ok,
-                created: r.created,
-              }),
+            {
+              onStart: ({ label, href }) =>
+                activity.report({
+                  label,
+                  ...(href ? { href } : {}),
+                  state: "running",
+                }),
+              onDone: (r) =>
+                activity.report({
+                  label: r.label,
+                  ...(r.href ? { href: r.href } : {}),
+                  state: r.ok ? "done" : "failed",
+                  note: r.ok ? itemCount(r.created ?? 0) : r.error,
+                }),
+            },
           );
-          return { ok: true as const, results };
+          return { ok: true as const, results, activity: activity.items() };
         } catch (e) {
-          return { ok: false as const, error: errorMessage(e) };
+          return {
+            ok: false as const,
+            error: errorMessage(e),
+            activity: activity.items(),
+          };
         }
       },
     }),
 
     saveFacts: createSaveKnowledgeItemsTool(legacyToolContext),
 
-    extractFromUrl: createExtractFromUrlTool(legacyToolContext),
+    extractFromUrl: withPageActivity(
+      ctx,
+      createExtractFromUrlTool(legacyToolContext),
+    ),
 
     readChronicle: tool({
       description:
@@ -353,7 +481,10 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       },
     }),
 
-    readUpload: createReadUploadTool(c, (id) => id === ctx.municipalityId),
+    readUpload: withFileActivity(
+      ctx,
+      createReadUploadTool(c, (id) => id === ctx.municipalityId),
+    ),
 
     offerChoices: tool({
       description:

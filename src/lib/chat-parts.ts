@@ -10,6 +10,7 @@
  */
 import type { UIMessage } from "ai";
 import { z } from "zod";
+import type { ActivityEvent } from "./activity";
 
 /** Upper bound for the text of one user message (checked by the server). */
 export const MAX_USER_TEXT_CHARS = 10_000;
@@ -29,6 +30,8 @@ export interface AttachmentRef {
 export type ChatDataParts = {
   trigger: ChatTrigger;
   attachments: { files: AttachmentRef[] };
+  /** Transient progress of a running tool (src/lib/activity.ts). */
+  activity: ActivityEvent;
 };
 
 /** Whether `messages` already hold a trigger of this kind. */

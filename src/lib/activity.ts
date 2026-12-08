@@ -1,0 +1,47 @@
+/**
+ * What a tool goes through while it runs (sources, pages, registers), shown
+ * in the chat like the pages ChatGPT or Gemini list while browsing.
+ *
+ * While the tool runs, it streams `data-activity` parts (transient); when it
+ * finishes, its output carries the whole list as `activity`.
+ */
+
+export type ActivityItem = {
+  label: string;
+  /** The public page of the source, opened in a new tab. */
+  href?: string;
+  state: "running" | "done" | "failed";
+  /** A short Czech note: "12 položek", an error, "nalezeno". */
+  note?: string;
+};
+
+export type ActivityEvent = { toolCallId: string; item: ActivityItem };
+
+/** Adds an item, or replaces the earlier one with the same label. */
+export function mergeActivity(
+  items: ActivityItem[],
+  item: ActivityItem,
+): ActivityItem[] {
+  const at = items.findIndex((i) => i.label === item.label);
+  if (at === -1) return [...items, item];
+  return items.map((i, n) => (n === at ? item : i));
+}
+
+/** Czech plural: 1 → one, 2–4 → few, otherwise many. */
+export function czechPlural(
+  n: number,
+  one: string,
+  few: string,
+  many: string,
+): string {
+  if (n === 1) return `${n} ${one}`;
+  if (n >= 2 && n <= 4) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
+/** The activity a tool's output carries, if any. */
+export function activityOf(output: unknown): ActivityItem[] {
+  const activity = (output as { activity?: unknown } | null | undefined)
+    ?.activity;
+  return Array.isArray(activity) ? (activity as ActivityItem[]) : [];
+}

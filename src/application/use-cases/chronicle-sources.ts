@@ -57,9 +57,38 @@ export interface ChronicleSourcesDeps {
 export interface FetchResult {
   source: PublicSource;
   label: string;
+  /** The public page of the source, for the user to open. */
+  href?: string;
   ok: boolean;
   created?: number;
   error?: string;
+}
+
+/** The public page of a source, as far as the municipality tells it. */
+export function sourceHref(
+  source: PublicSource,
+  year: number,
+  municipality: { ico?: string | null; munipolisSlug?: string | null } | null,
+): string | undefined {
+  switch (source) {
+    case "wikipedia":
+      // The year's article that fetchWikipediaEvents reads.
+      return `https://cs.wikipedia.org/wiki/${year}`;
+    case "weather":
+      return "https://www.chmi.cz/";
+    case "elections":
+      return "https://www.volby.cz/";
+    case "budget":
+      return municipality?.ico
+        ? `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${municipality.ico}/`
+        : "https://monitor.statnipokladna.gov.cz/";
+    case "population":
+      return "https://csu.gov.cz/produkty/pohyb-obyvatel";
+    case "munipolis":
+      return municipality?.munipolisSlug
+        ? `https://${municipality.munipolisSlug}.munipolis.cz`
+        : undefined;
+  }
 }
 
 /** Items relevant to a chronicle year (undated items, ±2 years window). */
@@ -269,10 +298,29 @@ export async function fetchPublicSources(
     userId: string;
     sources: PublicSource[];
   },
-  onProgress?: (result: FetchResult) => void,
+  callbacks: {
+    /** Before a source is fetched. */
+    onStart?: (started: Pick<FetchResult, "source" | "label" | "href">) => void;
+    /** After a source is fetched or failed. */
+    onDone?: (result: FetchResult) => void;
+  } = {},
 ): Promise<FetchResult[]> {
+  // Only for the sources' pages: a failed lookup leaves them out.
+  let municipality: Awaited<
+    ReturnType<ChronicleSourcesDeps["municipalityRepository"]["findById"]>
+  > = null;
+  try {
+    municipality = await deps.municipalityRepository.findById(
+      input.municipalityId,
+    );
+  } catch {
+    municipality = null;
+  }
   const results: FetchResult[] = [];
   for (const source of input.sources) {
+    const label = PUBLIC_SOURCE_LABELS[source];
+    const href = sourceHref(source, input.year, municipality);
+    callbacks.onStart?.({ source, label, href });
     let result: FetchResult;
     try {
       const created = await fetchOne(
@@ -282,22 +330,12 @@ export async function fetchPublicSources(
         input.year,
         input.userId,
       );
-      result = {
-        source,
-        label: PUBLIC_SOURCE_LABELS[source],
-        ok: true,
-        created,
-      };
+      result = { source, label, href, ok: true, created };
     } catch (e) {
-      result = {
-        source,
-        label: PUBLIC_SOURCE_LABELS[source],
-        ok: false,
-        error: shortError(source, e),
-      };
+      result = { source, label, href, ok: false, error: shortError(source, e) };
     }
     results.push(result);
-    onProgress?.(result);
+    callbacks.onDone?.(result);
   }
   return results;
 }

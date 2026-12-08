@@ -52,7 +52,12 @@ function setup(
       ),
     },
     websiteDiscoveryService: {
-      discoverWebsite: vi.fn(async () => "https://www.kaliste.cz"),
+      discoverWebsite: vi.fn(
+        async (
+          _name: string,
+          _onCheck?: (url: string, found: boolean) => void,
+        ): Promise<string | null> => "https://www.kaliste.cz",
+      ),
     },
     municipalityRepository: {
       findById: vi.fn(async (id: string) =>
@@ -371,6 +376,55 @@ describe("setup chat tools", () => {
     expect((tools.offerChoices as any).execute).toBeUndefined();
   });
 
+  it("searchMunicipality reports the register it searched", async () => {
+    const { tools, written } = setup();
+    const result = await run(tools.searchMunicipality, { name: "Kaliště" });
+    expect(result.activity).toEqual([
+      expect.objectContaining({
+        label: expect.stringContaining("ARES"),
+        href: expect.stringContaining("ares.gov.cz"),
+        state: "done",
+        note: expect.stringMatching(/2 obce/),
+      }),
+    ]);
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-activity",
+        data: expect.objectContaining({ toolCallId: "t" }),
+      }),
+    );
+  });
+
+  it("findWebsite reports the addresses it checked", async () => {
+    const { tools, container } = setup("m1");
+    container.websiteDiscoveryService.discoverWebsite.mockImplementationOnce(
+      async (
+        _name: string,
+        onCheck?: (url: string, found: boolean) => void,
+      ) => {
+        onCheck?.("https://www.kaliste.cz", false);
+        onCheck?.("https://www.obeckaliste.cz", true);
+        return "https://www.obeckaliste.cz";
+      },
+    );
+    const result = await run(tools.findWebsite, {});
+    expect(result.websiteUrl).toBe("https://www.obeckaliste.cz");
+    expect(result.activity).toEqual([
+      {
+        label: "www.kaliste.cz",
+        href: "https://www.kaliste.cz",
+        state: "done",
+        note: "nenalezeno",
+      },
+      {
+        label: "www.obeckaliste.cz",
+        href: "https://www.obeckaliste.cz",
+        state: "done",
+        note: "nalezeno",
+      },
+    ]);
+  });
+
   it("findMunicipalityByLocation lists the municipality of the same district first", async () => {
     const { tools } = setup();
     const result = await run(tools.findMunicipalityByLocation, {
@@ -409,9 +463,12 @@ describe("setup chat tools", () => {
   it("findWebsite suggests the address without the 'Obec' prefix first", async () => {
     const { tools, container } = setup("m1");
     const result = await run(tools.findWebsite, {});
-    expect(result).toEqual({ ok: true, websiteUrl: "https://www.kaliste.cz" });
+    expect(result).toMatchObject({
+      ok: true,
+      websiteUrl: "https://www.kaliste.cz",
+    });
     expect(
       container.websiteDiscoveryService.discoverWebsite,
-    ).toHaveBeenCalledWith("Kaliště");
+    ).toHaveBeenCalledWith("Kaliště", expect.any(Function));
   });
 });

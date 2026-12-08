@@ -17,14 +17,7 @@ export type ChronicleEvent =
   /** Generation ended (successfully or not). */
   | { kind: "generation-finished"; ok: boolean; error?: string }
   /** Chronicle text changed on the server; the document should reload. */
-  | { kind: "content-updated"; content: string }
-  /** Progress of a public-data download. */
-  | {
-      kind: "fetch-progress";
-      label: string;
-      ok: boolean;
-      created?: number;
-    };
+  | { kind: "content-updated"; content: string };
 
 /** Tool outside the app that wrote a message (absent: written in the app). */
 export type ExternalSource = "claude-code" | "mcp";

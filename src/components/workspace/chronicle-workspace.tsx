@@ -40,9 +40,6 @@ export function ChronicleWorkspace({
   const { refresh } = useChronicleList();
   const [entry, setEntry] = useState(initialEntry);
   const [generation, setGeneration] = useState<GenerationState | null>(null);
-  const [fetchLog, setFetchLog] = useState<{ label: string; ok: boolean }[]>(
-    [],
-  );
   const [mobileView, setMobileView] = useState<MobileView>("chat");
   // A chronicle created in the new-chronicle conversation: Dalimil starts
   // gathering its sources on his own (decided once, on the first render).
@@ -90,12 +87,6 @@ export function ChronicleWorkspace({
           setEntry((e) => ({ ...e, content: event.content }));
           void refresh();
           break;
-        case "fetch-progress":
-          setFetchLog((log) => [
-            ...log.filter((l) => l.label !== event.label),
-            { label: event.label, ok: event.ok },
-          ]);
-          break;
       }
     },
     [refresh],
@@ -117,20 +108,8 @@ export function ChronicleWorkspace({
     return (data.messages ?? null) as UIMessage[] | null;
   }, [entry.id]);
 
-  const toolDetail = (toolName: string) =>
-    toolName === "fetchPublicData" && fetchLog.length > 0 ? (
-      <ul className="ml-6 space-y-0.5 text-xs">
-        {fetchLog.map((f) => (
-          <li key={f.label}>
-            {f.ok ? "Hotovo" : "Nepodařilo se"}: {f.label}
-          </li>
-        ))}
-      </ul>
-    ) : null;
-
   const handleTurnFinished = useCallback(() => {
     setGeneration(null);
-    setFetchLog([]);
     void refresh();
   }, [refresh]);
 
@@ -197,7 +176,6 @@ export function ChronicleWorkspace({
               suggestions={suggestions(entry.year)}
               onData={handleData}
               onTurnFinished={handleTurnFinished}
-              toolDetail={toolDetail}
               reloadMessages={reloadMessages}
             />
           </div>
