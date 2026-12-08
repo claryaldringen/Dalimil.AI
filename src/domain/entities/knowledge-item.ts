@@ -11,7 +11,8 @@ export type KnowledgeSourceType =
   | "upload"
   | "api"
   | "manual"
-  | "question";
+  | "question"
+  | "external";
 
 export interface KnowledgeItem {
   id: string;

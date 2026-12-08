@@ -11,7 +11,7 @@ describe("KnowledgeItemType", () => {
   });
 
   it("should have 5 source types", () => {
-    expect(KNOWLEDGE_SOURCE_TYPES).toHaveLength(5);
+    expect(KNOWLEDGE_SOURCE_TYPES).toHaveLength(6);
   });
 
   it("should have Czech labels for all item types", () => {
