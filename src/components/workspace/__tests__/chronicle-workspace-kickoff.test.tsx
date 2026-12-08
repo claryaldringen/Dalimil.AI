@@ -68,6 +68,13 @@ afterEach(() => {
 });
 
 describe("ChronicleWorkspace", () => {
+  it("shows the steps of the new-chronicle conversation with their own labels", async () => {
+    const { findByText } = render(
+      <ChronicleWorkspace initialEntry={entry} initialMessages={movedIn} />,
+    );
+    expect(await findByText("Kronika založena")).toBeTruthy();
+  });
+
   it("starts the chronicle conversation on its own after it was created", async () => {
     render(
       <ChronicleWorkspace initialEntry={entry} initialMessages={movedIn} />,

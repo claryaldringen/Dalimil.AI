@@ -14,9 +14,7 @@ import {
   chronicleStartsHere,
   type ChatTrigger,
 } from "@/lib/chat-parts";
-
-/** How often a chat that went on early asks whether the website is read. */
-const WEBSITE_POLL_MS = 15_000;
+import { SETUP_TOOL_LABELS } from "@/lib/setup-chat";
 import { ChatPanel } from "./chat-panel";
 import {
   ChronicleDocument,
@@ -25,6 +23,12 @@ import {
 } from "./chronicle-document";
 import { SidebarToggle } from "./app-sidebar";
 import { useChronicleList } from "./chronicle-list-context";
+
+/** How often a chat that went on early asks whether the website is read. */
+const WEBSITE_POLL_MS = 15_000;
+
+/** The new-chronicle conversation moves into the chronicle, so its steps keep their labels. */
+const TOOL_LABELS = { ...SETUP_TOOL_LABELS, ...CHAT_TOOL_LABELS };
 
 type MobileView = "chat" | "chronicle";
 
@@ -181,7 +185,7 @@ export function ChronicleWorkspace({
               initialMessages={initialMessages}
               uploadsEnabled
               uploadMunicipalityId={entry.municipalityId ?? null}
-              toolLabels={CHAT_TOOL_LABELS}
+              toolLabels={TOOL_LABELS}
               startWith={startWith}
               watch={websiteWatch}
               emptyState={
