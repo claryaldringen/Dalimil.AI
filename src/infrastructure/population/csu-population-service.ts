@@ -71,8 +71,9 @@ export class CsuPopulationService implements PopulationService {
     );
     const match = html.match(pattern);
     if (!match) {
+      // Shown to the user: the year's file is not on the page yet.
       throw new Error(
-        `CSV download link for year ${year} not found on ČSÚ product page`,
+        `ČSÚ zatím nezveřejnil počet obyvatel obcí za rok ${year}.`,
       );
     }
     return `https://csu.gov.cz${match[0]}`;
