@@ -2,6 +2,7 @@ import { tool, type UIMessage, type UIMessageStreamWriter } from "ai";
 import { z } from "zod";
 import type { Container } from "@/container";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
+import { isStaleCrawl } from "@/application/use-cases/stale-crawl";
 import { createActivityReporter } from "./activity-reporter";
 
 /** How long readWebsite waits for the crawl before Dalimil goes on. */
@@ -59,7 +60,8 @@ function createPageLabeler() {
 }
 
 /**
- * Reads the municipality's website: starts a crawl when none has run, then
+ * Reads the municipality's website: starts a crawl when none has run (or the
+ * last one failed or stopped), then
  * shows each page as it is read. Gives up waiting after a limit; the crawl
  * goes on and the chat tells Dalimil when it is done (website-read).
  */
@@ -90,7 +92,8 @@ export function createReadWebsiteTool(
         (await c.crawlJobRepository.findLatestByMunicipality(
           ctx.municipalityId,
         ));
-      if (!job) {
+      // A reading that failed or stopped long ago is done again.
+      if (!job || job.status === "failed" || isStaleCrawl(job)) {
         await startWebsiteCrawl(
           c as Container,
           ctx.municipalityId,

@@ -8,7 +8,7 @@ vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
 
 const { createReadWebsiteTool } = await import("../read-website-tool");
 
-type Job = { id: string; status: string };
+type Job = { id: string; status: string; updatedAt?: Date };
 type Page = { id: string; url: string; title: string | null };
 
 function setup(opts: {
@@ -150,6 +150,49 @@ describe("readWebsite", () => {
       schedule,
     );
     expect(result).toMatchObject({ ok: true, finished: true, pages: 0 });
+  });
+
+  it("reads the website again when the last reading failed", async () => {
+    const { run, container } = setup({ jobs: [null], pages: [[page(1)]] });
+    container.crawlJobRepository.findLatestByMunicipality
+      .mockResolvedValueOnce({ id: "j0", status: "failed" })
+      .mockResolvedValueOnce({ id: "j1", status: "pending" });
+    container.crawlJobRepository.findById.mockResolvedValue({
+      id: "j1",
+      status: "completed",
+    });
+    const result = await run();
+    expect(startWebsiteCrawl).toHaveBeenCalled();
+    expect(container.crawledPageRepository.findByCrawlJob).toHaveBeenCalledWith(
+      "j1",
+    );
+    expect(result).toMatchObject({ ok: true, finished: true, pages: 1 });
+  });
+
+  it("reads the website again when the reading stopped long ago", async () => {
+    const { run, container } = setup({
+      jobs: [
+        {
+          id: "j0",
+          status: "running",
+          updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+        },
+      ],
+      pages: [[]],
+    });
+    container.crawlJobRepository.findLatestByMunicipality.mockResolvedValue({
+      id: "j1",
+      status: "pending",
+    });
+    container.crawlJobRepository.findById.mockResolvedValue({
+      id: "j1",
+      status: "completed",
+    });
+    await run();
+    expect(startWebsiteCrawl).toHaveBeenCalled();
+    expect(container.crawledPageRepository.findByCrawlJob).toHaveBeenCalledWith(
+      "j1",
+    );
   });
 
   it("says when the municipality has no website", async () => {

@@ -96,6 +96,25 @@ describe("startWebsiteCrawl", () => {
     expect(executeCrawl).toHaveBeenCalledWith(expect.anything(), "job-1");
   });
 
+  it("starts a new crawl when the running one has not moved for over an hour", async () => {
+    const { startWebsiteCrawl } =
+      await import("../start-municipality-background-work");
+    const c = {
+      municipalityRepository: {
+        findById: vi.fn(async () => ({ websiteUrl: "https://www.kaliste.cz" })),
+      },
+      crawlJobRepository: {
+        findRunningByMunicipality: vi.fn(async () => ({
+          id: "stuck",
+          status: "running",
+          updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+        })),
+      },
+    } as unknown as Container;
+    await startWebsiteCrawl(c, "m1", "u1", () => {});
+    expect(startCrawl).toHaveBeenCalled();
+  });
+
   it("does not start a second crawl while one runs", async () => {
     const { startWebsiteCrawl } =
       await import("../start-municipality-background-work");
@@ -104,7 +123,11 @@ describe("startWebsiteCrawl", () => {
         findById: vi.fn(async () => ({ websiteUrl: "https://www.kaliste.cz" })),
       },
       crawlJobRepository: {
-        findRunningByMunicipality: vi.fn(async () => ({ id: "running" })),
+        findRunningByMunicipality: vi.fn(async () => ({
+          id: "running",
+          status: "running",
+          updatedAt: new Date(),
+        })),
       },
     } as unknown as Container;
     await startWebsiteCrawl(c, "m1", "u1", () => {});

@@ -1,3 +1,4 @@
+import { isStaleCrawl } from "./stale-crawl";
 import type { Container } from "@/container";
 import { startCrawl } from "./start-crawl";
 import { executeCrawl } from "./execute-crawl";
@@ -17,13 +18,11 @@ export async function startWebsiteCrawl(
     const municipality =
       await container.municipalityRepository.findById(municipalityId);
     if (!municipality?.websiteUrl) return;
-    if (
+    const running =
       await container.crawlJobRepository.findRunningByMunicipality(
         municipalityId,
-      )
-    ) {
-      return;
-    }
+      );
+    if (running && !isStaleCrawl(running)) return;
     const job = await startCrawl(
       {
         municipalityRepository: container.municipalityRepository,
