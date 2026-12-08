@@ -37,12 +37,6 @@ vi.mock("@/container", () => ({
 vi.mock("../current-user", () => ({
   EXPIRED_LOGIN: "/login?expired=1",
   getCurrentUser: async () => ({ id: "u1" }),
-  getSetupOpen: async () => memberOf.length === 0,
-}));
-const SetupWorkspace = () => null;
-vi.mock("@/components/workspace/setup-workspace", () => ({ SetupWorkspace }));
-vi.mock("@/components/workspace/welcome-empty-state", () => ({
-  WelcomeEmptyState: () => null,
 }));
 
 const { default: HomePage } = await import("../page");
@@ -54,9 +48,8 @@ describe("home page", () => {
 
   it("sends a user without municipality to the setup", async () => {
     memberOf = [];
-    const page = await HomePage();
-    expect(redirect).not.toHaveBeenCalled();
-    expect(page.type).toBe(SetupWorkspace);
+    await expect(HomePage()).rejects.toThrow("REDIRECT /new");
+    expect(redirect).toHaveBeenCalledWith("/new");
   });
 
   it("opens the most recently changed chronicle of any municipality", async () => {

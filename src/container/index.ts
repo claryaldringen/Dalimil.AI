@@ -11,6 +11,7 @@ import { MunicipalitySourceRepositoryImpl } from "@/infrastructure/database/repo
 import { ChronicleMessageRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-message-repository-impl";
 import { SetupMessageRepositoryImpl } from "@/infrastructure/database/repositories/setup-message-repository-impl";
 import { MunicipalityMemberRepositoryImpl } from "@/infrastructure/database/repositories/municipality-member-repository-impl";
+import { ChronicleDraftRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-draft-repository-impl";
 import { AiServiceImpl } from "@/infrastructure/ai/ai-service-impl";
 import { AresServiceImpl } from "@/infrastructure/ares/ares-service-impl";
 import { NominatimGeocodingService } from "@/infrastructure/geocoding/nominatim-geocoding-service";
@@ -50,6 +51,7 @@ import type { ExternalLinkRepository } from "@/domain/repositories/external-link
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
 import type { SetupMessageRepository } from "@/domain/repositories/setup-message-repository";
 import type { MunicipalityMemberRepository } from "@/domain/repositories/municipality-member-repository";
+import type { ChronicleDraftRepository } from "@/domain/repositories/chronicle-draft-repository";
 import type {
   AiService,
   AresService,
@@ -89,6 +91,7 @@ export interface Container {
   chronicleMessageRepository: ChronicleMessageRepository;
   setupMessageRepository: SetupMessageRepository;
   municipalityMemberRepository: MunicipalityMemberRepository;
+  chronicleDraftRepository: ChronicleDraftRepository;
   aiService: AiService;
   aresService: AresService;
   reverseGeocodingService: ReverseGeocodingService;
@@ -131,6 +134,7 @@ export function getContainer(): Container {
       chronicleMessageRepository: new ChronicleMessageRepositoryImpl(db),
       setupMessageRepository: new SetupMessageRepositoryImpl(db),
       municipalityMemberRepository: new MunicipalityMemberRepositoryImpl(db),
+      chronicleDraftRepository: new ChronicleDraftRepositoryImpl(db),
       aiService: new AiServiceImpl(),
       aresService: new AresServiceImpl(),
       reverseGeocodingService: new NominatimGeocodingService(),

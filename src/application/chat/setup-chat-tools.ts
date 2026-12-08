@@ -1,7 +1,8 @@
 /**
- * Tools of the setup chat: Dalimil finds the user's municipality (from the
- * browser location or a name), the user confirms it with a button, Dalimil
- * finds its website and creates the first chronicle.
+ * Tools of the new-chronicle conversation: Dalimil settles the municipality
+ * (one of the user's, picked on a choice card, or a new one found from the
+ * browser location or a name and confirmed with a button), its website for a
+ * new one, and the year; then creates the chronicle or opens an existing one.
  *
  * Data about the municipality always comes from ARES, never from the model:
  * the model only passes an IČO it got from a search result.
@@ -19,12 +20,20 @@ import {
 } from "@/lib/municipality-name";
 import { addMunicipalityForUser } from "@/application/use-cases/add-municipality-for-user";
 import { createChronicle } from "@/application/use-cases/create-chronicle";
-import { startMunicipalityBackgroundWork } from "@/application/use-cases/start-municipality-background-work";
+import {
+  startMunicipalityBackgroundWork,
+  startWebsiteCrawl,
+} from "@/application/use-cases/start-municipality-background-work";
+import { requireChronicleAccess } from "@/application/access/require-member";
+import { offerChoicesInputSchema } from "@/lib/chat-parts";
 import { createReadUploadTool } from "./read-upload-tool";
 
 export interface SetupChatState {
+  /** The municipality settled in the draft. */
   municipalityId: string | null;
   createdEntryId: string | null;
+  /** An existing chronicle the user chose to open instead. */
+  openedEntryId: string | null;
 }
 
 export interface SetupChatToolContext {
@@ -179,7 +188,7 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
               error: `This IČO belongs to ${record.name}, not ${name}.`,
             };
           }
-          const { municipalityId } = await addMunicipalityForUser(
+          const { municipalityId, created } = await addMunicipalityForUser(
             c,
             ctx.userId,
             {
@@ -190,18 +199,29 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
               address: record.address,
             },
           );
-          // A different municipality confirmed in the same conversation
-          // replaces the earlier one.
-          if (state.municipalityId && state.municipalityId !== municipalityId) {
-            await c.municipalityMemberRepository.remove(
-              ctx.userId,
-              state.municipalityId,
-            );
-          }
           state.municipalityId = municipalityId;
+          await c.chronicleDraftRepository.setMunicipality(
+            ctx.userId,
+            municipalityId,
+          );
+          if (created) {
+            // A new municipality: learn about it in the background. Its
+            // failure must not stop the conversation.
+            try {
+              await startMunicipalityBackgroundWork(
+                c,
+                municipalityId,
+                ctx.userId,
+                ctx.scheduleBackground,
+              );
+            } catch (e) {
+              console.error("[setup] could not start background work", e);
+            }
+          }
           emit(ctx, {
             kind: "municipality-confirmed",
             municipality: {
+              id: municipalityId,
               name: record.name,
               district: record.district,
               region: record.region,
@@ -215,6 +235,7 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
               district: record.district,
               region: record.region,
             },
+            newMunicipality: created,
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
@@ -275,6 +296,12 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
             websiteUrl,
           });
           emit(ctx, { kind: "website-set", websiteUrl });
+          await startWebsiteCrawl(
+            c,
+            state.municipalityId,
+            ctx.userId,
+            ctx.scheduleBackground,
+          );
           return { ok: true as const, websiteUrl };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
@@ -282,9 +309,9 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
       },
     }),
 
-    createFirstChronicle: tool({
+    createChronicle: tool({
       description:
-        "Creates the first chronicle for the chosen year and starts collecting public sources in the background. Ends the setup.",
+        "Creates the chronicle of the settled municipality for a year and ends this conversation: it continues in the chronicle. When that year already has a chronicle, creates nothing and returns it as existing.",
       inputSchema: z.object({ year: z.number().int() }),
       execute: async ({ year }) => {
         if (!state.municipalityId) return NOT_CONFIRMED;
@@ -299,6 +326,17 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
           return { ok: true as const, entryId: state.createdEntryId, year };
         }
         try {
+          const existing = (
+            await c.chronicleEntryRepository.findByMunicipality(
+              state.municipalityId,
+            )
+          ).find((e) => e.year === year && !e.period);
+          if (existing) {
+            return {
+              ok: false as const,
+              existing: { entryId: existing.id, year },
+            };
+          }
           const entry = await createChronicle(c, {
             municipalityId: state.municipalityId,
             userId: ctx.userId,
@@ -306,23 +344,88 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
           });
           state.createdEntryId = entry.id;
           emit(ctx, { kind: "chronicle-created", entryId: entry.id });
-          // The chronicle exists: a failure to start the background work
-          // must not keep the user from moving into it.
-          try {
-            await startMunicipalityBackgroundWork(
-              c,
-              state.municipalityId,
-              ctx.userId,
-              ctx.scheduleBackground,
-            );
-          } catch (e) {
-            console.error("[setup] could not start background work", e);
-          }
           return { ok: true as const, entryId: entry.id, year };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
         }
       },
+    }),
+
+    openChronicle: tool({
+      description:
+        "Opens an existing chronicle (entryId from createChronicle's existing result) instead of creating one. The user moves there after this turn.",
+      inputSchema: z.object({ entryId: z.string().min(1).max(100) }),
+      execute: async ({ entryId }) => {
+        try {
+          const entry = await requireChronicleAccess(c, ctx.userId, entryId);
+          state.openedEntryId = entry.id;
+          emit(ctx, { kind: "open-chronicle", entryId: entry.id });
+          return { ok: true as const, entryId: entry.id, year: entry.year };
+        } catch {
+          return {
+            ok: false as const,
+            error: "This chronicle is not available.",
+          };
+        }
+      },
+    }),
+
+    useMunicipality: tool({
+      description:
+        "Settles one of the user's own municipalities (its id from the list in the instructions) after the user picked it.",
+      inputSchema: z.object({ municipalityId: z.string().min(1).max(100) }),
+      execute: async ({ municipalityId }) => {
+        const member = await c.municipalityMemberRepository.isMember(
+          ctx.userId,
+          municipalityId,
+        );
+        const municipality = member
+          ? await c.municipalityRepository.findById(municipalityId)
+          : null;
+        if (!municipality) {
+          return {
+            ok: false as const,
+            error: "The user is not a member of this municipality.",
+          };
+        }
+        state.municipalityId = municipality.id;
+        await c.chronicleDraftRepository.setMunicipality(
+          ctx.userId,
+          municipality.id,
+        );
+        emit(ctx, {
+          kind: "municipality-confirmed",
+          municipality: {
+            id: municipality.id,
+            name: municipality.name,
+            district: municipality.district,
+            region: municipality.region ?? null,
+            ico: municipality.ico ?? "",
+          },
+          websiteUrl: municipality.websiteUrl ?? null,
+        });
+        const existingYears = (
+          await c.chronicleEntryRepository.findByMunicipality(municipality.id)
+        )
+          .filter((e) => !e.period)
+          .map((e) => e.year)
+          .sort((a, b) => b - a);
+        return {
+          ok: true as const,
+          municipality: {
+            name: municipality.name,
+            district: municipality.district,
+          },
+          websiteUrl: municipality.websiteUrl ?? null,
+          existingYears,
+        };
+      },
+    }),
+
+    offerChoices: tool({
+      description:
+        "Shows a question with up to six buttons; the user's click comes back as { chosen: <option id> }. Use it for a few fixed answers (which municipality, open the existing chronicle or another year).",
+      inputSchema: offerChoicesInputSchema,
     }),
 
     readUpload: createReadUploadTool(c, (id) => id === state.municipalityId),

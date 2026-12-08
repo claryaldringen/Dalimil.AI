@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MockLanguageModelV3 } from "ai/test";
 import { readUIMessageStream, simulateReadableStream } from "ai";
 import type { Container } from "@/container";
+import { NotFoundError } from "@/domain/errors";
 import type { SetupUIMessage } from "@/lib/setup-chat";
 
 const usage = {
@@ -70,13 +71,9 @@ vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
   startMunicipalityBackgroundWork: vi.fn(async () => {}),
 }));
 
-const {
-  runSetupChat,
-  isSetupOpen,
-  SetupClosedError,
-  SetupLimitError,
-  AiNotConfiguredError,
-} = await import("../run-setup-chat");
+const { startNewChronicleDraft } = await import("../start-new-chronicle-draft");
+const { runSetupChat, SetupLimitError, AiNotConfiguredError } =
+  await import("../run-setup-chat");
 
 const KALISTE = {
   ico: "00248363",
@@ -86,49 +83,58 @@ const KALISTE = {
   address: "č.p. 92",
 };
 
+const NAMES: Record<string, string> = {
+  m1: "Obec Kaliště",
+  m2: "Testovací obec",
+};
+
 function fakeContainer(opts: {
-  municipalityId?: string | null;
-  chronicles?: number;
+  memberOf?: string[];
+  draft?: string | null;
+  chronicles?: { id: string; year: number; municipalityId: string }[];
   stored?: SetupUIMessage[];
 }) {
-  const user = {
-    id: "user-1",
-    municipalityId: opts.municipalityId ?? null,
-  };
-  const memberOf = () => (user.municipalityId ? [user.municipalityId] : []);
+  const user = { id: "user-1" };
+  const memberOf = [...(opts.memberOf ?? [])];
+  let draft: { municipalityId: string | null } | null =
+    opts.draft === undefined ? null : { municipalityId: opts.draft };
+  const chronicles = [...(opts.chronicles ?? [])];
   let setupStore: SetupUIMessage[] = opts.stored ?? [];
+  const municipality = (id: string) => ({
+    id,
+    name: NAMES[id] ?? id,
+    ico: id === "m1" ? KALISTE.ico : "other",
+    district: "Pelhřimov",
+    websiteUrl: null,
+  });
   const container = {
     userRepository: {
       findById: vi.fn(async () => user),
-      update: vi.fn(async (_id: string, data: Record<string, unknown>) => {
-        Object.assign(user, data);
-        return user;
-      }),
+      update: vi.fn(async () => user),
     },
     municipalityRepository: {
-      findById: vi.fn(async () =>
-        user.municipalityId
-          ? {
-              id: user.municipalityId,
-              name: "Obec Kaliště",
-              district: "Pelhřimov",
-              websiteUrl: null,
-            }
-          : null,
-      ),
-      findByIds: vi.fn(async (ids: string[]) =>
-        ids.map((id) => ({ id, ico: "other" })),
-      ),
+      findById: vi.fn(async (id: string) => municipality(id)),
+      findByIds: vi.fn(async (ids: string[]) => ids.map(municipality)),
       create: vi.fn(async () => {
-        user.municipalityId = "m1";
+        memberOf.push("m1");
         return { id: "m1" };
       }),
       update: vi.fn(async () => ({})),
     },
     municipalityMemberRepository: {
-      findMunicipalityIds: vi.fn(async () => memberOf()),
+      findMunicipalityIds: vi.fn(async () => [...memberOf]),
+      isMember: vi.fn(async (_u: string, id: string) => memberOf.includes(id)),
       add: vi.fn(async () => {}),
       remove: vi.fn(async () => {}),
+    },
+    chronicleDraftRepository: {
+      get: vi.fn(async () => draft),
+      setMunicipality: vi.fn(async (_u: string, id: string | null) => {
+        draft = { municipalityId: id };
+      }),
+      clear: vi.fn(async () => {
+        draft = null;
+      }),
     },
     knowledgeItemRepository: { create: vi.fn() },
     aresService: {
@@ -136,10 +142,13 @@ function fakeContainer(opts: {
       searchMunicipalities: vi.fn(async () => [KALISTE]),
     },
     chronicleEntryRepository: {
-      findByMunicipality: vi.fn(async () =>
-        Array.from({ length: opts.chronicles ?? 0 }, (_, i) => ({
-          id: `old-${i}`,
-        })),
+      findByMunicipality: vi.fn(async (id: string) =>
+        chronicles
+          .filter((c) => c.municipalityId === id)
+          .map((c) => ({ ...c, period: null })),
+      ),
+      findById: vi.fn(
+        async (id: string) => chronicles.find((c) => c.id === id) ?? null,
       ),
       create: vi.fn(async (data: { year: number }) => ({ id: "e1", ...data })),
     },
@@ -170,6 +179,7 @@ function fakeContainer(opts: {
     container: container as unknown as Container,
     fake: container,
     stored: () => setupStore,
+    draft: () => draft,
   };
 }
 
@@ -340,9 +350,9 @@ describe("runSetupChat", () => {
     expect(fake.municipalityRepository.create).not.toHaveBeenCalled();
   });
 
-  it("moves the conversation into the first chronicle", async () => {
+  it("creates the chronicle in the settled municipality and clears the draft", async () => {
     script = [
-      () => toolStep("createFirstChronicle", { year: 2025 }),
+      () => toolStep("createChronicle", { year: 2025 }),
       () => textStep("Kronika je založená."),
     ];
     const earlier: SetupUIMessage = {
@@ -350,8 +360,9 @@ describe("runSetupChat", () => {
       role: "user",
       parts: [{ type: "text", text: "Ano" }],
     };
-    const { container, fake } = fakeContainer({
-      municipalityId: "m1",
+    const { container, fake, draft } = fakeContainer({
+      memberOf: ["m1"],
+      draft: "m1",
       stored: [earlier],
     });
 
@@ -366,6 +377,9 @@ describe("runSetupChat", () => {
       ),
     );
 
+    expect(fake.chronicleEntryRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ municipalityId: "m1", year: 2025 }),
+    );
     await vi.waitFor(() =>
       expect(fake.setupMessageRepository.deleteByUser).toHaveBeenCalledWith(
         "user-1",
@@ -375,16 +389,43 @@ describe("runSetupChat", () => {
       "e1",
       expect.arrayContaining([expect.objectContaining({ id: "u0" })]),
     );
+    expect(draft()).toBeNull();
   });
 
-  it("refuses when setup is closed", async () => {
-    const { container } = fakeContainer({
-      municipalityId: "m1",
-      chronicles: 1,
+  it("offers the user's municipalities with a choice card", async () => {
+    script = [() => textStep("Pro kterou obec?")];
+    const { container } = fakeContainer({ memberOf: ["m1", "m2"] });
+
+    await drain(await runSetupChat(container, input(kickoff)));
+
+    const call = model.doStreamCalls.at(-1)!;
+    const system = JSON.stringify(call.prompt[0]);
+    expect(system).toContain("Obec Kaliště");
+    expect(system).toContain("m1");
+    expect(system).toContain("Testovací obec");
+    expect(system).toContain("m2");
+    const names = (call.tools ?? []).map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining(["offerChoices", "useMunicipality"]),
+    );
+  });
+
+  it("drops a draft municipality the user left and asks again", async () => {
+    script = [() => textStep("Pro kterou obec?")];
+    const { container, fake, draft } = fakeContainer({
+      memberOf: ["m1"],
+      draft: "m2",
     });
-    await expect(
-      runSetupChat(container, input(kickoff)),
-    ).rejects.toBeInstanceOf(SetupClosedError);
+
+    await drain(await runSetupChat(container, input(kickoff)));
+
+    expect(fake.chronicleDraftRepository.setMunicipality).toHaveBeenCalledWith(
+      "user-1",
+      null,
+    );
+    expect(draft()).toEqual({ municipalityId: null });
+    const system = JSON.stringify(model.doStreamCalls.at(-1)!.prompt[0]);
+    expect(system).not.toContain("Testovací obec");
   });
 
   it("refuses past the message cap", async () => {
@@ -414,32 +455,27 @@ describe("runSetupChat", () => {
   });
 });
 
-describe("isSetupOpen", () => {
-  it("is open for a user without a municipality", async () => {
-    const { container } = fakeContainer({});
-    expect(await isSetupOpen(container, "user-1")).toBe(true);
-  });
-
-  it("is closed once the municipality has a chronicle", async () => {
-    const { container } = fakeContainer({
-      municipalityId: "m1",
-      chronicles: 1,
-    });
-    expect(await isSetupOpen(container, "user-1")).toBe(false);
-  });
-
-  it("is closed for an invited user who never talked about setup", async () => {
-    const { container } = fakeContainer({ municipalityId: "m1" });
-    expect(await isSetupOpen(container, "user-1")).toBe(false);
-  });
-
-  it("stays open between confirming the municipality and the first chronicle", async () => {
-    const { container } = fakeContainer({
-      municipalityId: "m1",
+describe("startNewChronicleDraft", () => {
+  it("starts a fresh draft for a municipality from its page", async () => {
+    const { container, fake, stored, draft } = fakeContainer({
+      memberOf: ["m1"],
       stored: [
-        { id: "u0", role: "user", parts: [{ type: "text", text: "Ano" }] },
+        { id: "u0", role: "user", parts: [{ type: "text", text: "?" }] },
       ],
     });
-    expect(await isSetupOpen(container, "user-1")).toBe(true);
+    await startNewChronicleDraft(container, "user-1", "m1");
+    expect(fake.setupMessageRepository.deleteByUser).toHaveBeenCalledWith(
+      "user-1",
+    );
+    expect(stored()).toEqual([]);
+    expect(draft()).toEqual({ municipalityId: "m1" });
+  });
+
+  it("refuses a municipality the user is not a member of", async () => {
+    const { container, fake } = fakeContainer({ memberOf: ["m1"] });
+    await expect(
+      startNewChronicleDraft(container, "user-1", "m2"),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(fake.setupMessageRepository.deleteByUser).not.toHaveBeenCalled();
   });
 });

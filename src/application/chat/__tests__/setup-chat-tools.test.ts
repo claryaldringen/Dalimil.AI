@@ -5,8 +5,10 @@ import type { SetupUIMessage } from "@/lib/setup-chat";
 import type { PlaceInfo } from "@/domain/services";
 
 const startBackground = vi.fn(async () => {});
+const startWebsiteCrawl = vi.fn(async () => {});
 vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
   startMunicipalityBackgroundWork: startBackground,
+  startWebsiteCrawl,
 }));
 
 const { buildSetupChatTools } = await import("../setup-chat-tools");
@@ -19,7 +21,10 @@ const KALISTE = {
   address: "č.p. 92, 39451 Kaliště",
 };
 
-function setup(municipalityId: string | null = null) {
+function setup(
+  municipalityId: string | null = null,
+  { memberOf = municipalityId ? [municipalityId] : ([] as string[]) } = {},
+) {
   const municipality = {
     id: "m1",
     name: "Obec Kaliště",
@@ -50,7 +55,11 @@ function setup(municipalityId: string | null = null) {
       discoverWebsite: vi.fn(async () => "https://www.kaliste.cz"),
     },
     municipalityRepository: {
-      findById: vi.fn(async () => municipality),
+      findById: vi.fn(async (id: string) =>
+        id === "m1"
+          ? municipality
+          : { id, name: "Testovací obec", district: null, websiteUrl: null },
+      ),
       findByIds: vi.fn(async (ids: string[]) =>
         ids.includes("m1") ? [{ id: "m1", ico: KALISTE.ico }] : [],
       ),
@@ -62,15 +71,30 @@ function setup(municipalityId: string | null = null) {
     },
     userRepository: { update: vi.fn(async () => ({})) },
     municipalityMemberRepository: {
-      findMunicipalityIds: vi.fn(async () =>
-        municipalityId ? [municipalityId] : [],
-      ),
+      findMunicipalityIds: vi.fn(async () => memberOf),
+      isMember: vi.fn(async (_u: string, id: string) => memberOf.includes(id)),
       add: vi.fn(async () => {}),
       remove: vi.fn(async () => {}),
+    },
+    chronicleDraftRepository: {
+      setMunicipality: vi.fn(async () => {}),
+      clear: vi.fn(async () => {}),
     },
     knowledgeItemRepository: { create: vi.fn() },
     chronicleEntryRepository: {
       create: vi.fn(async (data: { year: number }) => ({ id: "e1", ...data })),
+      findByMunicipality: vi.fn(async (id: string) =>
+        id === "m1"
+          ? [{ id: "e-2024", year: 2024, period: null, municipalityId: "m1" }]
+          : [],
+      ),
+      findById: vi.fn(async (id: string) =>
+        id === "e-2024"
+          ? { id: "e-2024", year: 2024, period: null, municipalityId: "m1" }
+          : id === "e-foreign"
+            ? { id: "e-foreign", year: 2024, municipalityId: "m9" }
+            : null,
+      ),
     },
     uploadRepository: { findById: vi.fn(async () => null) },
   };
@@ -80,7 +104,11 @@ function setup(municipalityId: string | null = null) {
     merge: () => {},
     onError: undefined,
   } as unknown as UIMessageStreamWriter<SetupUIMessage>;
-  const state = { municipalityId, createdEntryId: null as string | null };
+  const state = {
+    municipalityId,
+    createdEntryId: null as string | null,
+    openedEntryId: null as string | null,
+  };
   const scheduleBackground = vi.fn();
   const tools = buildSetupChatTools({
     userId: "user-1",
@@ -98,7 +126,10 @@ const call = { toolCallId: "t", messages: [] };
 const run = (tool: any, input: unknown) => tool.execute(input, call);
 
 describe("setup chat tools", () => {
-  beforeEach(() => startBackground.mockClear());
+  beforeEach(() => {
+    startBackground.mockClear();
+    startWebsiteCrawl.mockClear();
+  });
 
   it("confirmMunicipality needs approval and requestLocation runs on the client", () => {
     const { tools } = setup();
@@ -145,6 +176,7 @@ describe("setup chat tools", () => {
         data: {
           kind: "municipality-confirmed",
           municipality: {
+            id: "m1",
             name: "Obec Kaliště",
             district: "Pelhřimov",
             region: "Kraj Vysočina",
@@ -153,8 +185,16 @@ describe("setup chat tools", () => {
         },
       }),
     );
-    expect(scheduleBackground).not.toHaveBeenCalled();
-    expect(startBackground).not.toHaveBeenCalled();
+    // A newly added municipality starts its background work.
+    expect(startBackground).toHaveBeenCalledWith(
+      container,
+      "m1",
+      "user-1",
+      scheduleBackground,
+    );
+    expect(
+      container.chronicleDraftRepository.setMunicipality,
+    ).toHaveBeenCalledWith("user-1", "m1");
   });
 
   it("confirmMunicipality refuses an IČO that is not a municipality", async () => {
@@ -180,7 +220,7 @@ describe("setup chat tools", () => {
     expect(container.municipalityRepository.create).not.toHaveBeenCalled();
   });
 
-  it("confirming the same municipality again reuses it", async () => {
+  it("reuses a municipality the user already has when confirmed again", async () => {
     const { tools, container, state } = setup("m1");
     await run(tools.confirmMunicipality, {
       ico: "00248363",
@@ -189,7 +229,40 @@ describe("setup chat tools", () => {
     });
     expect(container.municipalityRepository.create).not.toHaveBeenCalled();
     expect(container.municipalityRepository.update).not.toHaveBeenCalled();
+    expect(startBackground).not.toHaveBeenCalled();
     expect(state.municipalityId).toBe("m1");
+  });
+
+  it("settles an existing municipality the user picked", async () => {
+    const { tools, container, state, written } = setup(null, {
+      memberOf: ["m1", "m2"],
+    });
+    const result = await run(tools.useMunicipality, { municipalityId: "m2" });
+    expect(result).toMatchObject({
+      ok: true,
+      municipality: { name: "Testovací obec" },
+      existingYears: [],
+    });
+    expect(state.municipalityId).toBe("m2");
+    expect(
+      container.chronicleDraftRepository.setMunicipality,
+    ).toHaveBeenCalledWith("user-1", "m2");
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-setup",
+        data: expect.objectContaining({ kind: "municipality-confirmed" }),
+      }),
+    );
+  });
+
+  it("refuses a municipality the user is not a member of", async () => {
+    const { tools, container, state } = setup(null, { memberOf: ["m1"] });
+    const result = await run(tools.useMunicipality, { municipalityId: "m2" });
+    expect(result).toMatchObject({ ok: false });
+    expect(state.municipalityId).toBeNull();
+    expect(
+      container.chronicleDraftRepository.setMunicipality,
+    ).not.toHaveBeenCalled();
   });
 
   it("setWebsite refuses private and non-http addresses", async () => {
@@ -206,6 +279,7 @@ describe("setup chat tools", () => {
     expect(container.municipalityRepository.update).toHaveBeenCalledWith("m1", {
       websiteUrl: "https://www.obec-kaliste.cz",
     });
+    expect(startWebsiteCrawl).toHaveBeenCalledTimes(1);
     expect(written).toContainEqual(
       expect.objectContaining({
         type: "data-setup",
@@ -222,7 +296,7 @@ describe("setup chat tools", () => {
     for (const [name, input] of [
       ["findWebsite", {}],
       ["setWebsite", { url: "https://www.kaliste.cz" }],
-      ["createFirstChronicle", { year: 2025 }],
+      ["createChronicle", { year: 2025 }],
     ] as const) {
       expect(await run(tools[name], input)).toEqual({
         ok: false,
@@ -232,15 +306,18 @@ describe("setup chat tools", () => {
     expect(container.chronicleEntryRepository.create).not.toHaveBeenCalled();
   });
 
-  it("createFirstChronicle creates the chronicle and starts background work once", async () => {
+  it("createChronicle creates the chronicle once, without background work", async () => {
     const { tools, container, written, state } = setup("m1");
-    const first = await run(tools.createFirstChronicle, { year: 2025 });
-    const second = await run(tools.createFirstChronicle, { year: 2025 });
+    const first = await run(tools.createChronicle, { year: 2025 });
+    const second = await run(tools.createChronicle, { year: 2025 });
 
     expect(first).toEqual({ ok: true, entryId: "e1", year: 2025 });
     expect(second).toEqual(first);
     expect(container.chronicleEntryRepository.create).toHaveBeenCalledTimes(1);
-    expect(startBackground).toHaveBeenCalledTimes(1);
+    expect(container.chronicleEntryRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ municipalityId: "m1", year: 2025 }),
+    );
+    expect(startBackground).not.toHaveBeenCalled();
     expect(state.createdEntryId).toBe("e1");
     expect(written).toContainEqual(
       expect.objectContaining({
@@ -250,29 +327,48 @@ describe("setup chat tools", () => {
     );
   });
 
-  it("createFirstChronicle succeeds even when background work cannot start", async () => {
-    startBackground.mockRejectedValueOnce(new Error("after() unavailable"));
-    const { tools, written, state } = setup("m1");
-    const result = await run(tools.createFirstChronicle, { year: 2025 });
-
-    // The chronicle exists, so the user must be taken to it.
-    expect(result).toEqual({ ok: true, entryId: "e1", year: 2025 });
-    expect(state.createdEntryId).toBe("e1");
-    expect(written).toContainEqual(
-      expect.objectContaining({
-        type: "data-setup",
-        data: { kind: "chronicle-created", entryId: "e1" },
-      }),
-    );
+  it("does not create a second chronicle for a year that exists and offers to open it", async () => {
+    const { tools, container, state } = setup("m1");
+    const result = await run(tools.createChronicle, { year: 2024 });
+    expect(result).toEqual({
+      ok: false,
+      existing: { entryId: "e-2024", year: 2024 },
+    });
+    expect(container.chronicleEntryRepository.create).not.toHaveBeenCalled();
+    expect(state.createdEntryId).toBeNull();
   });
 
-  it("createFirstChronicle refuses a year in the future", async () => {
+  it("createChronicle refuses a year in the future", async () => {
     const { tools, container } = setup("m1");
-    const result = await run(tools.createFirstChronicle, {
+    const result = await run(tools.createChronicle, {
       year: new Date().getFullYear() + 1,
     });
     expect(result).toMatchObject({ ok: false });
     expect(container.chronicleEntryRepository.create).not.toHaveBeenCalled();
+  });
+
+  it("openChronicle opens a chronicle of a member's municipality only", async () => {
+    const { tools, state, written } = setup("m1");
+    expect(
+      await run(tools.openChronicle, { entryId: "e-foreign" }),
+    ).toMatchObject({ ok: false });
+    expect(await run(tools.openChronicle, { entryId: "e-2024" })).toEqual({
+      ok: true,
+      entryId: "e-2024",
+      year: 2024,
+    });
+    expect(state.openedEntryId).toBe("e-2024");
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-setup",
+        data: { kind: "open-chronicle", entryId: "e-2024" },
+      }),
+    );
+  });
+
+  it("offerChoices is answered in the browser", () => {
+    const { tools } = setup();
+    expect((tools.offerChoices as any).execute).toBeUndefined();
   });
 
   it("findMunicipalityByLocation lists the municipality of the same district first", async () => {

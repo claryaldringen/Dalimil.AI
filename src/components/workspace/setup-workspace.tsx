@@ -49,9 +49,9 @@ async function runClientTool(toolName: string): Promise<unknown> {
 }
 
 /**
- * The workspace of a new user: Dalimil sets up the municipality in the chat,
- * the card on the right shows what is confirmed. When the first chronicle is
- * created, the user moves into it.
+ * The new-chronicle conversation: Dalimil settles the municipality and the
+ * year in the chat, the card on the right shows the municipality. When the
+ * chronicle is created (or an existing one opened), the user moves into it.
  */
 export function SetupWorkspace({
   initialMessages,
@@ -64,7 +64,8 @@ export function SetupWorkspace({
   const { refresh } = useChronicleList();
   const [municipality, setMunicipality] = useState(initialMunicipality);
   const [mobileView, setMobileView] = useState<MobileView>("chat");
-  const createdEntryId = useRef<string | null>(null);
+  /** The chronicle to move into after the turn (created or opened). */
+  const nextEntryId = useRef<string | null>(null);
 
   const handleData = useCallback(
     (part: { type: string; data: unknown }) => {
@@ -72,9 +73,12 @@ export function SetupWorkspace({
       const event = part.data as SetupEvent;
       switch (event.kind) {
         case "municipality-confirmed":
-          setMunicipality({ ...event.municipality, websiteUrl: null });
-          // The layout shows the municipality's name.
-          router.refresh();
+          setMunicipality({
+            ...event.municipality,
+            websiteUrl: event.websiteUrl ?? null,
+          });
+          // A new municipality appears in the sidebar.
+          void refresh();
           break;
         case "website-set":
           setMunicipality((m) =>
@@ -82,17 +86,18 @@ export function SetupWorkspace({
           );
           break;
         case "chronicle-created":
-          createdEntryId.current = event.entryId;
+        case "open-chronicle":
+          nextEntryId.current = event.entryId;
           break;
       }
     },
-    [router],
+    [refresh],
   );
 
   const handleTurnFinished = useCallback(() => {
-    const id = createdEntryId.current;
+    const id = nextEntryId.current;
     if (!id) return;
-    createdEntryId.current = null;
+    nextEntryId.current = null;
     void refresh().then(() => router.push(`/chronicle/${id}`));
   }, [refresh, router]);
 
@@ -137,13 +142,14 @@ export function SetupWorkspace({
               initialMessages={initialMessages}
               kickoff={initialMessages.length === 0}
               uploadsEnabled={municipality !== null}
+              uploadMunicipalityId={municipality?.id ?? null}
               toolLabels={SETUP_TOOL_LABELS}
               clientTools={SETUP_CLIENT_TOOLS}
               approvals={APPROVALS}
               onData={handleData}
               onTurnFinished={handleTurnFinished}
               onClientToolCall={runClientTool}
-              footnote="Dalimil se může mýlit. Obec si před potvrzením zkontrolujte."
+              footnote="Dalimil se může mýlit. Obec a rok si před založením kroniky zkontrolujte."
             />
           </div>
         </section>

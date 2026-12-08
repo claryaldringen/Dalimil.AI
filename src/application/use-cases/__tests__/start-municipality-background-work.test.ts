@@ -16,6 +16,7 @@ const { startMunicipalityBackgroundWork } =
 function container(websiteUrl: string | null) {
   return {
     municipalityRepository: { findById: vi.fn(async () => ({ websiteUrl })) },
+    crawlJobRepository: { findRunningByMunicipality: vi.fn(async () => null) },
   } as unknown as Container;
 }
 
@@ -65,5 +66,48 @@ describe("startMunicipalityBackgroundWork", () => {
       tasks.push(t),
     );
     await expect(runAll(tasks)).resolves.toBeUndefined();
+  });
+});
+
+describe("startWebsiteCrawl", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("starts the website crawl when the website is set", async () => {
+    const { startWebsiteCrawl } =
+      await import("../start-municipality-background-work");
+    const tasks: (() => Promise<void>)[] = [];
+    const c = {
+      municipalityRepository: {
+        findById: vi.fn(async () => ({ websiteUrl: "https://www.kaliste.cz" })),
+      },
+      crawlJobRepository: {
+        findRunningByMunicipality: vi.fn(async () => null),
+      },
+    } as unknown as Container;
+    await startWebsiteCrawl(c, "m1", "u1", (t) => tasks.push(t));
+    await runAll(tasks);
+    expect(startCrawl).toHaveBeenCalledWith(
+      expect.anything(),
+      "m1",
+      "u1",
+      "onboarding",
+      { maxDepth: 3, maxPages: 200 },
+    );
+    expect(executeCrawl).toHaveBeenCalledWith(expect.anything(), "job-1");
+  });
+
+  it("does not start a second crawl while one runs", async () => {
+    const { startWebsiteCrawl } =
+      await import("../start-municipality-background-work");
+    const c = {
+      municipalityRepository: {
+        findById: vi.fn(async () => ({ websiteUrl: "https://www.kaliste.cz" })),
+      },
+      crawlJobRepository: {
+        findRunningByMunicipality: vi.fn(async () => ({ id: "running" })),
+      },
+    } as unknown as Container;
+    await startWebsiteCrawl(c, "m1", "u1", () => {});
+    expect(startCrawl).not.toHaveBeenCalled();
   });
 });

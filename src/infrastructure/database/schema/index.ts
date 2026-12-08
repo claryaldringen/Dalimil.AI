@@ -17,3 +17,4 @@ export { externalLinks } from "./external-links";
 export { chronicleMessages } from "./chronicle-messages";
 export { setupMessages } from "./setup-messages";
 export { municipalityMembers } from "./municipality-members";
+export { chronicleDrafts } from "./chronicle-drafts";

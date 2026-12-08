@@ -1,6 +1,7 @@
 import { MapPin } from "lucide-react";
 
 export interface SetupMunicipality {
+  id: string;
   name: string;
   district: string | null;
   region: string | null;
@@ -19,8 +20,8 @@ function displayUrl(url: string): string {
 }
 
 /**
- * The municipality being set up, shown like the title page of its future
- * chronicle. Empty until the user confirms one in the chat.
+ * The municipality of the new chronicle, shown like the title page of the
+ * chronicle. Empty until it is settled in the conversation.
  */
 export function MunicipalityCard({
   municipality,
@@ -77,9 +78,12 @@ export function MunicipalityCard({
           ) : (
             <div className="text-muted-foreground flex flex-col items-center gap-4 text-center">
               <MapPin className="size-6 opacity-60" aria-hidden />
-              <p className="max-w-[22rem] leading-relaxed">
-                Dalimil potřebuje vědět, pro kterou obec budete kroniku psát.
-                Pomůže mu vaše poloha, nebo mu obec napište.
+              <p className="text-foreground font-medium">
+                Obec zatím nevybrána
+              </p>
+              <p className="-mt-2 max-w-[22rem] leading-relaxed">
+                Dalimil se v rozhovoru zeptá, pro kterou obec budete kroniku
+                psát.
               </p>
             </div>
           )}

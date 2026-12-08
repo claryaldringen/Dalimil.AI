@@ -15,10 +15,15 @@ export function resolveWritingModelId(
 
 /**
  * Whether AI features can run. Conversations always use Claude, so an
- * Anthropic key is required. Server-only (reads the environment).
+ * Anthropic key is required – unless the models are simulated in development
+ * (the same switch as `shouldSimulateModels`). Server-only (reads the
+ * environment).
  */
 export function isAiConfigured(
   vars: Record<string, string | undefined> = process.env,
 ): boolean {
+  if (vars.SIMULATE_MODELS === "1" && vars.NODE_ENV !== "production") {
+    return true;
+  }
   return Boolean(vars.ANTHROPIC_API_KEY?.trim());
 }

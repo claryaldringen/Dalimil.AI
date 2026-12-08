@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import type { User } from "@/domain/entities";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { isSetupOpen } from "@/application/use-cases/run-setup-chat";
 import { firstMunicipalityId } from "@/application/access/first-municipality";
 
 /** Where a session whose user no longer exists signs in again. */
@@ -24,13 +23,6 @@ export async function requireUser(): Promise<User> {
   if (!user) redirect(EXPIRED_LOGIN);
   return user;
 }
-
-/** Whether the signed-in user is still setting up their municipality. */
-export const getSetupOpen = cache(async (): Promise<boolean> => {
-  const user = await getCurrentUser();
-  if (!user) return false;
-  return isSetupOpen(getContainer(), user.id);
-});
 
 /**
  * Transitional, for the old single-municipality pages (/municipality,

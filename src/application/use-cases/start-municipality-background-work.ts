@@ -4,6 +4,62 @@ import { executeCrawl } from "./execute-crawl";
 import { discoverMunicipalityContext } from "./discover-municipality-context";
 
 /**
+ * Crawls the municipality's website in the background, unless it has none or
+ * a crawl is already running. Failures are logged and never reach the user.
+ */
+export async function startWebsiteCrawl(
+  container: Container,
+  municipalityId: string,
+  userId: string,
+  schedule: (task: () => Promise<void>) => void,
+): Promise<void> {
+  try {
+    const municipality =
+      await container.municipalityRepository.findById(municipalityId);
+    if (!municipality?.websiteUrl) return;
+    if (
+      await container.crawlJobRepository.findRunningByMunicipality(
+        municipalityId,
+      )
+    ) {
+      return;
+    }
+    const job = await startCrawl(
+      {
+        municipalityRepository: container.municipalityRepository,
+        crawlJobRepository: container.crawlJobRepository,
+      },
+      municipalityId,
+      userId,
+      "onboarding",
+      { maxDepth: 3, maxPages: 200 },
+    );
+    schedule(async () => {
+      try {
+        await executeCrawl(
+          {
+            crawlJobRepository: container.crawlJobRepository,
+            crawledPageRepository: container.crawledPageRepository,
+            municipalityRepository: container.municipalityRepository,
+            knowledgeItemRepository: container.knowledgeItemRepository,
+            userRepository: container.userRepository,
+            crawlerService: container.crawlerService,
+            contentExtractorService: container.contentExtractorService,
+            categorizerService: container.categorizerService,
+            councilExtractorService: container.councilExtractorService,
+          },
+          job.id,
+        );
+      } catch (e) {
+        console.error("[setup] website crawl failed", e);
+      }
+    });
+  } catch (e) {
+    console.error("[setup] could not start the website crawl", e);
+  }
+}
+
+/**
  * Starts what a new municipality needs in the background: a crawl of its
  * website (when it has one) and context discovery (Wikipedia, weather
  * station). Failures are logged and never reach the user.
@@ -18,40 +74,7 @@ export async function startMunicipalityBackgroundWork(
     await container.municipalityRepository.findById(municipalityId);
 
   if (municipality?.websiteUrl) {
-    try {
-      const job = await startCrawl(
-        {
-          municipalityRepository: container.municipalityRepository,
-          crawlJobRepository: container.crawlJobRepository,
-        },
-        municipalityId,
-        userId,
-        "onboarding",
-        { maxDepth: 3, maxPages: 200 },
-      );
-      schedule(async () => {
-        try {
-          await executeCrawl(
-            {
-              crawlJobRepository: container.crawlJobRepository,
-              crawledPageRepository: container.crawledPageRepository,
-              municipalityRepository: container.municipalityRepository,
-              knowledgeItemRepository: container.knowledgeItemRepository,
-              userRepository: container.userRepository,
-              crawlerService: container.crawlerService,
-              contentExtractorService: container.contentExtractorService,
-              categorizerService: container.categorizerService,
-              councilExtractorService: container.councilExtractorService,
-            },
-            job.id,
-          );
-        } catch (e) {
-          console.error("[setup] website crawl failed", e);
-        }
-      });
-    } catch (e) {
-      console.error("[setup] could not start the website crawl", e);
-    }
+    await startWebsiteCrawl(container, municipalityId, userId, schedule);
   }
 
   schedule(async () => {

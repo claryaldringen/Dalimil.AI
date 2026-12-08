@@ -14,3 +14,4 @@ export type { ExternalLinkRepository } from "./external-link-repository";
 export type { ChronicleMessageRepository } from "./chronicle-message-repository";
 export type { SetupMessageRepository } from "./setup-message-repository";
 export type { MunicipalityMemberRepository } from "./municipality-member-repository";
+export type { ChronicleDraftRepository } from "./chronicle-draft-repository";

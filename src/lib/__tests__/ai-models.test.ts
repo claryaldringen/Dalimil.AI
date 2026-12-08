@@ -29,4 +29,16 @@ describe("isAiConfigured", () => {
   it("is false with only an OpenAI key (conversations need Claude)", () => {
     expect(isAiConfigured({ OPENAI_API_KEY: "sk" })).toBe(false);
   });
+
+  it("is true with simulated models in development", () => {
+    expect(
+      isAiConfigured({ SIMULATE_MODELS: "1", NODE_ENV: "development" }),
+    ).toBe(true);
+  });
+
+  it("ignores simulated models in production", () => {
+    expect(
+      isAiConfigured({ SIMULATE_MODELS: "1", NODE_ENV: "production" }),
+    ).toBe(false);
+  });
 });

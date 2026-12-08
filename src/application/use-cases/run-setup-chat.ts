@@ -1,7 +1,8 @@
 /**
- * Runs one turn of the setup chat: the conversation in which a new user sets
- * up their municipality with Dalimil and creates the first chronicle. When the
- * chronicle is created, the conversation moves into that chronicle.
+ * Runs one turn of the new-chronicle conversation (internally "setup"): Dalimil
+ * settles the municipality and the year with the user and creates the
+ * chronicle. The municipality settled so far lives in the user's draft. When
+ * the chronicle is created, the conversation moves into it.
  */
 
 import {
@@ -25,12 +26,27 @@ import {
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
+import { listMunicipalities } from "./list-municipalities";
 
-export class SetupClosedError extends DomainError {
-  constructor() {
-    super("The municipality is already set up", "SETUP_CLOSED");
-    this.name = "SetupClosedError";
+/**
+ * The municipality settled in the user's draft. One the user is no longer a
+ * member of is dropped, so Dalimil asks again.
+ */
+async function settledMunicipalityId(
+  container: Pick<
+    Container,
+    "chronicleDraftRepository" | "municipalityMemberRepository"
+  >,
+  userId: string,
+): Promise<string | null> {
+  const draft = await container.chronicleDraftRepository.get(userId);
+  const id = draft?.municipalityId ?? null;
+  if (!id) return null;
+  if (await container.municipalityMemberRepository.isMember(userId, id)) {
+    return id;
   }
+  await container.chronicleDraftRepository.setMunicipality(userId, null);
+  return null;
 }
 
 export class SetupLimitError extends DomainError {
@@ -70,32 +86,6 @@ export async function loadSetupConversation(
   return rows.map((r) => r.message as SetupUIMessage);
 }
 
-/**
- * Whether the user still sets up their municipality: they have none, or it
- * has no chronicle yet and they are in the middle of the setup conversation.
- * (An invited user joins a set-up municipality and never talks about setup.)
- */
-export async function isSetupOpen(
-  container: Pick<
-    Container,
-    | "chronicleEntryRepository"
-    | "setupMessageRepository"
-    | "municipalityMemberRepository"
-  >,
-  userId: string,
-): Promise<boolean> {
-  const ids =
-    await container.municipalityMemberRepository.findMunicipalityIds(userId);
-  if (ids.length === 0) return true;
-  const chronicles = await Promise.all(
-    ids.map((id) => container.chronicleEntryRepository.findByMunicipality(id)),
-  );
-  if (chronicles.some((list) => list.length > 0)) return false;
-  const conversation =
-    await container.setupMessageRepository.findByUser(userId);
-  return conversation.length > 0;
-}
-
 function toStored(messages: SetupUIMessage[]) {
   return messages.map((m) => ({ id: m.id, role: m.role, message: m }));
 }
@@ -111,11 +101,8 @@ export async function runSetupChat(
 ): Promise<ReadableStream> {
   if (!isAiConfigured()) throw new AiNotConfiguredError();
 
-  // The session token may predate the municipality created in this
-  // conversation, so the database decides.
   const user = await container.userRepository.findById(input.userId);
   if (!user) throw new NotFoundError("User", input.userId);
-  if (!(await isSetupOpen(container, user.id))) throw new SetupClosedError();
 
   const history = await loadSetupConversation(container, user.id);
   const messages = mergeIncomingMessage(history, input.message, {
@@ -131,29 +118,41 @@ export async function runSetupChat(
     toStored(messages),
   );
 
-  const [municipalityId] =
-    await container.municipalityMemberRepository.findMunicipalityIds(user.id);
-  const municipality = municipalityId
-    ? await container.municipalityRepository.findById(municipalityId)
-    : null;
+  const municipalityId = await settledMunicipalityId(container, user.id);
+  const [municipalities, settled] = await Promise.all([
+    listMunicipalities(container, user.id),
+    municipalityId
+      ? container.municipalityRepository.findById(municipalityId)
+      : null,
+  ]);
+  const existingYears = settled
+    ? (await container.chronicleEntryRepository.findByMunicipality(settled.id))
+        .filter((e) => !e.period)
+        .map((e) => e.year)
+        .sort((a, b) => b - a)
+    : [];
   const system = buildSetupChatSystemPrompt({
     currentYear: new Date().getFullYear(),
-    municipality: municipality
+    municipalities,
+    settled: settled
       ? {
-          name: municipality.name,
-          district: municipality.district,
-          websiteUrl: municipality.websiteUrl,
+          id: settled.id,
+          name: settled.name,
+          district: settled.district,
+          websiteUrl: settled.websiteUrl,
+          existingYears,
         }
       : null,
   });
 
   const state: SetupChatState = {
-    municipalityId: municipality?.id ?? null,
+    municipalityId: settled?.id ?? null,
     createdEntryId: null,
+    openedEntryId: null,
   };
   const describeUploads = createUploadDescriber(
     container,
-    // Uploads exist only after the municipality is confirmed.
+    // Uploads exist only once the municipality is settled.
     state.municipalityId ?? "",
   );
 
@@ -187,12 +186,18 @@ export async function runSetupChat(
     onFinish: async ({ messages: finalMessages }) => {
       try {
         if (state.createdEntryId) {
-          // The setup is over: the conversation continues in the chronicle.
+          // The draft is done: the conversation continues in the chronicle.
           await container.chronicleMessageRepository.saveMessages(
             state.createdEntryId,
             toStored(finalMessages),
           );
           await container.setupMessageRepository.deleteByUser(user.id);
+          await container.chronicleDraftRepository.clear(user.id);
+        } else if (state.openedEntryId) {
+          // The user went to a chronicle that exists; the next "Nová
+          // kronika" starts afresh.
+          await container.setupMessageRepository.deleteByUser(user.id);
+          await container.chronicleDraftRepository.clear(user.id);
         } else {
           await container.setupMessageRepository.saveConversation(
             user.id,

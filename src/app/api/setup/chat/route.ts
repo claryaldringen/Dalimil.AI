@@ -7,14 +7,14 @@ import { env } from "@/lib/env";
 import { NotFoundError } from "@/domain/errors";
 import {
   AiNotConfiguredError,
-  SetupClosedError,
   SetupLimitError,
   runSetupChat,
 } from "@/application/use-cases/run-setup-chat";
 import { InvalidChatMessageError } from "@/application/chat/merge-incoming-message";
 import type { SetupUIMessage } from "@/lib/setup-chat";
 
-// Creating the first chronicle starts a website crawl in `after`.
+// Confirming a new municipality or its website starts background work in
+// `after` (context discovery, website crawl).
 export const maxDuration = 3600;
 
 const bodySchema = z.object({
@@ -28,7 +28,7 @@ const bodySchema = z.object({
 });
 
 function limitMessage(): string {
-  const base = "Rozhovor o nastavení obce je příliš dlouhý.";
+  const base = "Rozhovor o nové kronice je příliš dlouhý.";
   return env.SUPPORT_EMAIL
     ? `${base} Napište prosím na ${env.SUPPORT_EMAIL}.`
     : `${base} Obraťte se prosím na správce aplikace.`;
@@ -66,12 +66,6 @@ export async function POST(request: Request) {
     });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
-    if (error instanceof SetupClosedError) {
-      return NextResponse.json(
-        { error: "Nastavení obce už je hotové." },
-        { status: 409 },
-      );
-    }
     if (error instanceof SetupLimitError) {
       return NextResponse.json({ error: limitMessage() }, { status: 429 });
     }
