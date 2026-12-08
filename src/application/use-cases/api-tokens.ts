@@ -65,11 +65,7 @@ export async function revokeApiToken(
 export async function resolveApiToken(
   deps: ApiTokenDeps,
   token: string,
-): Promise<{
-  tokenId: string;
-  userId: string;
-  municipalityId: string | null;
-} | null> {
+): Promise<{ tokenId: string; userId: string } | null> {
   if (!token.startsWith(TOKEN_PREFIX)) return null;
   const record = await deps.apiTokenRepository.findByHash(hashApiToken(token));
   if (!record || record.revokedAt) return null;
@@ -80,9 +76,5 @@ export async function resolveApiToken(
   if (Date.now() - lastUsed > TOUCH_INTERVAL_MS) {
     await deps.apiTokenRepository.touch(record.id);
   }
-  return {
-    tokenId: record.id,
-    userId: user.id,
-    municipalityId: user.municipalityId ?? null,
-  };
+  return { tokenId: record.id, userId: user.id };
 }

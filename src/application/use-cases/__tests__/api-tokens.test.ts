@@ -73,7 +73,6 @@ describe("api tokens", () => {
     expect(await resolveApiToken(f.deps, token)).toEqual({
       tokenId: "t1",
       userId: "u1",
-      municipalityId: "m1",
     });
   });
 

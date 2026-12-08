@@ -6,10 +6,12 @@ export interface McpContext {
   container: Container;
   tokenId: string;
   userId: string;
-  municipalityId: string;
   /** The Claude Code plugin pushes the conversation through hooks. */
   client: "claude-code-plugin" | "generic";
 }
+
+/** What a user without any municipality gets from the tools. */
+export const NO_MUNICIPALITY = "Nejdřív v aplikaci založte kroniku.";
 
 /** A tool of the MCP server; the route registers it with the SDK. */
 export interface McpToolDef {

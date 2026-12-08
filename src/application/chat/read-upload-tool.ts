@@ -8,11 +8,11 @@ export const READ_UPLOAD_MAX_CHARS = 8000;
 
 /**
  * Chat tool that returns the text extracted from an attached file, or the
- * passages matching a query. Only uploads of the user's municipality.
+ * passages matching a query. Only uploads of a municipality `canRead` allows.
  */
 export function createReadUploadTool(
   deps: { uploadRepository: Pick<UploadRepository, "findById"> },
-  getMunicipalityId: () => string | null,
+  canRead: (municipalityId: string) => boolean | Promise<boolean>,
 ) {
   return tool({
     description:
@@ -25,13 +25,8 @@ export function createReadUploadTool(
         .describe("Words to look for; omit to read from the start."),
     }),
     execute: async ({ uploadId, query }) => {
-      const municipalityId = getMunicipalityId();
       const upload = await deps.uploadRepository.findById(uploadId);
-      if (
-        !upload ||
-        !municipalityId ||
-        upload.municipalityId !== municipalityId
-      ) {
+      if (!upload || !(await canRead(upload.municipalityId))) {
         return { ok: false as const, error: "This file is not available." };
       }
       if (upload.status === "processing") {

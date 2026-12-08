@@ -46,7 +46,7 @@ const MAX_CONTEXT_CHARS = 10_000 - CONTEXT_HEADER.length;
 
 export async function handleClaudeCodeHook(
   container: Container,
-  auth: { tokenId: string; municipalityId: string },
+  auth: { tokenId: string; userId: string },
   input: HookInput,
 ): Promise<HookOutput> {
   const links = container.externalLinkRepository;
@@ -57,7 +57,7 @@ export async function handleClaudeCodeHook(
     if (tool.endsWith("__open_chronicle")) {
       const chronicleId = String(input.tool_input?.chronicleId ?? "");
       const entry = await loadOwnChronicle(
-        { container, municipalityId: auth.municipalityId },
+        { container, userId: auth.userId },
         chronicleId,
       );
       const link = await links.bindSession(auth.tokenId, entry.id, sessionId);

@@ -322,6 +322,6 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
       },
     }),
 
-    readUpload: createReadUploadTool(c, () => state.municipalityId),
+    readUpload: createReadUploadTool(c, (id) => id === state.municipalityId),
   };
 }

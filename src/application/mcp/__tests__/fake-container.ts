@@ -66,6 +66,8 @@ export function fakeContainer(
     uploads?: Partial<Upload>[];
     messages?: ChronicleUIMessage[];
     styleText?: string | null;
+    /** Municipality ids of user u1; default ["m1"]. */
+    memberOf?: string[];
   } = {},
 ) {
   const entries = init.entries ?? [
@@ -85,6 +87,11 @@ export function fakeContainer(
     name: "Dolní Lhota",
     chronicleStyleText: init.styleText ?? null,
   };
+  const municipalities = [
+    municipality,
+    { id: "m2", name: "Horní Lhota", chronicleStyleText: null },
+  ];
+  const memberOf = [...(init.memberOf ?? ["m1"])];
 
   const container = {
     chronicleEntryRepository: {
@@ -103,11 +110,20 @@ export function fakeContainer(
       }),
     },
     municipalityRepository: {
-      findById: async (id: string) => (id === "m1" ? municipality : null),
+      findById: async (id: string) =>
+        municipalities.find((m) => m.id === id) ?? null,
+      findByIds: async (ids: string[]) =>
+        municipalities.filter((m) => ids.includes(m.id)),
       update: vi.fn(async (_id: string, data: Record<string, unknown>) => {
         Object.assign(municipality, data);
         return municipality;
       }),
+    },
+    municipalityMemberRepository: {
+      isMember: async (userId: string, municipalityId: string) =>
+        userId === "u1" && memberOf.includes(municipalityId),
+      findMunicipalityIds: async (userId: string) =>
+        userId === "u1" ? [...memberOf] : [],
     },
     knowledgeItemRepository: {
       findByMunicipality: async (municipalityId: string) =>
@@ -224,7 +240,15 @@ export function fakeContainer(
       .sort((a, b) => a.position - b.position)
       .map((r) => r.message as ChronicleUIMessage);
 
-  return { container, entries, items, links, municipality, messages };
+  return {
+    container,
+    entries,
+    items,
+    links,
+    municipality,
+    memberOf,
+    messages,
+  };
 }
 
 export function context(
@@ -235,7 +259,6 @@ export function context(
     container,
     tokenId: "t1",
     userId: "u1",
-    municipalityId: "m1",
     client,
   };
 }

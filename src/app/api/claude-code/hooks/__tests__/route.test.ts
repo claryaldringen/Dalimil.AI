@@ -6,7 +6,7 @@ vi.mock("@/container", () => ({ getContainer: () => f.container }));
 vi.mock("@/app/api/_lib/bearer", () => ({
   authenticateBearer: async (request: Request) =>
     request.headers.get("authorization") === "Bearer dlm_good"
-      ? { tokenId: "t1", userId: "u1", municipalityId: "m1" }
+      ? { tokenId: "t1", userId: "u1" }
       : null,
 }));
 

@@ -4,7 +4,11 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { getContainer } from "@/container";
 import { NotFoundError } from "@/domain/errors";
 import { buildMcpTools } from "@/application/mcp/tools";
-import type { McpContext, McpToolDef } from "@/application/mcp/mcp-context";
+import {
+  NO_MUNICIPALITY,
+  type McpContext,
+  type McpToolDef,
+} from "@/application/mcp/mcp-context";
 import { buildMcpInstructions } from "@/infrastructure/ai/prompts/chronicle-workflow";
 import { authenticateBearer } from "../_lib/bearer";
 
@@ -82,12 +86,17 @@ async function handle(request: Request): Promise<Response> {
     request.headers.get("x-dalimil-client") === "claude-code-plugin"
       ? "claude-code-plugin"
       : "generic";
-  const municipalityId = auth.municipalityId;
+  const container = getContainer();
+  const hasMunicipality =
+    (
+      await container.municipalityMemberRepository.findMunicipalityIds(
+        auth.userId,
+      )
+    ).length > 0;
   const tools = buildMcpTools({
-    container: getContainer(),
+    container,
     tokenId: auth.tokenId,
     userId: auth.userId,
-    municipalityId: municipalityId ?? "",
     client,
   });
 
@@ -104,9 +113,9 @@ async function handle(request: Request): Promise<Response> {
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },
       async (args: unknown) =>
-        municipalityId
+        hasMunicipality || tool.name === "list_chronicles"
           ? runTool(tool, args)
-          : textResult("Nejdřív v aplikaci dokončete nastavení obce.", true),
+          : textResult(NO_MUNICIPALITY, true),
     );
   }
 

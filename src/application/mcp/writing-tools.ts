@@ -83,7 +83,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
 
   const legacyContext = async (entry: ChronicleEntry) =>
     buildLegacyToolContext(c, {
-      municipalityId: ctx.municipalityId,
+      municipalityId: entry.municipalityId,
       year: entry.year,
       userId: ctx.userId,
     });
@@ -176,23 +176,21 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "save_template",
       description:
-        "Saves the municipality's chronicle template (chapters and style taken from an older chronicle). Only after the user agreed with it. Replacing an existing template needs replaceExisting: true, after asking the user.",
+        "Saves the chronicle template of the chronicle's municipality (chapters and style taken from an older chronicle). Only after the user agreed with it. Replacing an existing template needs replaceExisting: true, after asking the user.",
       inputSchema: {
         template: templateInputSchema,
         replaceExisting: z.boolean(),
-        chronicleId: chronicleId.optional(),
+        chronicleId,
       },
       handler: async (input: {
         template: TemplateInput;
         replaceExisting: boolean;
-        chronicleId?: string;
+        chronicleId: string;
       }) => {
-        const entry = input.chronicleId
-          ? await loadOwnChronicle(ctx, input.chronicleId)
-          : null;
+        const entry = await loadOwnChronicle(ctx, input.chronicleId);
         const saved = await saveMunicipalityTemplate(
           c,
-          ctx.municipalityId,
+          entry.municipalityId,
           templateToStyleText(input.template),
           input.replaceExisting,
         );
@@ -203,7 +201,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
               "Obec už vzor má. Zeptejte se uživatele, jestli ho nahradit, a pak pošlete replaceExisting: true.",
           };
         }
-        if (entry) await note(entry.id, "Uložen vzor kroniky");
+        await note(entry.id, "Uložen vzor kroniky");
         return {
           ok: true as const,
           chapters: saved.template.chapters.map((ch) => ch.name),
@@ -253,7 +251,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "fetch_public_data",
       description:
-        "Downloads public data for the chronicle year (world and national events, weather, elections, population, municipal budget, municipal announcements). Without sources downloads everything that is missing. Takes up to a few minutes.",
+        "Downloads public data for the chronicle's municipality and year (world and national events, weather, elections, population, municipal budget, municipal announcements). Without sources downloads everything that is missing. Takes up to a few minutes.",
       inputSchema: {
         chronicleId,
         sources: z.array(z.enum(PUBLIC_SOURCES)).optional(),
@@ -268,14 +266,14 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
           ? input.sources
           : await findMissingPublicSources(
               deps,
-              ctx.municipalityId,
+              entry.municipalityId,
               entry.year,
             );
         if (toFetch.length === 0) {
           return { ok: true as const, results: [], note: "Nothing missing." };
         }
         const results = await fetchPublicSources(deps, {
-          municipalityId: ctx.municipalityId,
+          municipalityId: entry.municipalityId,
           year: entry.year,
           userId: ctx.userId,
           sources: toFetch,
@@ -290,7 +288,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "add_document",
       description:
-        "Saves a document from the user's computer that matters for the chronicle (minutes, a newsletter, a report) as one material: its text, title and date. Never for an older chronicle.",
+        "Saves a document from the user's computer that matters for the chronicle (stored with the chronicle's municipality; minutes, a newsletter, a report) as one material: its text, title and date. Never for an older chronicle.",
       inputSchema: {
         chronicleId,
         title: z.string().trim().min(1).max(200),
@@ -311,7 +309,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
       }) => {
         const entry = await loadOwnChronicle(ctx, input.chronicleId);
         const item = await c.knowledgeItemRepository.create({
-          municipalityId: ctx.municipalityId,
+          municipalityId: entry.municipalityId,
           title: input.title,
           content: input.text,
           type: "document_excerpt",

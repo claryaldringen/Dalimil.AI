@@ -4,7 +4,7 @@ import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { fakeContainer } from "@/application/mcp/__tests__/fake-container";
 import { handleClaudeCodeHook } from "../handle-claude-code-hook";
 
-const auth = { tokenId: "t1", municipalityId: "m1" };
+const auth = { tokenId: "t1", userId: "u1" };
 const TOOL = "mcp__plugin_dalimil_dalimil__";
 
 const text = (m: ChronicleUIMessage) =>
@@ -42,6 +42,18 @@ function setup() {
 }
 
 describe("handleClaudeCodeHook", () => {
+  it("binds open_chronicle only for a member", async () => {
+    const { f, open, prompt } = setup();
+    f.memberOf.splice(0);
+    await expect(open()).rejects.toBeInstanceOf(NotFoundError);
+    expect(f.links).toHaveLength(0);
+    f.memberOf.push("m1");
+    await open();
+    await prompt("Napiš úvod.");
+    expect(f.links).toHaveLength(1);
+    expect(f.messages()).toHaveLength(1);
+  });
+
   it("stores nothing from a session that has not opened a chronicle", async () => {
     const { f, prompt, stop } = setup();
     expect(await prompt("Oprav mi test v Javě.")).toEqual({});

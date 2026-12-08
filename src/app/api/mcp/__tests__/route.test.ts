@@ -7,10 +7,10 @@ vi.mock("@/app/api/_lib/bearer", () => ({
   authenticateBearer: async (request: Request) => {
     const header = request.headers.get("authorization");
     if (header === "Bearer dlm_good") {
-      return { tokenId: "t1", userId: "u1", municipalityId: "m1" };
+      return { tokenId: "t1", userId: "u1" };
     }
     if (header === "Bearer dlm_nomunicipality") {
-      return { tokenId: "t2", userId: "u2", municipalityId: null };
+      return { tokenId: "t2", userId: "u2" };
     }
     return null;
   },
@@ -151,15 +151,26 @@ describe("/api/mcp", () => {
     expect(body.result.content[0].text).toBe("Kronika nenalezena.");
   });
 
-  it("asks a user without a municipality to finish the setup", async () => {
-    const { body } = await rpc(
+  it("tells a user without a municipality to create a chronicle in the app", async () => {
+    const headers = { Authorization: "Bearer dlm_nomunicipality" };
+    const list = await rpc(
       "tools/call",
       { name: "list_chronicles", arguments: {} },
-      { Authorization: "Bearer dlm_nomunicipality" },
+      headers,
     );
-    expect(body.result.isError).toBe(true);
-    expect(body.result.content[0].text).toBe(
-      "Nejdřív v aplikaci dokončete nastavení obce.",
+    expect(list.body.result.isError).toBeFalsy();
+    expect(JSON.parse(list.body.result.content[0].text)).toEqual({
+      chronicles: [],
+      note: "Nejdřív v aplikaci založte kroniku.",
+    });
+    const create = await rpc(
+      "tools/call",
+      { name: "create_chronicle", arguments: { year: 2024 } },
+      headers,
+    );
+    expect(create.body.result.isError).toBe(true);
+    expect(create.body.result.content[0].text).toBe(
+      "Nejdřív v aplikaci založte kroniku.",
     );
   });
 });

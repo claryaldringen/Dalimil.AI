@@ -352,7 +352,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       },
     }),
 
-    readUpload: createReadUploadTool(c, () => ctx.municipalityId),
+    readUpload: createReadUploadTool(c, (id) => id === ctx.municipalityId),
 
     writeSection: tool({
       description:

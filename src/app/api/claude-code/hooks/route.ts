@@ -16,10 +16,6 @@ export async function POST(request: Request) {
   if (!auth) {
     return NextResponse.json({ error: "Neplatný token." }, { status: 401 });
   }
-  if (!auth.municipalityId) {
-    return NextResponse.json({}, { status: 200 });
-  }
-
   const body = await request.text();
   if (body.length > MAX_BODY_CHARS) {
     return NextResponse.json(
@@ -44,7 +40,7 @@ export async function POST(request: Request) {
   try {
     const output = await handleClaudeCodeHook(
       getContainer(),
-      { tokenId: auth.tokenId, municipalityId: auth.municipalityId },
+      { tokenId: auth.tokenId, userId: auth.userId },
       parsed.data,
     );
     return NextResponse.json(output);

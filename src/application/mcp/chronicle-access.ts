@@ -1,16 +1,11 @@
 import type { ChronicleEntry } from "@/domain/entities";
-import { NotFoundError } from "@/domain/errors";
+import { requireChronicleAccess } from "@/application/access/require-member";
 import type { McpContext } from "./mcp-context";
 
-/** The chronicle, if it belongs to the token's municipality. */
+/** The chronicle, if the user is a member of its municipality. */
 export async function loadOwnChronicle(
-  ctx: Pick<McpContext, "container" | "municipalityId">,
+  ctx: Pick<McpContext, "container" | "userId">,
   chronicleId: string,
 ): Promise<ChronicleEntry> {
-  const entry =
-    await ctx.container.chronicleEntryRepository.findById(chronicleId);
-  if (!entry || entry.municipalityId !== ctx.municipalityId) {
-    throw new NotFoundError("Chronicle", chronicleId);
-  }
-  return entry;
+  return requireChronicleAccess(ctx.container, ctx.userId, chronicleId);
 }

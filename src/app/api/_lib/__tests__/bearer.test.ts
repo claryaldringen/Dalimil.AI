@@ -1,9 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 const resolveApiToken = vi.fn(async (_deps: unknown, token: string) =>
-  token === "dlm_good"
-    ? { tokenId: "t1", userId: "u1", municipalityId: "m1" }
-    : null,
+  token === "dlm_good" ? { tokenId: "t1", userId: "u1" } : null,
 );
 vi.mock("@/container", () => ({ getContainer: () => ({}) }));
 vi.mock("@/application/use-cases/api-tokens", () => ({ resolveApiToken }));
@@ -20,7 +18,6 @@ describe("authenticateBearer", () => {
     expect(await authenticateBearer(request("Bearer dlm_good"))).toEqual({
       tokenId: "t1",
       userId: "u1",
-      municipalityId: "m1",
     });
   });
 

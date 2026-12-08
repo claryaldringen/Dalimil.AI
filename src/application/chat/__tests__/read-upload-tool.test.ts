@@ -27,7 +27,7 @@ function upload(overrides: Partial<Upload>): Upload {
 function toolFor(u: Upload | null, municipalityId: string | null = "m1") {
   return createReadUploadTool(
     { uploadRepository: { findById: async () => u } },
-    () => municipalityId,
+    (id) => id === municipalityId,
   );
 }
 

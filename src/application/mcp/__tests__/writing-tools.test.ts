@@ -163,6 +163,7 @@ describe("MCP writing tools", () => {
     const result = await call(tools, "save_template", {
       template,
       replaceExisting: false,
+      chronicleId: "e1",
     });
     expect(result.ok).toBe(false);
     expect(result.error).toContain("replaceExisting: true");

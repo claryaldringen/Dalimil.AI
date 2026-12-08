@@ -23,9 +23,85 @@ describe("MCP reading tools", () => {
         chronicleId: "e1",
         year: 2025,
         title: "Kronika Dolní Lhota – 2025",
+        municipality: "Dolní Lhota",
         status: "draft",
         characters: entry().content!.length,
       },
+    ]);
+  });
+
+  it("lists chronicles of all the user's municipalities with their names", async () => {
+    const f = fakeContainer({ memberOf: ["m1", "m2"] });
+    const result = await call(
+      readingTools(context(f.container)),
+      "list_chronicles",
+    );
+    expect(
+      (
+        result.chronicles as { chronicleId: string; municipality: string }[]
+      ).map((c) => [c.chronicleId, c.municipality]),
+    ).toEqual([
+      ["e1", "Dolní Lhota"],
+      ["e-other", "Horní Lhota"],
+    ]);
+  });
+
+  it("tells a user without a municipality to create a chronicle in the app", async () => {
+    const f = fakeContainer({ memberOf: [] });
+    const result = await call(
+      readingTools(context(f.container)),
+      "list_chronicles",
+    );
+    expect(result).toEqual({
+      chronicles: [],
+      note: "Nejdřív v aplikaci založte kroniku.",
+    });
+  });
+
+  it("refuses to open a chronicle of a municipality the user left", async () => {
+    const f = fakeContainer();
+    f.memberOf.splice(0);
+    await expect(
+      call(readingTools(context(f.container)), "open_chronicle", {
+        chronicleId: "e1",
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("reads materials of the chronicle's municipality", async () => {
+    const f = fakeContainer({
+      memberOf: ["m1", "m2"],
+      items: [
+        knowledgeItem({
+          id: "k1",
+          municipalityId: "m1",
+          title: "Pouť v Dolní",
+        }),
+        knowledgeItem({
+          id: "k2",
+          municipalityId: "m2",
+          title: "Pouť v Horní",
+        }),
+      ],
+      uploads: [
+        {
+          id: "up2",
+          municipalityId: "m2",
+          fileName: "zapis.pdf",
+          status: "completed",
+          createdAt: new Date(),
+        },
+      ],
+    });
+    const result = await call(
+      readingTools(context(f.container)),
+      "read_materials",
+      { chronicleId: "e-other" },
+    );
+    expect(JSON.stringify(result)).toContain("Pouť v Horní");
+    expect(JSON.stringify(result)).not.toContain("Pouť v Dolní");
+    expect(result.uploads).toEqual([
+      expect.objectContaining({ uploadId: "up2" }),
     ]);
   });
 
@@ -202,7 +278,7 @@ describe("MCP reading tools", () => {
     expect(chapter.text).toBe("# Úvod\n\nRok začal mrazem.");
   });
 
-  it("creates a chronicle for the token's municipality", async () => {
+  it("creates a chronicle in the only municipality without naming it", async () => {
     const f = fakeContainer({ entries: [] });
     const result = await call(
       readingTools(context(f.container)),
@@ -223,5 +299,48 @@ describe("MCP reading tools", () => {
     );
     expect(result).toMatchObject({ ok: false, chronicleId: "e1" });
     expect(f.entries.filter((e) => e.municipalityId === "m1")).toHaveLength(1);
+  });
+
+  it("asks which municipality when the user has two", async () => {
+    const f = fakeContainer({ entries: [], memberOf: ["m1", "m2"] });
+    const result = await call(
+      readingTools(context(f.container)),
+      "create_chronicle",
+      { year: 2024 },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Dolní Lhota");
+    expect(result.error).toContain("Horní Lhota");
+    expect(f.entries).toHaveLength(0);
+  });
+
+  it("creates a chronicle in a named municipality", async () => {
+    const f = fakeContainer({ entries: [], memberOf: ["m1", "m2"] });
+    const tools = readingTools(context(f.container));
+    expect(
+      await call(tools, "create_chronicle", {
+        year: 2024,
+        municipality: "Horní Lhota",
+      }),
+    ).toMatchObject({ ok: true, municipality: "Horní Lhota" });
+    expect(
+      await call(tools, "create_chronicle", { year: 2023, municipality: "m1" }),
+    ).toMatchObject({ ok: true, municipality: "Dolní Lhota" });
+    expect(f.entries.map((e) => [e.year, e.municipalityId])).toEqual([
+      [2024, "m2"],
+      [2023, "m1"],
+    ]);
+  });
+
+  it("refuses a municipality the user does not belong to", async () => {
+    const f = fakeContainer({ entries: [] });
+    const result = await call(
+      readingTools(context(f.container)),
+      "create_chronicle",
+      { year: 2024, municipality: "Horní Lhota" },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Dolní Lhota");
+    expect(f.entries).toHaveLength(0);
   });
 });

@@ -13,7 +13,11 @@ import { contentVersion } from "@/lib/content-version";
 import { getSection, listSections } from "@/lib/markdown-sections";
 import { loadOwnChronicle } from "./chronicle-access";
 import { runAiSdkTool } from "./run-ai-sdk-tool";
-import type { McpContext, McpToolDef } from "./mcp-context";
+import {
+  NO_MUNICIPALITY,
+  type McpContext,
+  type McpToolDef,
+} from "./mcp-context";
 
 /**
  * Claude Code shows at most ~25k tokens of one tool result, so the big
@@ -51,53 +55,101 @@ const chronicleId = z
 export function readingTools(ctx: McpContext): McpToolDef[] {
   const { container: c } = ctx;
 
+  /** The user's municipalities, oldest membership first. */
+  const myMunicipalities = async () => {
+    const ids = await c.municipalityMemberRepository.findMunicipalityIds(
+      ctx.userId,
+    );
+    const found = await c.municipalityRepository.findByIds(ids);
+    return ids.flatMap((id) => found.filter((m) => m.id === id));
+  };
+
   return [
     {
       name: "list_chronicles",
       description:
-        "Lists the chronicles of the user's municipality (one per year as a rule).",
+        "Lists the chronicles of all the user's municipalities (one per year and municipality as a rule).",
       inputSchema: {},
       handler: async () => {
-        const entries = await c.chronicleEntryRepository.findByMunicipality(
-          ctx.municipalityId,
+        const municipalities = await myMunicipalities();
+        if (municipalities.length === 0) {
+          return { chronicles: [], note: NO_MUNICIPALITY };
+        }
+        const lists = await Promise.all(
+          municipalities.map(async (m) =>
+            (await c.chronicleEntryRepository.findByMunicipality(m.id)).map(
+              (e) => ({
+                chronicleId: e.id,
+                year: e.year,
+                title: e.title,
+                municipality: m.name,
+                status: e.status,
+                characters: e.content?.length ?? 0,
+              }),
+            ),
+          ),
         );
-        return {
-          chronicles: entries.map((e) => ({
-            chronicleId: e.id,
-            year: e.year,
-            title: e.title,
-            status: e.status,
-            characters: e.content?.length ?? 0,
-          })),
-        };
+        return { chronicles: lists.flat() };
       },
     },
     {
       name: "create_chronicle",
       description:
-        "Creates an empty chronicle for a year. Only after the user agreed, and only when list_chronicles has none for that year.",
+        "Creates an empty chronicle for a year. Only after the user agreed, and only when list_chronicles has none for that year and municipality. When the user has more than one municipality, name it (its name as list_chronicles shows it).",
       inputSchema: {
         year: z
           .number()
           .int()
           .min(1900)
           .max(new Date().getFullYear() + 1),
+        municipality: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            "Name of one of the user's municipalities; needed when there are several.",
+          ),
       },
-      handler: async ({ year }: { year: number }) => {
+      handler: async ({
+        year,
+        municipality: wanted,
+      }: {
+        year: number;
+        municipality?: string;
+      }) => {
+        const municipalities = await myMunicipalities();
+        if (municipalities.length === 0) {
+          return { ok: false, error: NO_MUNICIPALITY };
+        }
+        const names = municipalities.map((m) => m.name).join(", ");
+        const target = wanted
+          ? municipalities.find(
+              (m) => m.id === wanted || m.name === wanted.trim(),
+            )
+          : municipalities.length === 1
+            ? municipalities[0]
+            : undefined;
+        if (!target) {
+          return {
+            ok: false,
+            error: wanted
+              ? `Obec „${wanted}“ mezi vašimi obcemi není. Vaše obce: ${names}.`
+              : `Pro kterou obec kroniku založit? Vaše obce: ${names}.`,
+          };
+        }
         const existing = (
-          await c.chronicleEntryRepository.findByMunicipality(
-            ctx.municipalityId,
-          )
+          await c.chronicleEntryRepository.findByMunicipality(target.id)
         ).find((e) => e.year === year);
         if (existing) {
           return {
             ok: false,
-            error: `Za rok ${year} už kronika je – otevřete ji (open_chronicle).`,
+            error: `Za rok ${year} už kronika obce ${target.name} je – otevřete ji (open_chronicle).`,
             chronicleId: existing.id,
           };
         }
         const entry = await createChronicle(c, {
-          municipalityId: ctx.municipalityId,
+          municipalityId: target.id,
           userId: ctx.userId,
           year,
         });
@@ -106,6 +158,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
           chronicleId: entry.id,
           year: entry.year,
           title: entry.title,
+          municipality: target.name,
         };
       },
     },
@@ -117,7 +170,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
       handler: async ({ chronicleId }: { chronicleId: string }) => {
         const entry = await loadOwnChronicle(ctx, chronicleId);
         const municipality = await c.municipalityRepository.findById(
-          ctx.municipalityId,
+          entry.municipalityId,
         );
         const styleText = municipality?.chronicleStyleText ?? null;
         const content = entry.content ?? "";
@@ -162,7 +215,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "read_materials",
       description:
-        "Reads all materials of the chronicle year (items from ±2 years and undated ones), page by page. Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
+        "Reads all materials of the chronicle's municipality for its year (items from ±2 years and undated ones), page by page. Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
       inputSchema: {
         chronicleId,
         page: z.number().int().min(1).optional().describe("1-based, default 1"),
@@ -177,13 +230,13 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         const entry = await loadOwnChronicle(ctx, chronicleId);
         const items = await loadYearMaterials(
           c,
-          ctx.municipalityId,
+          entry.municipalityId,
           entry.year,
         );
         const result = paginateMaterials(items, page);
         if (page !== 1) return result;
         const completed = (
-          await c.uploadRepository.findByMunicipality(ctx.municipalityId)
+          await c.uploadRepository.findByMunicipality(entry.municipalityId)
         )
           .filter((u) => u.status === "completed")
           .sort(
@@ -260,7 +313,9 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
       },
       handler: async (input: { uploadId: string; query?: string }) => {
         return runAiSdkTool(
-          createReadUploadTool(c, () => ctx.municipalityId),
+          createReadUploadTool(c, (municipalityId) =>
+            c.municipalityMemberRepository.isMember(ctx.userId, municipalityId),
+          ),
           input,
         );
       },
