@@ -3,7 +3,7 @@ import type { ChronicleEntry } from "@/domain/entities";
 import { appendActionNote } from "@/application/chat/external-conversation";
 import { ensurePreparation } from "@/application/chronicle/preparation";
 import {
-  describeTemplate,
+  saveMunicipalityTemplate,
   templateInputSchema,
   templateToStyleText,
   type TemplateInput,
@@ -197,27 +197,23 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
         const entry = input.chronicleId
           ? await loadOwnChronicle(ctx, input.chronicleId)
           : null;
-        const municipality = await c.municipalityRepository.findById(
+        const saved = await saveMunicipalityTemplate(
+          c,
           ctx.municipalityId,
+          templateToStyleText(input.template),
+          input.replaceExisting,
         );
-        if (
-          municipality?.chronicleStyleText?.trim() &&
-          !input.replaceExisting
-        ) {
+        if (!saved.ok) {
           return {
             ok: false as const,
             error:
               "Obec už vzor má. Zeptejte se uživatele, jestli ho nahradit, a pak pošlete replaceExisting: true.",
           };
         }
-        const styleText = templateToStyleText(input.template);
-        await c.municipalityRepository.update(ctx.municipalityId, {
-          chronicleStyleText: styleText,
-        });
         if (entry) await note(entry.id, "Uložen vzor kroniky");
         return {
           ok: true as const,
-          chapters: describeTemplate(styleText).chapters.map((ch) => ch.name),
+          chapters: saved.template.chapters.map((ch) => ch.name),
         };
       },
     },

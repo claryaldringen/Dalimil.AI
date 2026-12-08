@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MunicipalityRepository } from "@/domain/repositories";
 import {
   DEFAULT_CHRONICLE_SECTIONS,
   resolveSections,
@@ -85,4 +86,59 @@ export function templateChapters(styleText: string | null): OutlineChapter[] {
       ? { children: section.children.map((c) => ({ heading: c.name })) }
       : {}),
   }));
+}
+
+/**
+ * Saves a template (StyleProfile JSON) as the municipality's. An existing one
+ * is replaced only with `replaceExisting`; each caller words the refusal.
+ */
+export async function saveMunicipalityTemplate(
+  deps: {
+    municipalityRepository: Pick<MunicipalityRepository, "findById" | "update">;
+  },
+  municipalityId: string,
+  styleText: string,
+  replaceExisting: boolean,
+): Promise<
+  | { ok: true; template: TemplateDescription }
+  | { ok: false; reason: "template-exists" }
+> {
+  const municipality =
+    await deps.municipalityRepository.findById(municipalityId);
+  if (municipality?.chronicleStyleText?.trim() && !replaceExisting) {
+    return { ok: false, reason: "template-exists" };
+  }
+  await deps.municipalityRepository.update(municipalityId, {
+    chronicleStyleText: styleText,
+  });
+  return { ok: true, template: describeTemplate(styleText) };
+}
+
+const STYLE_LABELS: Array<[keyof NonNullable<StyleProfile["style"]>, string]> =
+  [
+    ["tone", "Tón"],
+    ["person", "Osoba"],
+    ["tense", "Čas"],
+    ["paragraphStyle", "Odstavce"],
+    ["voice", "Hlas"],
+    ["czechFeatures", "Jazyk"],
+    ["formality", "Formálnost (1–5)"],
+    ["detailLevel", "Podrobnost (1–5)"],
+  ];
+
+/** One line about the template's style, for Dalimil to show; "" for none. */
+export function summarizeStyle(styleText: string | null): string {
+  const trimmed = styleText?.trim();
+  if (!trimmed) return "";
+  if (!trimmed.startsWith("{")) return trimmed.slice(0, 300);
+  try {
+    const style = (JSON.parse(trimmed) as StyleProfile).style ?? {};
+    return STYLE_LABELS.filter(
+      ([key]) => style[key] !== undefined && style[key] !== "",
+    )
+      .map(([key, label]) => `${label}: ${style[key]}`)
+      .join("; ");
+  } catch {
+    return "";
+  }
 }

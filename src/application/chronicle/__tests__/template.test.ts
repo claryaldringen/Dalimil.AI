@@ -1,10 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_CHRONICLE_SECTIONS,
   resolveSections,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import {
   describeTemplate,
+  saveMunicipalityTemplate,
+  summarizeStyle,
   templateChapters,
   templateInputSchema,
   templateToStyleText,
@@ -143,5 +145,50 @@ describe("templateChapters", () => {
     expect(templateChapters(styleText)[1].children).toEqual([
       { heading: "Mateřská škola" },
     ]);
+  });
+});
+
+describe("summarizeStyle", () => {
+  it("names the style fields", () => {
+    expect(
+      summarizeStyle(
+        JSON.stringify({ style: { tone: "věcný", person: "třetí osoba" } }),
+      ),
+    ).toBe("Tón: věcný; Osoba: třetí osoba");
+    expect(summarizeStyle(null)).toBe("");
+  });
+});
+
+describe("saveMunicipalityTemplate", () => {
+  const repo = (styleText: string | null) => ({
+    findById: vi.fn(async () => ({ id: "m1", chronicleStyleText: styleText })),
+    update: vi.fn(async () => ({})),
+  });
+
+  it("refuses to overwrite without replaceExisting", async () => {
+    const municipalityRepository = repo("{}");
+    const r = await saveMunicipalityTemplate(
+      { municipalityRepository } as never,
+      "m1",
+      templateToStyleText(template),
+      false,
+    );
+    expect(r).toEqual({ ok: false, reason: "template-exists" });
+    expect(municipalityRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("saves the template and describes it", async () => {
+    const municipalityRepository = repo(null);
+    const styleText = templateToStyleText(template);
+    const r = await saveMunicipalityTemplate(
+      { municipalityRepository } as never,
+      "m1",
+      styleText,
+      false,
+    );
+    expect(municipalityRepository.update).toHaveBeenCalledWith("m1", {
+      chronicleStyleText: styleText,
+    });
+    expect(r.ok && r.template.chapters[0].name).toBe("Úvod");
   });
 });

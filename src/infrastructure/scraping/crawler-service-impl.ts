@@ -37,6 +37,8 @@ const BINARY_EXTENSIONS = [
 ];
 
 const MAX_REDIRECTS = 5;
+/** Largest file fetchFile downloads (an older chronicle can be a big PDF). */
+export const MAX_FILE_BYTES = 30 * 1024 * 1024;
 
 // Query params that are safe to strip (tracking, sessions, UI state)
 const STRIP_PARAMS = new Set([
@@ -88,16 +90,22 @@ export class CrawlerServiceImpl implements CrawlerService {
    * Fetches a public address and follows redirects itself, so that no hop
    * reaches a local or private address (the server's own network).
    */
-  private async fetchPublic(url: string): Promise<Response | null> {
+  private async fetchPublic(
+    url: string,
+    options: { accept: string; timeoutMs: number } = {
+      accept: "text/html",
+      timeoutMs: 10_000,
+    },
+  ): Promise<Response | null> {
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (isPrivateUrl(current)) return null;
       const response = await fetch(current, {
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(options.timeoutMs),
         redirect: "manual",
         headers: {
           "User-Agent": "DalimilAI-Crawler/1.0",
-          Accept: "text/html",
+          Accept: options.accept,
         },
       });
       const location = response.headers.get("location");
@@ -107,6 +115,41 @@ export class CrawlerServiceImpl implements CrawlerService {
       current = new URL(location, current).href;
     }
     return null;
+  }
+
+  async fetchFile(
+    url: string,
+  ): Promise<{ buffer: Buffer; mimeType: string } | null> {
+    try {
+      const response = await this.fetchPublic(url, {
+        accept: "*/*",
+        timeoutMs: 60_000,
+      });
+      if (!response?.ok || !response.body) return null;
+      const length = Number(response.headers.get("content-length") ?? 0);
+      if (length > MAX_FILE_BYTES) return null;
+
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MAX_FILE_BYTES) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+      const mimeType = (response.headers.get("content-type") ?? "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      return { buffer: Buffer.concat(chunks), mimeType };
+    } catch {
+      return null;
+    }
   }
 
   computeHash(content: string): string {

@@ -55,3 +55,59 @@ describe("CrawlerServiceImpl.fetchPage", () => {
     );
   });
 });
+
+describe("CrawlerServiceImpl.fetchFile", () => {
+  it("refuses a private address without fetching", async () => {
+    const fetchMock = vi.fn(async () => new Response("x"));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(
+      await new CrawlerServiceImpl().fetchFile("http://169.254.169.254/x.pdf"),
+    ).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file over the size limit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("x", {
+            headers: {
+              "content-type": "application/pdf",
+              "content-length": String(40 * 1024 * 1024),
+            },
+          }),
+      ),
+    );
+    expect(
+      await new CrawlerServiceImpl().fetchFile("https://www.obec.cz/k.pdf"),
+    ).toBeNull();
+  });
+
+  it("returns the bytes and the type without parameters", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(new Uint8Array([37, 80, 68, 70]), {
+            headers: { "content-type": "application/pdf; charset=binary" },
+          }),
+      ),
+    );
+    const file = await new CrawlerServiceImpl().fetchFile(
+      "https://www.obec.cz/k.pdf",
+    );
+    expect(file?.mimeType).toBe("application/pdf");
+    expect([...file!.buffer]).toEqual([37, 80, 68, 70]);
+  });
+
+  it("refuses an error answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("nenalezeno", { status: 404 })),
+    );
+    expect(
+      await new CrawlerServiceImpl().fetchFile("https://www.obec.cz/k.pdf"),
+    ).toBeNull();
+  });
+});
