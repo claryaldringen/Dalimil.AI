@@ -13,6 +13,7 @@ export type {
 export type { MunicipalitySource } from "./municipality-source";
 export type { Upload, UploadStatus, UploadProcessingStep } from "./upload";
 export type { Invite } from "./invite";
+export type { ApiToken } from "./api-token";
 export type {
   ChroniclePreparation,
   SectionCoverage,

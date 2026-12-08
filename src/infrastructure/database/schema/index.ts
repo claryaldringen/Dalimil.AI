@@ -13,5 +13,6 @@ export { municipalitySources } from "./municipality-sources";
 export { sessions, verificationTokens, accounts } from "./auth";
 export { uploads } from "./uploads";
 export { invites } from "./invites";
+export { apiTokens } from "./api-tokens";
 export { chronicleMessages } from "./chronicle-messages";
 export { setupMessages } from "./setup-messages";

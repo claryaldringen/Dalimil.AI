@@ -20,6 +20,7 @@ import { ContentExtractorServiceImpl } from "@/infrastructure/scraping/content-e
 import { CategorizerServiceImpl } from "@/infrastructure/ai/categorizer-service-impl";
 import { UploadRepositoryImpl } from "@/infrastructure/database/repositories/upload-repository-impl";
 import { InviteRepositoryImpl } from "@/infrastructure/database/repositories/invite-repository-impl";
+import { ApiTokenRepositoryImpl } from "@/infrastructure/database/repositories/api-token-repository-impl";
 import { LocalFileStorageService } from "@/infrastructure/storage/local-file-storage-service";
 import { DocumentExtractorServiceImpl } from "@/infrastructure/document/document-extractor-service-impl";
 import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-processor-service-impl";
@@ -43,6 +44,7 @@ import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-it
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { UploadRepository } from "@/domain/repositories/upload-repository";
 import type { InviteRepository } from "@/domain/repositories/invite-repository";
+import type { ApiTokenRepository } from "@/domain/repositories/api-token-repository";
 import type { ChroniclePreparationRepository } from "@/domain/repositories/chronicle-preparation-repository";
 import type { ChronicleMessageRepository } from "@/domain/repositories/chronicle-message-repository";
 import type { SetupMessageRepository } from "@/domain/repositories/setup-message-repository";
@@ -80,6 +82,7 @@ export interface Container {
   municipalitySourceRepository: MunicipalitySourceRepository;
   uploadRepository: UploadRepository;
   inviteRepository: InviteRepository;
+  apiTokenRepository: ApiTokenRepository;
   chroniclePreparationRepository: ChroniclePreparationRepository;
   chronicleMessageRepository: ChronicleMessageRepository;
   setupMessageRepository: SetupMessageRepository;
@@ -120,6 +123,7 @@ export function getContainer(): Container {
       municipalitySourceRepository: new MunicipalitySourceRepositoryImpl(db),
       uploadRepository: new UploadRepositoryImpl(db),
       inviteRepository: new InviteRepositoryImpl(db),
+      apiTokenRepository: new ApiTokenRepositoryImpl(db),
       chroniclePreparationRepository: new ChroniclePreparationRepositoryImpl(
         db,
       ),
