@@ -20,6 +20,11 @@ ANTHROPIC_API_KEY= OPENAI_API_KEY= SIMULATE_MODELS=1 yarn dev
 The empty keys make a real call impossible even if something bypasses the
 registry.
 
+Restart the dev server after changing a service the DI container creates
+(`src/container/index.ts`): the container is built once per server process,
+so hot reload keeps the old service instance (a website search without its
+trail was one symptom).
+
 ## Answer the requests
 
 The Claude Code session that runs the dev server watches

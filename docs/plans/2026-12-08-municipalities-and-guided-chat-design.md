@@ -1,7 +1,10 @@
 # Municipalities as projects and a guided Dalimil – design
 
-Status: decided in conversation with Martin on 2026-12-08; Martin said "až to
-postavíš, vyzkoušíme to" (build it, then we try it). Calls marked _(my call)_
+Status: implemented on 2026-12-08 (plan
+`2026-12-08-municipalities-and-guided-chat-plan.md`) and run end to end on
+simulated models; ready for Martin to try. Decided in conversation with Martin
+on 2026-12-08; Martin said "až to postavíš, vyzkoušíme to" (build it, then we
+try it). Calls marked _(my call)_
 were not discussed and are open to correction. Builds on
 `2026-12-07-chat-workspace-design.md`, `2026-12-07-chat-onboarding-design.md`
 and `2026-12-08-chronicle-workflow-design.md`; where this document differs,
