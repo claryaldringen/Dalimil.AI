@@ -45,7 +45,6 @@ const providers: Provider[] = [
         id: user.id,
         email: user.email,
         name: user.name,
-        municipalityId: user.municipalityId,
         onboardingCompleted: user.onboardingCompleted,
       };
     },
@@ -98,18 +97,16 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (user) {
         if (account?.provider === "credentials") {
           // Credentials provider — user object already has custom fields
-          token.municipalityId = user.municipalityId;
           token.onboardingCompleted = user.onboardingCompleted;
         } else if (token.sub) {
           // OAuth provider — DrizzleAdapter creates the user but doesn't set custom fields
-          // Fetch from DB to get municipalityId, onboardingCompleted
+          // Fetch from DB to get onboardingCompleted
           const [dbUser] = await db
             .select()
             .from(users)
             .where(eq(users.id, token.sub))
             .limit(1);
           if (dbUser) {
-            token.municipalityId = dbUser.municipalityId;
             token.onboardingCompleted = dbUser.onboardingCompleted;
           }
         }
@@ -122,7 +119,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           .where(eq(users.id, token.sub))
           .limit(1);
         if (fresh) {
-          token.municipalityId = fresh.municipalityId;
           token.onboardingCompleted = fresh.onboardingCompleted;
         }
       }
@@ -131,8 +127,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.sub!;
-        session.user.municipalityId =
-          (token.municipalityId as string | null) ?? null;
         session.user.onboardingCompleted =
           (token.onboardingCompleted as boolean) ?? false;
       }

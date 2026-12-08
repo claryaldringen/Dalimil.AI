@@ -3,7 +3,7 @@ import { getContainer } from "@/container";
 import { loadChronicleConversation } from "@/application/use-cases/run-chronicle-chat";
 import { ChronicleWorkspace } from "@/components/workspace/chronicle-workspace";
 import { requireChronicleAccess } from "@/application/access/require-member";
-import { EXPIRED_LOGIN, getCurrentUser } from "../../require-municipality";
+import { EXPIRED_LOGIN, getCurrentUser } from "../../current-user";
 
 export default async function ChroniclePage({
   params,

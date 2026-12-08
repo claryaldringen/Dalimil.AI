@@ -17,7 +17,7 @@ import {
   plainMunicipalityName,
   sameMunicipalityName,
 } from "@/lib/municipality-name";
-import { completeOnboarding } from "@/application/use-cases/complete-onboarding";
+import { addMunicipalityForUser } from "@/application/use-cases/add-municipality-for-user";
 import { createChronicle } from "@/application/use-cases/create-chronicle";
 import { startMunicipalityBackgroundWork } from "@/application/use-cases/start-municipality-background-work";
 import { createReadUploadTool } from "./read-upload-tool";
@@ -179,22 +179,25 @@ export function buildSetupChatTools(ctx: SetupChatToolContext): ToolSet {
               error: `This IČO belongs to ${record.name}, not ${name}.`,
             };
           }
-          const municipalityId = await completeOnboarding(
+          const { municipalityId } = await addMunicipalityForUser(
             c,
             ctx.userId,
-            state.municipalityId,
             {
-              municipality: {
-                ico: record.ico,
-                name: record.name,
-                region: record.region,
-                district: record.district,
-                address: record.address,
-              },
-              websiteUrl: null,
-              selectedNews: [],
+              ico: record.ico,
+              name: record.name,
+              region: record.region,
+              district: record.district,
+              address: record.address,
             },
           );
+          // A different municipality confirmed in the same conversation
+          // replaces the earlier one.
+          if (state.municipalityId && state.municipalityId !== municipalityId) {
+            await c.municipalityMemberRepository.remove(
+              ctx.userId,
+              state.municipalityId,
+            );
+          }
           state.municipalityId = municipalityId;
           emit(ctx, {
             kind: "municipality-confirmed",

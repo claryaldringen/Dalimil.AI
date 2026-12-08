@@ -1,6 +1,6 @@
 export { createEntry } from "./create-entry";
 export { approveEntry } from "./approve-entry";
-export { completeOnboarding } from "./complete-onboarding";
+export { addMunicipalityForUser } from "./add-municipality-for-user";
 export { startCrawl } from "./start-crawl";
 export { executeCrawl } from "./execute-crawl";
 export { getCrawlStatus } from "./get-crawl-status";

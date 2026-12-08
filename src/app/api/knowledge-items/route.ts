@@ -1,3 +1,4 @@
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
@@ -9,11 +10,12 @@ export async function GET(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const { searchParams } = new URL(request.url);
@@ -25,7 +27,7 @@ export async function GET(request: Request) {
 
   const container = getContainer();
   const items = await container.knowledgeItemRepository.findByMunicipality(
-    session.user.municipalityId,
+    municipalityId,
     {
       type: (type as KnowledgeItemType) ?? undefined,
       sourceType: sourceType ?? undefined,
@@ -48,11 +50,12 @@ export async function POST(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   let body;
@@ -77,7 +80,7 @@ export async function POST(request: Request) {
 
   const container = getContainer();
   const item = await container.knowledgeItemRepository.create({
-    municipalityId: session.user.municipalityId,
+    municipalityId: municipalityId,
     title,
     content: content ?? null,
     type,

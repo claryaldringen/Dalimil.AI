@@ -2,7 +2,6 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import type { UIMessage } from "ai";
 import { cn } from "@/lib/utils";
 import {
@@ -62,7 +61,6 @@ export function SetupWorkspace({
   initialMunicipality: SetupMunicipality | null;
 }) {
   const router = useRouter();
-  const { update } = useSession();
   const { refresh } = useChronicleList();
   const [municipality, setMunicipality] = useState(initialMunicipality);
   const [mobileView, setMobileView] = useState<MobileView>("chat");
@@ -75,9 +73,8 @@ export function SetupWorkspace({
       switch (event.kind) {
         case "municipality-confirmed":
           setMunicipality({ ...event.municipality, websiteUrl: null });
-          // The session must know the municipality for uploads and the
-          // chronicle pages; the layout shows its name.
-          void update().then(() => router.refresh());
+          // The layout shows the municipality's name.
+          router.refresh();
           break;
         case "website-set":
           setMunicipality((m) =>
@@ -89,7 +86,7 @@ export function SetupWorkspace({
           break;
       }
     },
-    [router, update],
+    [router],
   );
 
   const handleTurnFinished = useCallback(() => {

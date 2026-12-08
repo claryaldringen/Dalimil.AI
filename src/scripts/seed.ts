@@ -63,13 +63,19 @@ async function seed() {
 
   // Create user
   const hashedPassword = await bcrypt.hash(password, 12);
-  await db.insert(schema.users).values({
-    name: "Test User",
-    email,
-    hashedPassword,
-    municipalityId: municipality.id,
-    onboardingCompleted: true,
-  });
+  const [user] = await db
+    .insert(schema.users)
+    .values({
+      name: "Test User",
+      email,
+      hashedPassword,
+      onboardingCompleted: true,
+    })
+    .returning();
+  await db
+    .insert(schema.municipalityMembers)
+    .values({ userId: user.id, municipalityId: municipality.id })
+    .onConflictDoNothing();
 
   console.log(`Created user: ${email} / ${password}`);
   process.exit(0);

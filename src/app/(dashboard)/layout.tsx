@@ -3,14 +3,10 @@ import { SessionProvider } from "next-auth/react";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { AppSidebar } from "@/components/workspace/app-sidebar";
 import { ChronicleListProvider } from "@/components/workspace/chronicle-list-context";
-import { SessionSync } from "@/components/workspace/session-sync";
-import {
-  EXPIRED_LOGIN,
-  getCurrentUser,
-  getSetupOpen,
-} from "./require-municipality";
+import { EXPIRED_LOGIN, getCurrentUser, getSetupOpen } from "./current-user";
 
 export default async function DashboardLayout({
   children,
@@ -23,7 +19,7 @@ export default async function DashboardLayout({
   if (!user) redirect(EXPIRED_LOGIN);
 
   const container = getContainer();
-  const municipalityId = user.municipalityId;
+  const municipalityId = await firstMunicipalityId(container, user.id);
   const [municipality, chronicles, setupOpen] = municipalityId
     ? await Promise.all([
         container.municipalityRepository.findById(municipalityId),
@@ -34,7 +30,6 @@ export default async function DashboardLayout({
 
   return (
     <SessionProvider session={session}>
-      <SessionSync municipalityId={municipalityId} />
       <ChronicleListProvider initialChronicles={chronicles}>
         <div className="flex h-dvh overflow-hidden">
           <AppSidebar

@@ -1,3 +1,4 @@
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/infrastructure/auth/auth";
@@ -15,18 +16,25 @@ export async function PATCH(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const { id } = await params;
   const container = getContainer();
   const existing = await container.userRepository.findById(id);
 
-  if (!existing || existing.municipalityId !== session.user.municipalityId) {
+  if (
+    !existing ||
+    !(await container.municipalityMemberRepository.isMember(
+      existing.id,
+      municipalityId,
+    ))
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -62,11 +70,12 @@ export async function DELETE(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const { id } = await params;
@@ -78,7 +87,13 @@ export async function DELETE(
   const container = getContainer();
   const existing = await container.userRepository.findById(id);
 
-  if (!existing || existing.municipalityId !== session.user.municipalityId) {
+  if (
+    !existing ||
+    !(await container.municipalityMemberRepository.isMember(
+      existing.id,
+      municipalityId,
+    ))
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

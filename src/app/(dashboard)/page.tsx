@@ -4,11 +4,7 @@ import { listChronicles } from "@/application/use-cases/list-chronicles";
 import { loadSetupConversation } from "@/application/use-cases/run-setup-chat";
 import { WelcomeEmptyState } from "@/components/workspace/welcome-empty-state";
 import { SetupWorkspace } from "@/components/workspace/setup-workspace";
-import {
-  EXPIRED_LOGIN,
-  getCurrentUser,
-  getSetupOpen,
-} from "./require-municipality";
+import { EXPIRED_LOGIN, getCurrentUser, getSetupOpen } from "./current-user";
 
 export default async function HomePage() {
   const user = await getCurrentUser();
@@ -16,10 +12,12 @@ export default async function HomePage() {
   const container = getContainer();
 
   if (await getSetupOpen()) {
+    const [municipalityId] =
+      await container.municipalityMemberRepository.findMunicipalityIds(user.id);
     const [messages, municipality] = await Promise.all([
       loadSetupConversation(container, user.id),
-      user.municipalityId
-        ? container.municipalityRepository.findById(user.municipalityId)
+      municipalityId
+        ? container.municipalityRepository.findById(municipalityId)
         : null,
     ]);
     return (
@@ -40,7 +38,6 @@ export default async function HomePage() {
     );
   }
 
-  if (!user.municipalityId) redirect(EXPIRED_LOGIN);
   const chronicles = await listChronicles(container, user.id);
   const latest = [...chronicles].sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt),

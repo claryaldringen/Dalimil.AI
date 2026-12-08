@@ -1,3 +1,4 @@
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
@@ -35,18 +36,19 @@ export async function DELETE(
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const { token } = await params;
   const container = getContainer();
   const invite = await container.inviteRepository.findByToken(token);
 
-  if (!invite || invite.municipalityId !== session.user.municipalityId) {
+  if (!invite || invite.municipalityId !== municipalityId) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

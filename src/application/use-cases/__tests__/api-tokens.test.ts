@@ -11,10 +11,7 @@ import {
 
 function fakeDeps() {
   const tokens: ApiToken[] = [];
-  const users: Partial<User>[] = [
-    { id: "u1", municipalityId: "m1" },
-    { id: "u2", municipalityId: "m2" },
-  ];
+  const users: Partial<User>[] = [{ id: "u1" }, { id: "u2" }];
   const touched: string[] = [];
   const deps = {
     apiTokenRepository: {

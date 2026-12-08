@@ -1,10 +1,10 @@
-import { requireMunicipalityId } from "../require-municipality";
+import { requireUser } from "../current-user";
 
-export default async function RequireMunicipalityLayout({
+export default async function ConnectLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  await requireMunicipalityId();
+  await requireUser();
   return children;
 }

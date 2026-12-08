@@ -6,6 +6,7 @@ import { createChronicleSchema } from "@/application/validators/chronicle-entry"
 import { createChronicle } from "@/application/use-cases/create-chronicle";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
 import { sessionMember, sessionUser } from "@/app/api/_lib/session";
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 
 export async function GET() {
   const user = await sessionUser();
@@ -46,10 +47,11 @@ export async function POST(request: Request) {
     );
   }
 
-  // Transitional: callers that do not send the municipality yet use the one
-  // in the session (removed with the old pages).
+  // Transitional: callers that do not send the municipality yet use the
+  // user's first one (removed with the old pages).
   const municipalityId =
-    target.data.municipalityId ?? session.user.municipalityId;
+    target.data.municipalityId ??
+    (await firstMunicipalityId(getContainer(), session.user.id));
   if (!municipalityId) {
     return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
   }

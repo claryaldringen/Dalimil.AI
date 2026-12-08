@@ -8,6 +8,7 @@ import {
 import { initiateUpload } from "@/application/use-cases/initiate-upload";
 import { processUpload } from "@/application/use-cases/process-upload";
 import { getUploads } from "@/application/use-cases/get-uploads";
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { sessionMember } from "@/app/api/_lib/session";
 
 export async function POST(request: Request) {
@@ -22,12 +23,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
   // Transitional: the old materials page sends no municipality and uses the
-  // one in the session (removed with that page).
+  // user's first one (removed with that page).
   const requested = formData.get("municipalityId");
   const municipalityId =
     typeof requested === "string" && requested
       ? requested
-      : session.user.municipalityId;
+      : await firstMunicipalityId(getContainer(), session.user.id);
   if (!municipalityId) {
     return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
   }
@@ -84,10 +85,10 @@ export async function GET(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  // Transitional fallback to the session's municipality, as in POST.
+  // Transitional fallback to the user's first municipality, as in POST.
   const municipalityId =
     new URL(request.url).searchParams.get("municipalityId") ??
-    session.user.municipalityId;
+    (await firstMunicipalityId(getContainer(), session.user.id));
   if (!municipalityId) {
     return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
   }

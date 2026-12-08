@@ -2,6 +2,7 @@ import type { Invite } from "@/domain/entities";
 import { DomainError } from "@/domain/errors";
 import type {
   InviteRepository,
+  MunicipalityMemberRepository,
   MunicipalityRepository,
   UserRepository,
 } from "@/domain/repositories";
@@ -49,6 +50,7 @@ export async function getInviteStatus(
 export interface RegisterUserDeps {
   userRepository: Pick<UserRepository, "findByEmail" | "create" | "delete">;
   inviteRepository: Pick<InviteRepository, "findByToken" | "claim">;
+  municipalityMemberRepository: Pick<MunicipalityMemberRepository, "add">;
   hashPassword: (password: string) => Promise<string>;
 }
 
@@ -87,7 +89,6 @@ export async function registerUser(
     name: input.name,
     email: input.email,
     hashedPassword: await deps.hashPassword(input.password),
-    municipalityId: invite?.municipalityId ?? null,
     onboardingCompleted: invite !== null,
   });
 
@@ -99,6 +100,7 @@ export async function registerUser(
       await deps.userRepository.delete(user.id);
       throw new RegistrationError(INVALID_INVITE, "INVALID_INVITE");
     }
+    await deps.municipalityMemberRepository.add(user.id, invite.municipalityId);
   }
 
   return { userId: user.id, joinedMunicipality: invite !== null };

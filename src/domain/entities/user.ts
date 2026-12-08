@@ -3,7 +3,6 @@ export interface User {
   email: string;
   name: string | null;
   hashedPassword: string | null;
-  municipalityId: string | null;
   onboardingCompleted: boolean;
   createdAt: Date;
   updatedAt: Date;

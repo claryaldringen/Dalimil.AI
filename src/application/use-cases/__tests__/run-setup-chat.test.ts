@@ -95,6 +95,7 @@ function fakeContainer(opts: {
     id: "user-1",
     municipalityId: opts.municipalityId ?? null,
   };
+  const memberOf = () => (user.municipalityId ? [user.municipalityId] : []);
   let setupStore: SetupUIMessage[] = opts.stored ?? [];
   const container = {
     userRepository: {
@@ -115,8 +116,19 @@ function fakeContainer(opts: {
             }
           : null,
       ),
-      create: vi.fn(async () => ({ id: "m1" })),
+      findByIds: vi.fn(async (ids: string[]) =>
+        ids.map((id) => ({ id, ico: "other" })),
+      ),
+      create: vi.fn(async () => {
+        user.municipalityId = "m1";
+        return { id: "m1" };
+      }),
       update: vi.fn(async () => ({})),
+    },
+    municipalityMemberRepository: {
+      findMunicipalityIds: vi.fn(async () => memberOf()),
+      add: vi.fn(async () => {}),
+      remove: vi.fn(async () => {}),
     },
     knowledgeItemRepository: { create: vi.fn() },
     aresService: {
@@ -405,9 +417,7 @@ describe("runSetupChat", () => {
 describe("isSetupOpen", () => {
   it("is open for a user without a municipality", async () => {
     const { container } = fakeContainer({});
-    expect(
-      await isSetupOpen(container, { id: "user-1", municipalityId: null }),
-    ).toBe(true);
+    expect(await isSetupOpen(container, "user-1")).toBe(true);
   });
 
   it("is closed once the municipality has a chronicle", async () => {
@@ -415,16 +425,12 @@ describe("isSetupOpen", () => {
       municipalityId: "m1",
       chronicles: 1,
     });
-    expect(
-      await isSetupOpen(container, { id: "user-1", municipalityId: "m1" }),
-    ).toBe(false);
+    expect(await isSetupOpen(container, "user-1")).toBe(false);
   });
 
   it("is closed for an invited user who never talked about setup", async () => {
     const { container } = fakeContainer({ municipalityId: "m1" });
-    expect(
-      await isSetupOpen(container, { id: "user-1", municipalityId: "m1" }),
-    ).toBe(false);
+    expect(await isSetupOpen(container, "user-1")).toBe(false);
   });
 
   it("stays open between confirming the municipality and the first chronicle", async () => {
@@ -434,8 +440,6 @@ describe("isSetupOpen", () => {
         { id: "u0", role: "user", parts: [{ type: "text", text: "Ano" }] },
       ],
     });
-    expect(
-      await isSetupOpen(container, { id: "user-1", municipalityId: "m1" }),
-    ).toBe(true);
+    expect(await isSetupOpen(container, "user-1")).toBe(true);
   });
 });

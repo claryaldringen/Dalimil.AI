@@ -1,10 +1,10 @@
-import { requireMunicipalityId } from "../require-municipality";
+import { requireFirstMunicipalityId } from "../current-user";
 
 export default async function RequireMunicipalityLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  await requireMunicipalityId();
+  await requireFirstMunicipalityId();
   return children;
 }

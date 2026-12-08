@@ -1,3 +1,4 @@
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/infrastructure/auth/auth";
@@ -31,17 +32,17 @@ export async function GET() {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const container = getContainer();
-  const municipality = await container.municipalityRepository.findById(
-    session.user.municipalityId,
-  );
+  const municipality =
+    await container.municipalityRepository.findById(municipalityId);
 
   if (!municipality) {
     return NextResponse.json(
@@ -61,11 +62,12 @@ export async function PATCH(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   let body;
@@ -97,7 +99,7 @@ export async function PATCH(request: Request) {
 
   const container = getContainer();
   const municipality = await container.municipalityRepository.update(
-    session.user.municipalityId,
+    municipalityId,
     updateData,
   );
 

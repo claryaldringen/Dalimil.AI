@@ -1,3 +1,4 @@
+import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { auth } from "@/infrastructure/auth/auth";
@@ -8,17 +9,17 @@ export async function GET() {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const container = getContainer();
-  const invites = await container.inviteRepository.findByMunicipality(
-    session.user.municipalityId,
-  );
+  const invites =
+    await container.inviteRepository.findByMunicipality(municipalityId);
 
   return NextResponse.json({ invites });
 }
@@ -28,11 +29,12 @@ export async function POST() {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.user.municipalityId) {
-    return NextResponse.json(
-      { error: "No municipality assigned" },
-      { status: 403 },
-    );
+  const municipalityId = await firstMunicipalityId(
+    getContainer(),
+    session.user.id,
+  );
+  if (!municipalityId) {
+    return NextResponse.json({ error: "Obec nenalezena" }, { status: 404 });
   }
 
   const token = randomBytes(16).toString("hex");
@@ -40,7 +42,7 @@ export async function POST() {
 
   const container = getContainer();
   const invite = await container.inviteRepository.create({
-    municipalityId: session.user.municipalityId,
+    municipalityId: municipalityId,
     token,
     createdBy: session.user.id,
     expiresAt,

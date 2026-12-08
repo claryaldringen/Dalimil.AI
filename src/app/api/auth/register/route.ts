@@ -44,6 +44,7 @@ export async function POST(request: Request) {
       {
         userRepository: container.userRepository,
         inviteRepository: container.inviteRepository,
+        municipalityMemberRepository: container.municipalityMemberRepository,
         hashPassword: (password) => bcrypt.hash(password, 12),
       },
       {

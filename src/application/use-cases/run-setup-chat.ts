@@ -78,19 +78,21 @@ export async function loadSetupConversation(
 export async function isSetupOpen(
   container: Pick<
     Container,
-    "chronicleEntryRepository" | "setupMessageRepository"
+    | "chronicleEntryRepository"
+    | "setupMessageRepository"
+    | "municipalityMemberRepository"
   >,
-  user: { id: string; municipalityId: string | null },
+  userId: string,
 ): Promise<boolean> {
-  if (!user.municipalityId) return true;
-  const chronicles =
-    await container.chronicleEntryRepository.findByMunicipality(
-      user.municipalityId,
-    );
-  if (chronicles.length > 0) return false;
-  const conversation = await container.setupMessageRepository.findByUser(
-    user.id,
+  const ids =
+    await container.municipalityMemberRepository.findMunicipalityIds(userId);
+  if (ids.length === 0) return true;
+  const chronicles = await Promise.all(
+    ids.map((id) => container.chronicleEntryRepository.findByMunicipality(id)),
   );
+  if (chronicles.some((list) => list.length > 0)) return false;
+  const conversation =
+    await container.setupMessageRepository.findByUser(userId);
   return conversation.length > 0;
 }
 
@@ -113,7 +115,7 @@ export async function runSetupChat(
   // conversation, so the database decides.
   const user = await container.userRepository.findById(input.userId);
   if (!user) throw new NotFoundError("User", input.userId);
-  if (!(await isSetupOpen(container, user))) throw new SetupClosedError();
+  if (!(await isSetupOpen(container, user.id))) throw new SetupClosedError();
 
   const history = await loadSetupConversation(container, user.id);
   const messages = mergeIncomingMessage(history, input.message, {
@@ -129,8 +131,10 @@ export async function runSetupChat(
     toStored(messages),
   );
 
-  const municipality = user.municipalityId
-    ? await container.municipalityRepository.findById(user.municipalityId)
+  const [municipalityId] =
+    await container.municipalityMemberRepository.findMunicipalityIds(user.id);
+  const municipality = municipalityId
+    ? await container.municipalityRepository.findById(municipalityId)
     : null;
   const system = buildSetupChatSystemPrompt({
     currentYear: new Date().getFullYear(),

@@ -50,6 +50,7 @@ function setup({
       findByToken: vi.fn(async () => storedInvite),
       claim: vi.fn(async () => claimSucceeds),
     },
+    municipalityMemberRepository: { add: vi.fn(async () => {}) },
     hashPassword: vi.fn(async (pw: string) => `hashed:${pw}`),
   };
   return { deps: deps as unknown as RegisterUserDeps, raw: deps, created };
@@ -68,10 +69,11 @@ describe("registerUser", () => {
       name: "Jana",
       email: "jana@obec.cz",
       hashedPassword: "hashed:tajneheslo",
-      municipalityId: null,
       onboardingCompleted: false,
     });
+    expect(created[0]).not.toHaveProperty("municipalityId");
     expect(raw.inviteRepository.findByToken).not.toHaveBeenCalled();
+    expect(raw.municipalityMemberRepository.add).not.toHaveBeenCalled();
   });
 
   it("rejects an email that is already registered", async () => {
@@ -83,17 +85,18 @@ describe("registerUser", () => {
     expect(raw.userRepository.create).not.toHaveBeenCalled();
   });
 
-  it("joins the inviting municipality and skips onboarding", async () => {
+  it("registering with an invitation makes the user a member of its municipality", async () => {
     const { deps, raw, created } = setup({ storedInvite: invite() });
 
     const result = await registerUser(deps, { ...input, inviteToken: "tok" });
 
     expect(result).toEqual({ userId: "user-1", joinedMunicipality: true });
-    expect(created[0]).toMatchObject({
-      municipalityId: "m-invited",
-      onboardingCompleted: true,
-    });
+    expect(created[0]).toMatchObject({ onboardingCompleted: true });
     expect(raw.inviteRepository.claim).toHaveBeenCalledWith("inv-1", "user-1");
+    expect(raw.municipalityMemberRepository.add).toHaveBeenCalledWith(
+      "user-1",
+      "m-invited",
+    );
   });
 
   it.each([
@@ -119,6 +122,7 @@ describe("registerUser", () => {
       registerUser(deps, { ...input, inviteToken: "tok" }),
     ).rejects.toMatchObject({ code: "INVALID_INVITE" });
     expect(raw.userRepository.delete).toHaveBeenCalledWith("user-1");
+    expect(raw.municipalityMemberRepository.add).not.toHaveBeenCalled();
   });
 });
 

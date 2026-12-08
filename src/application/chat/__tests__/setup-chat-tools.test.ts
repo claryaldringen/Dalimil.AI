@@ -51,6 +51,9 @@ function setup(municipalityId: string | null = null) {
     },
     municipalityRepository: {
       findById: vi.fn(async () => municipality),
+      findByIds: vi.fn(async (ids: string[]) =>
+        ids.includes("m1") ? [{ id: "m1", ico: KALISTE.ico }] : [],
+      ),
       create: vi.fn(async () => ({ id: "m1" })),
       update: vi.fn(async (_id: string, data: Record<string, unknown>) => {
         Object.assign(municipality, data);
@@ -58,6 +61,13 @@ function setup(municipalityId: string | null = null) {
       }),
     },
     userRepository: { update: vi.fn(async () => ({})) },
+    municipalityMemberRepository: {
+      findMunicipalityIds: vi.fn(async () =>
+        municipalityId ? [municipalityId] : [],
+      ),
+      add: vi.fn(async () => {}),
+      remove: vi.fn(async () => {}),
+    },
     knowledgeItemRepository: { create: vi.fn() },
     chronicleEntryRepository: {
       create: vi.fn(async (data: { year: number }) => ({ id: "e1", ...data })),
@@ -96,6 +106,20 @@ describe("setup chat tools", () => {
     expect((tools.requestLocation as any).execute).toBeUndefined();
   });
 
+  it("confirming a municipality in the setup chat adds it for the user", async () => {
+    const { tools, container, state } = setup();
+    await run(tools.confirmMunicipality, {
+      ico: "00248363",
+      name: "Kaliště",
+      district: "Pelhřimov",
+    });
+    expect(container.municipalityMemberRepository.add).toHaveBeenCalledWith(
+      "user-1",
+      "m1",
+    );
+    expect(state.municipalityId).toBe("m1");
+  });
+
   it("confirmMunicipality takes the data from ARES, not from the model", async () => {
     const { tools, container, written, state, scheduleBackground } = setup();
     const result = await run(tools.confirmMunicipality, {
@@ -114,9 +138,6 @@ describe("setup chat tools", () => {
         websiteUrl: null,
       }),
     );
-    expect(container.userRepository.update).toHaveBeenCalledWith("user-1", {
-      municipalityId: "m1",
-    });
     expect(state.municipalityId).toBe("m1");
     expect(written).toContainEqual(
       expect.objectContaining({
@@ -159,18 +180,16 @@ describe("setup chat tools", () => {
     expect(container.municipalityRepository.create).not.toHaveBeenCalled();
   });
 
-  it("confirming another municipality updates the same one", async () => {
-    const { tools, container } = setup("m1");
+  it("confirming the same municipality again reuses it", async () => {
+    const { tools, container, state } = setup("m1");
     await run(tools.confirmMunicipality, {
       ico: "00248363",
       name: "Obec Kaliště",
       district: "Pelhřimov",
     });
     expect(container.municipalityRepository.create).not.toHaveBeenCalled();
-    expect(container.municipalityRepository.update).toHaveBeenCalledWith(
-      "m1",
-      expect.objectContaining({ ico: "00248363", websiteUrl: null }),
-    );
+    expect(container.municipalityRepository.update).not.toHaveBeenCalled();
+    expect(state.municipalityId).toBe("m1");
   });
 
   it("setWebsite refuses private and non-http addresses", async () => {
