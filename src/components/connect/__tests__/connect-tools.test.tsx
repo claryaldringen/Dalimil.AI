@@ -103,6 +103,25 @@ describe("ConnectTools", () => {
     expect(await screen.findByText("Pracovní Mac")).toBeTruthy();
   });
 
+  it("gives the plugin the new token and the app address", async () => {
+    render(<ConnectTools appUrl={APP_URL} />);
+    expect(
+      screen.getByText(
+        `echo '{"token":"<token>","url":"${APP_URL}"}' | claude plugin configure dalimil@dalimil --values-stdin`,
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Název tokenu"), {
+      target: { value: "Pracovní Mac" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Vytvořit token" }));
+    expect(
+      await screen.findByText(
+        `echo '{"token":"dlm_NewToken1secret","url":"${APP_URL}"}' | claude plugin configure dalimil@dalimil --values-stdin`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Plugin se zeptá/)).toBeNull();
+  });
+
   it("does not show a token after reloading the list", async () => {
     render(<ConnectTools appUrl={APP_URL} />);
     await screen.findByText("Starý notebook");

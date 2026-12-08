@@ -192,8 +192,13 @@ export function ConnectTools({ appUrl }: { appUrl: string }) {
           <p className="text-sm">V terminálu spusťte:</p>
           <Command text={MARKETPLACE_COMMAND} />
           <Command text={INSTALL_COMMAND} />
+          <Command
+            text={`echo '${JSON.stringify({ token: tokenText, url: appUrl })}' | claude plugin configure dalimil@dalimil --values-stdin`}
+          />
           <p className="text-muted-foreground text-sm">
-            Plugin se zeptá na token a adresu aplikace: <code>{appUrl}</code>
+            Třetí příkaz uloží do pluginu token a adresu aplikace{" "}
+            <code>{appUrl}</code>. Token si nejdřív vytvořte výše – do příkazu
+            se doplní sám.
           </p>
         </CardContent>
       </Card>
