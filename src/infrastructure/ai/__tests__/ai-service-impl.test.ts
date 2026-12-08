@@ -40,9 +40,64 @@ const generateModel = new MockLanguageModelV3({
   }),
 });
 
-const languageModel = vi.fn((id: string) =>
-  id === "mock:plan" ? generateModel : streamModel,
-);
+const delta = (text: string) => [
+  { type: "stream-start" as const, warnings: [] },
+  { type: "text-start" as const, id: "t" },
+  { type: "text-delta" as const, id: "t", delta: text },
+];
+const finish = (unified: "stop" | "error" | "length") => ({
+  type: "finish" as const,
+  usage,
+  finishReason: { unified, raw: undefined },
+});
+
+/** The provider reports an error mid-stream (e.g. overloaded). */
+const errorPartModel = new MockLanguageModelV3({
+  doStream: async () => ({
+    stream: simulateReadableStream({
+      chunks: [
+        ...delta("# Úvod\n\nK 1. lednu měla"),
+        { type: "error" as const, error: { type: "overloaded_error" } },
+        finish("error"),
+      ],
+    }),
+  }),
+});
+
+/** The connection to the provider breaks after some text. */
+const brokenModel = new MockLanguageModelV3({
+  doStream: async () => ({
+    stream: new ReadableStream({
+      start(controller) {
+        for (const chunk of delta("# Úvod\n\nK 1. lednu měla")) {
+          controller.enqueue(chunk);
+        }
+        setTimeout(() => controller.error(new Error("socket hang up")), 10);
+      },
+    }),
+  }),
+});
+
+/** The chapter hit the output token limit. */
+const lengthModel = new MockLanguageModelV3({
+  doStream: async () => ({
+    stream: simulateReadableStream({
+      chunks: [
+        ...delta("# Úvod\n\nK 1. lednu měla"),
+        { type: "text-end" as const, id: "t" },
+        finish("length"),
+      ],
+    }),
+  }),
+});
+
+const models: Record<string, MockLanguageModelV3> = {
+  "mock:plan": generateModel,
+  "mock:error-part": errorPartModel,
+  "mock:broken": brokenModel,
+  "mock:length": lengthModel,
+};
+const languageModel = vi.fn((id: string) => models[id] ?? streamModel);
 vi.mock("@/infrastructure/ai/provider-registry", () => ({
   registry: { languageModel },
 }));
@@ -70,6 +125,38 @@ describe("AiServiceImpl", () => {
     expect(first.providerOptions).toEqual({
       anthropic: { cacheControl: { type: "ephemeral" } },
     });
+  });
+
+  /** Reads a chapter the way the writer does; fails instead of hanging. */
+  async function readChapter(modelId: string): Promise<string> {
+    const { textStream, finalResult } = new AiServiceImpl().streamChapter(
+      modelId,
+      { ...prefix, outline: [], currentText: "", chapter: "Úvod" },
+    );
+    const settled = (async () => {
+      try {
+        for await (const chunk of textStream) void chunk;
+      } catch {
+        // The final result carries the error.
+      }
+      return (await finalResult).content;
+    })();
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("did not settle")), 2000),
+    );
+    return Promise.race([settled, timeout]);
+  }
+
+  it("streamChapter rejects a chapter the provider broke off with an error", async () => {
+    await expect(readChapter("mock:error-part")).rejects.toThrow();
+  });
+
+  it("streamChapter rejects, without hanging, when the connection breaks", async () => {
+    await expect(readChapter("mock:broken")).rejects.toThrow(/socket hang up/);
+  });
+
+  it("streamChapter rejects a chapter cut off at the output limit", async () => {
+    await expect(readChapter("mock:length")).rejects.toThrow(/nedopsal/);
   });
 
   it("planChronicle returns the model's plan", async () => {
