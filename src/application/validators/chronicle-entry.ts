@@ -25,6 +25,8 @@ export const updateEntrySchema = z.object({
   period: z.string().max(100).optional(),
   status: z.enum(["draft", "review", "approved", "published"]).optional(),
   generatingStatus: z.enum(["generating", "failed"]).nullable().optional(),
+  /** `contentVersion` of the text the change is based on. */
+  baseVersion: z.string().max(32).optional(),
 });
 export type UpdateEntryInput = z.infer<typeof updateEntrySchema>;
 

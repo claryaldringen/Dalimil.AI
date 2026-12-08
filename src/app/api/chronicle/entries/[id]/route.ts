@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { updateEntrySchema } from "@/application/validators/chronicle-entry";
+import { contentVersion } from "@/lib/content-version";
 
 export async function GET(
   _request: Request,
@@ -68,10 +69,20 @@ export async function PATCH(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const entry = await container.chronicleEntryRepository.update(
-    id,
-    parsed.data,
-  );
+  const { baseVersion, ...changes } = parsed.data;
+  // Never save over text that was changed elsewhere (another tab, Claude Code).
+  if (
+    changes.content !== undefined &&
+    baseVersion !== undefined &&
+    baseVersion !== contentVersion(existing.content)
+  ) {
+    return NextResponse.json(
+      { error: "Kronika se mezitím změnila.", entry: existing },
+      { status: 409 },
+    );
+  }
+
+  const entry = await container.chronicleEntryRepository.update(id, changes);
   return NextResponse.json({ entry });
 }
 

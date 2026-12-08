@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { contentVersion } from "@/lib/content-version";
 import {
   Dialog,
   DialogContent,
@@ -66,12 +67,23 @@ interface ChronicleDocumentProps {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+/** The text was changed elsewhere since this tab last saved it. */
+class ContentConflictError extends Error {
+  constructor(readonly serverContent: string) {
+    super("content conflict");
+  }
+}
+
 async function patchEntry(id: string, body: Record<string, unknown>) {
   const res = await fetch(`/api/chronicle/entries/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.status === 409) {
+    const data = await res.json().catch(() => null);
+    throw new ContentConflictError(data?.entry?.content ?? "");
+  }
   if (!res.ok) throw new Error("save failed");
 }
 
@@ -144,6 +156,12 @@ export function ChronicleDocument({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const lastSaved = useRef(entry.content);
+  // Text saved elsewhere (another tab, Claude Code) while this tab had edits.
+  const [conflict, setConflict] = useState<{ serverContent: string } | null>(
+    null,
+  );
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   // Text changed elsewhere (by the AI): show it, dropping the local copy.
   useEffect(() => {
@@ -155,30 +173,83 @@ export function ChronicleDocument({
 
   useEffect(() => setTitle(entry.title), [entry.title]);
 
-  const saveContent = async (content: string) => {
-    if (content === lastSaved.current) return;
+  const saveContent = async (content: string): Promise<boolean> => {
+    if (content === lastSaved.current) return true;
     setSaveState("saving");
     try {
-      await patchEntry(entry.id, { content });
+      await patchEntry(entry.id, {
+        content,
+        baseVersion: contentVersion(lastSaved.current),
+      });
       lastSaved.current = content;
       onEntryChange({ content });
       setSaveState("saved");
-    } catch {
-      setSaveState("error");
+      return true;
+    } catch (e) {
+      if (e instanceof ContentConflictError) {
+        setConflict({ serverContent: e.serverContent });
+        setSaveState("idle");
+      } else {
+        setSaveState("error");
+      }
+      return false;
     }
   };
 
-  // Autosave while editing.
+  // Autosave while editing; paused while a conflict waits for the user.
   useEffect(() => {
-    if (!editing || draft === lastSaved.current) return;
+    if (!editing || conflict || draft === lastSaved.current) return;
     const timer = setTimeout(() => saveContent(draft), 1000);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, editing]);
+  }, [draft, editing, conflict]);
+
+  // Back in this tab: show text saved elsewhere, unless there are unsaved
+  // edits here (those are never replaced silently).
+  useEffect(() => {
+    const onFocus = async () => {
+      if (generation || conflict) return;
+      if (editing && draftRef.current !== lastSaved.current) return;
+      try {
+        const res = await fetch(`/api/chronicle/entries/${entry.id}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const content: string = data?.entry?.content ?? "";
+        if (
+          content !== lastSaved.current &&
+          draftRef.current === lastSaved.current
+        ) {
+          onEntryChange({ content });
+        }
+      } catch {
+        // Offline: keep what is shown.
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [entry.id, editing, generation, conflict, onEntryChange]);
+
+  const loadServerVersion = () => {
+    if (!conflict) return;
+    lastSaved.current = conflict.serverContent;
+    setDraft(conflict.serverContent);
+    onEntryChange({ content: conflict.serverContent });
+    setConflict(null);
+  };
+
+  const copyDraft = async () => {
+    try {
+      await navigator.clipboard.writeText(draft);
+      toast.success("Zkopírováno");
+    } catch {
+      toast.error("Text se nepodařilo zkopírovat");
+    }
+  };
 
   const finishEditing = async () => {
-    await saveContent(draft);
-    setEditing(false);
+    // With a conflict the edits stay in the editor until the user decides.
+    if (conflict) return;
+    if (await saveContent(draft)) setEditing(false);
   };
 
   const saveTitle = async () => {
@@ -344,6 +415,26 @@ export function ChronicleDocument({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         {generation && <GenerationProgress generation={generation} />}
+
+        {conflict && (
+          <div
+            role="alert"
+            className="bg-page border-destructive/40 mx-auto mb-4 w-full max-w-[44rem] rounded-lg border px-5 py-4"
+          >
+            <p>
+              Kronika se mezitím změnila jinde, třeba v Claude Code. Vaše úpravy
+              zatím nejsou uložené.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" onClick={loadServerVersion}>
+                Načíst novou verzi
+              </Button>
+              <Button size="sm" variant="outline" onClick={copyDraft}>
+                Zkopírovat moje úpravy
+              </Button>
+            </div>
+          </div>
+        )}
 
         {editing ? (
           <div className="bg-page mx-auto flex min-h-full w-full max-w-[44rem] flex-col rounded-sm border shadow-[0_1px_2px_rgba(27,36,48,0.06)]">
