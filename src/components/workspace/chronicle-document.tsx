@@ -175,7 +175,16 @@ export function ChronicleDocument({
 
   useEffect(() => setTitle(entry.title), [entry.title]);
 
-  const saveContent = async (content: string): Promise<boolean> => {
+  // Saves run one after another: each one is based on the text the previous
+  // one stored, so a slow save never looks like a change made elsewhere.
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
+  const saveContent = (content: string): Promise<boolean> => {
+    const next = saving.current.then(() => saveNow(content));
+    saving.current = next;
+    return next;
+  };
+
+  const saveNow = async (content: string): Promise<boolean> => {
     if (content === lastSaved.current) return true;
     setSaveState("saving");
     try {

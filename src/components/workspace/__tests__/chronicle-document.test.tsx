@@ -141,6 +141,55 @@ describe("ChronicleDocument", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("waits for a save in flight instead of conflicting with it", async () => {
+    vi.useFakeTimers();
+    // A server that keeps its text and checks the version like the app does.
+    let serverContent = INITIAL;
+    let releaseFirst: () => void = () => {};
+    respond = (call) => {
+      if (call.method !== "PATCH") return json(200, { entry: {} });
+      if (call.body?.baseVersion !== contentVersion(serverContent)) {
+        return json(409, {
+          error: "Kronika se mezitím změnila.",
+          entry: { content: serverContent },
+        });
+      }
+      serverContent = String(call.body?.content);
+      return json(200, { entry: { content: serverContent } });
+    };
+    const fetchMock = vi.mocked(fetch);
+    const respondNow = fetchMock.getMockImplementation()!;
+    let first = true;
+    fetchMock.mockImplementation(async (url, init) => {
+      if ((init as RequestInit | undefined)?.method === "PATCH" && first) {
+        first = false;
+        // The first save is slow (a slow connection).
+        await new Promise<void>((done) => (releaseFirst = done));
+      }
+      return respondNow(url, init);
+    });
+
+    render(<Harness />);
+    await typeIntoEditor("# Úvod\n\nPrvní úprava.");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    // While the autosave is on its way, the user types on and pauses.
+    fireEvent.change(screen.getByLabelText("Text kroniky"), {
+      target: { value: "# Úvod\n\nPrvní úprava a druhá." },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    await act(async () => {
+      releaseFirst();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(serverContent).toBe("# Úvod\n\nPrvní úprava a druhá.");
+  });
+
   it("reloads the text on focus when nothing is unsaved", async () => {
     respond = () =>
       json(200, { entry: { content: "# Úvod\n\nText z Claude Code." } });

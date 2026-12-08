@@ -8,6 +8,8 @@ import { loadOwnChronicle } from "./chronicle-access";
 import type { McpContext, McpToolDef } from "./mcp-context";
 
 const chronicleId = z.string().min(1);
+/** What the app passes on in one tool result stays well within its limit. */
+const NEW_APP_MESSAGES_MAX_CHARS = 20_000;
 
 /**
  * Keeping the conversation in the chronicle. The Claude Code plugin does it
@@ -55,6 +57,7 @@ export function conversationTools(ctx: McpContext): McpToolDef[] {
         ? await unseenAppMessages(c, {
             entryId: entry.id,
             afterMessageId: link.cursorMessageId,
+            maxChars: NEW_APP_MESSAGES_MAX_CHARS,
           })
         : { text: null };
       const replyId = await appendExternalExchange(c, {

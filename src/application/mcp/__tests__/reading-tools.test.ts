@@ -152,6 +152,43 @@ describe("MCP reading tools", () => {
     expect(second.uploads).toBeUndefined();
   });
 
+  it("lists only the newest uploaded files and says how many more there are", async () => {
+    const uploads = Array.from({ length: 80 }, (_, i) => ({
+      id: `up${i}`,
+      municipalityId: "m1",
+      fileName: `soubor-${i}.jpg`,
+      status: "completed" as const,
+      documentType: "fotografie",
+      extractedText: "Popis fotografie. ".repeat(30),
+      createdAt: new Date(2025, 0, 1 + i),
+    }));
+    const f = fakeContainer({ uploads });
+    const result = (await call(
+      readingTools(context(f.container)),
+      "read_materials",
+      { chronicleId: "e1" },
+    )) as { uploads: { uploadId: string }[]; uploadsNotListed?: number };
+    expect(result.uploads).toHaveLength(50);
+    expect(result.uploads[0].uploadId).toBe("up79");
+    expect(result.uploadsNotListed).toBe(30);
+  });
+
+  it("keeps the chapter descriptions only in the guide", async () => {
+    const f = fakeContainer();
+    const result = (await call(
+      readingTools(context(f.container)),
+      "open_chronicle",
+      { chronicleId: "e1" },
+    )) as {
+      template: { chapters: Record<string, unknown>[] };
+      guide: string;
+    };
+    expect(result.template.chapters[0]).not.toHaveProperty("description");
+    expect(result.guide).toContain(
+      "Úvodní sekce zasazující obec do kontextu daného roku.",
+    );
+  });
+
   it("reads a chapter with the version", async () => {
     const f = fakeContainer();
     const tools = readingTools(context(f.container));

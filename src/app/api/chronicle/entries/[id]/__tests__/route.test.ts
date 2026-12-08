@@ -59,6 +59,15 @@ describe("PATCH /api/chronicle/entries/[id]", () => {
     });
   });
 
+  it("accepts the same text again even from an older version", async () => {
+    // A save that overlapped with the one that already stored this text.
+    const res = await patch({
+      content: entry.content,
+      baseVersion: contentVersion("# Úvod\n\nPůvodní text."),
+    });
+    expect(res.status).toBe(200);
+  });
+
   it("saves a change without a version as before", async () => {
     const res = await patch({ title: "Kronika obce 2025" });
     expect(res.status).toBe(200);

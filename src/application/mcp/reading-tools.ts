@@ -22,6 +22,20 @@ import type { McpContext, McpToolDef } from "./mcp-context";
 const OPEN_CONTENT_MAX_CHARS = 30_000;
 const OPEN_CONVERSATION_MAX_CHARS = 20_000;
 const UPLOAD_NOTE_CHARS = 200;
+/** Page 1 of read_materials lists this many of the newest uploads. */
+const LISTED_UPLOADS = 50;
+
+/** The template's chapters by name; their descriptions are in the guide. */
+function templateOutline(styleText: string | null) {
+  const { isDefault, chapters } = describeTemplate(styleText);
+  return {
+    isDefault,
+    chapters: chapters.map((chapter) => ({
+      name: chapter.name,
+      children: chapter.children.map((child) => child.name),
+    })),
+  };
+}
 
 function outline(content: string): string[] {
   return listSections(content).map(
@@ -132,7 +146,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
           ...(tooLong && {
             note: "The text is long: read chapters with read_chronicle(heading).",
           }),
-          template: describeTemplate(styleText),
+          template: templateOutline(styleText),
           guide: buildChronicleGuide({
             municipalityName: municipality?.name ?? "",
             year: entry.year,
@@ -148,7 +162,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "read_materials",
       description:
-        "Reads all materials of the chronicle year (items from ±2 years and undated ones), page by page. Read every page until page equals pages. Page 1 also lists files the user uploaded in the app (read them with read_upload).",
+        "Reads all materials of the chronicle year (items from ±2 years and undated ones), page by page. Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
       inputSchema: {
         chronicleId,
         page: z.number().int().min(1).optional().describe("1-based, default 1"),
@@ -168,21 +182,30 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         );
         const result = paginateMaterials(items, page);
         if (page !== 1) return result;
-        const uploads = (
+        const completed = (
           await c.uploadRepository.findByMunicipality(ctx.municipalityId)
         )
           .filter((u) => u.status === "completed")
-          .map((u) => ({
-            uploadId: u.id,
-            fileName: u.fileName,
-            note: [
-              u.documentType ?? "soubor",
-              u.extractedText?.trim().slice(0, UPLOAD_NOTE_CHARS),
-            ]
-              .filter(Boolean)
-              .join(": "),
-          }));
-        return { ...result, uploads };
+          .sort(
+            (a, b) =>
+              (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0),
+          );
+        const uploads = completed.slice(0, LISTED_UPLOADS).map((u) => ({
+          uploadId: u.id,
+          fileName: u.fileName,
+          note: [
+            u.documentType ?? "soubor",
+            u.extractedText?.trim().slice(0, UPLOAD_NOTE_CHARS),
+          ]
+            .filter(Boolean)
+            .join(": "),
+        }));
+        const notListed = completed.length - uploads.length;
+        return {
+          ...result,
+          uploads,
+          ...(notListed > 0 && { uploadsNotListed: notListed }),
+        };
       },
     },
     {

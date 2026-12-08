@@ -71,8 +71,10 @@ export async function PATCH(
 
   const { baseVersion, ...changes } = parsed.data;
   // Never save over text that was changed elsewhere (another tab, Claude Code).
+  // The same text again is no conflict (an overlapping save stored it).
   if (
     changes.content !== undefined &&
+    changes.content !== existing.content &&
     baseVersion !== undefined &&
     baseVersion !== contentVersion(existing.content)
   ) {

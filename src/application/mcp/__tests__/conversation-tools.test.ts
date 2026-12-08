@@ -70,6 +70,39 @@ describe("MCP conversation tools", () => {
     expect(second).toEqual({ ok: true, newAppMessages: null });
   });
 
+  it("keeps what it passes on from the app within a size limit", async () => {
+    const f = fakeContainer();
+    const ctx = context(f.container, "generic");
+    await call(readingTools(ctx), "open_chronicle", { chronicleId: "e1" });
+    await f.container.chronicleMessageRepository.saveMessages("e1", [
+      {
+        id: "app-1",
+        role: "user",
+        message: {
+          id: "app-1",
+          role: "user",
+          parts: [{ type: "text", text: "Dlouhá zpráva. ".repeat(3000) }],
+        },
+      },
+      {
+        id: "app-2",
+        role: "user",
+        message: {
+          id: "app-2",
+          role: "user",
+          parts: [{ type: "text", text: "Nezapomeň na pouť." }],
+        },
+      },
+    ]);
+    const result = (await call(conversationTools(ctx), "record_exchange", {
+      chronicleId: "e1",
+      userMessage: "Pokračuj.",
+      reply: "Dobře.",
+    })) as { newAppMessages: string };
+    expect(result.newAppMessages.length).toBeLessThanOrEqual(20_000);
+    expect(result.newAppMessages).toContain("Nezapomeň na pouť.");
+  });
+
   it("puts the user's message before the notes of the same turn", async () => {
     const f = fakeContainer({ entries: [entry({ content: "# Úvod" })] });
     const ctx = context(f.container, "generic");
