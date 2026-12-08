@@ -1,0 +1,92 @@
+import { NextResponse } from "next/server";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { getContainer } from "@/container";
+import { NotFoundError } from "@/domain/errors";
+import { buildMcpTools } from "@/application/mcp/tools";
+import type { McpContext, McpToolDef } from "@/application/mcp/mcp-context";
+import { buildMcpInstructions } from "@/infrastructure/ai/prompts/chronicle-workflow";
+import { authenticateBearer } from "../_lib/bearer";
+
+/**
+ * MCP server for Claude Code and other MCP clients (personal access token).
+ * Stateless: every request gets a fresh server, nothing is kept between
+ * requests.
+ */
+
+export const maxDuration = 3600;
+
+type ToolResult = {
+  content: Array<{ type: "text"; text: string }>;
+  isError?: boolean;
+};
+
+const textResult = (text: string, isError = false): ToolResult => ({
+  content: [{ type: "text", text }],
+  ...(isError && { isError: true }),
+});
+
+async function runTool(tool: McpToolDef, args: unknown): Promise<ToolResult> {
+  try {
+    return textResult(JSON.stringify(await tool.handler(args)));
+  } catch (e) {
+    if (e instanceof NotFoundError) {
+      return textResult("Kronika nenalezena.", true);
+    }
+    console.error(`[mcp] ${tool.name} failed`, e);
+    return textResult("Něco se pokazilo. Zkuste to prosím znovu.", true);
+  }
+}
+
+async function handle(request: Request): Promise<Response> {
+  const auth = await authenticateBearer(request);
+  if (!auth) {
+    return NextResponse.json(
+      { error: "Neplatný token." },
+      { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+    );
+  }
+
+  const client: McpContext["client"] =
+    request.headers.get("x-dalimil-client") === "claude-code-plugin"
+      ? "claude-code-plugin"
+      : "generic";
+  const municipalityId = auth.municipalityId;
+  const tools = buildMcpTools({
+    container: getContainer(),
+    tokenId: auth.tokenId,
+    userId: auth.userId,
+    municipalityId: municipalityId ?? "",
+    client,
+  });
+
+  const server = new McpServer(
+    { name: "dalimil", version: "1.0.0" },
+    {
+      instructions: buildMcpInstructions({
+        recordExchange: client === "generic",
+      }),
+    },
+  );
+  for (const tool of tools) {
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.inputSchema },
+      async (args: unknown) =>
+        municipalityId
+          ? runTool(tool, args)
+          : textResult("Nejdřív v aplikaci dokončete nastavení obce.", true),
+    );
+  }
+
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  return transport.handleRequest(request);
+}
+
+export const GET = handle;
+export const POST = handle;
+export const DELETE = handle;

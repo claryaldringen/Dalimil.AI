@@ -1,0 +1,244 @@
+import { z } from "zod";
+import { createChronicle } from "@/application/use-cases/create-chronicle";
+import { loadChronicleConversation } from "@/application/use-cases/run-chronicle-chat";
+import {
+  loadYearMaterials,
+  paginateMaterials,
+} from "@/application/chronicle/materials";
+import { describeTemplate } from "@/application/chronicle/template";
+import { conversationAsText } from "@/application/chat/external-conversation";
+import { createReadUploadTool } from "@/application/chat/read-upload-tool";
+import { buildChronicleGuide } from "@/infrastructure/ai/prompts/chronicle-guide";
+import { contentVersion } from "@/lib/content-version";
+import { getSection, listSections } from "@/lib/markdown-sections";
+import { loadOwnChronicle } from "./chronicle-access";
+import type { McpContext, McpToolDef } from "./mcp-context";
+
+/**
+ * Claude Code shows at most ~25k tokens of one tool result, so the big
+ * fields of open_chronicle are capped; the rest is read with read_chronicle.
+ */
+const OPEN_CONTENT_MAX_CHARS = 30_000;
+const OPEN_CONVERSATION_MAX_CHARS = 20_000;
+const UPLOAD_NOTE_CHARS = 200;
+
+function outline(content: string): string[] {
+  return listSections(content).map(
+    (s) => `${"#".repeat(s.level)} ${s.heading}`,
+  );
+}
+
+const chronicleId = z
+  .string()
+  .min(1)
+  .describe("Chronicle id from list_chronicles or create_chronicle.");
+
+export function readingTools(ctx: McpContext): McpToolDef[] {
+  const { container: c } = ctx;
+
+  return [
+    {
+      name: "list_chronicles",
+      description:
+        "Lists the chronicles of the user's municipality (one per year as a rule).",
+      inputSchema: {},
+      handler: async () => {
+        const entries = await c.chronicleEntryRepository.findByMunicipality(
+          ctx.municipalityId,
+        );
+        return {
+          chronicles: entries.map((e) => ({
+            chronicleId: e.id,
+            year: e.year,
+            title: e.title,
+            status: e.status,
+            characters: e.content?.length ?? 0,
+          })),
+        };
+      },
+    },
+    {
+      name: "create_chronicle",
+      description:
+        "Creates an empty chronicle for a year. Only after the user agreed, and only when list_chronicles has none for that year.",
+      inputSchema: {
+        year: z
+          .number()
+          .int()
+          .min(1900)
+          .max(new Date().getFullYear() + 1),
+      },
+      handler: async ({ year }: { year: number }) => {
+        const existing = (
+          await c.chronicleEntryRepository.findByMunicipality(
+            ctx.municipalityId,
+          )
+        ).find((e) => e.year === year);
+        if (existing) {
+          return {
+            ok: false,
+            error: `Za rok ${year} už kronika je – otevřete ji (open_chronicle).`,
+            chronicleId: existing.id,
+          };
+        }
+        const entry = await createChronicle(c, {
+          municipalityId: ctx.municipalityId,
+          userId: ctx.userId,
+          year,
+        });
+        return {
+          ok: true,
+          chronicleId: entry.id,
+          year: entry.year,
+          title: entry.title,
+        };
+      },
+    },
+    {
+      name: "open_chronicle",
+      description:
+        "Opens a chronicle: call it before any other chronicle tool. Returns its text (or only the outline when long), the version to send with saves, the municipality's template, the writing guide and the conversation so far, including what the user did in the app.",
+      inputSchema: { chronicleId },
+      handler: async ({ chronicleId }: { chronicleId: string }) => {
+        const entry = await loadOwnChronicle(ctx, chronicleId);
+        const municipality = await c.municipalityRepository.findById(
+          ctx.municipalityId,
+        );
+        const styleText = municipality?.chronicleStyleText ?? null;
+        const content = entry.content ?? "";
+        const messages = await loadChronicleConversation(c, entry.id);
+
+        if (ctx.client === "generic") {
+          const link = await c.externalLinkRepository.upsertGeneric(
+            ctx.tokenId,
+            entry.id,
+          );
+          await c.externalLinkRepository.setCursor(
+            link.id,
+            messages.at(-1)?.id ?? null,
+          );
+        }
+        await c.externalLinkRepository.touchEntry(ctx.tokenId, entry.id);
+
+        const tooLong = content.length > OPEN_CONTENT_MAX_CHARS;
+        return {
+          chronicleId: entry.id,
+          year: entry.year,
+          title: entry.title,
+          version: contentVersion(content),
+          characters: content.length,
+          outline: outline(content),
+          content: tooLong ? null : content,
+          ...(tooLong && {
+            note: "The text is long: read chapters with read_chronicle(heading).",
+          }),
+          template: describeTemplate(styleText),
+          guide: buildChronicleGuide({
+            municipalityName: municipality?.name ?? "",
+            year: entry.year,
+            styleText,
+          }),
+          conversation: conversationAsText(
+            messages,
+            OPEN_CONVERSATION_MAX_CHARS,
+          ),
+        };
+      },
+    },
+    {
+      name: "read_materials",
+      description:
+        "Reads all materials of the chronicle year (items from ±2 years and undated ones), page by page. Read every page until page equals pages. Page 1 also lists files the user uploaded in the app (read them with read_upload).",
+      inputSchema: {
+        chronicleId,
+        page: z.number().int().min(1).optional().describe("1-based, default 1"),
+      },
+      handler: async ({
+        chronicleId,
+        page = 1,
+      }: {
+        chronicleId: string;
+        page?: number;
+      }) => {
+        const entry = await loadOwnChronicle(ctx, chronicleId);
+        const items = await loadYearMaterials(
+          c,
+          ctx.municipalityId,
+          entry.year,
+        );
+        const result = paginateMaterials(items, page);
+        if (page !== 1) return result;
+        const uploads = (
+          await c.uploadRepository.findByMunicipality(ctx.municipalityId)
+        )
+          .filter((u) => u.status === "completed")
+          .map((u) => ({
+            uploadId: u.id,
+            fileName: u.fileName,
+            note: [
+              u.documentType ?? "soubor",
+              u.extractedText?.trim().slice(0, UPLOAD_NOTE_CHARS),
+            ]
+              .filter(Boolean)
+              .join(": "),
+          }));
+        return { ...result, uploads };
+      },
+    },
+    {
+      name: "read_chronicle",
+      description:
+        "Reads the chronicle text. Without heading returns the outline; with heading the full chapter including subchapters. Always returns the current version for saves.",
+      inputSchema: {
+        chronicleId,
+        heading: z
+          .string()
+          .optional()
+          .describe("Exact chapter heading without the # marks."),
+      },
+      handler: async ({
+        chronicleId,
+        heading,
+      }: {
+        chronicleId: string;
+        heading?: string;
+      }) => {
+        const entry = await loadOwnChronicle(ctx, chronicleId);
+        const content = entry.content ?? "";
+        const version = contentVersion(content);
+        if (!heading) {
+          return {
+            ok: true,
+            version,
+            empty: !content.trim(),
+            outline: outline(content),
+            characters: content.length,
+          };
+        }
+        const text = getSection(content, heading);
+        if (text === null) {
+          return {
+            ok: false,
+            version,
+            error: `Kapitola „${heading}“ v kronice není.`,
+            outline: outline(content),
+          };
+        }
+        return { ok: true, version, heading, text };
+      },
+    },
+    {
+      name: "read_upload",
+      description:
+        "Reads the text extracted from a file uploaded in the app (uploadId from read_materials). Pass query to get only matching passages of a long document.",
+      inputSchema: {
+        uploadId: z.string().min(1),
+        query: z.string().optional(),
+      },
+      handler: async (input: { uploadId: string; query?: string }) => {
+        const tool = createReadUploadTool(c, () => ctx.municipalityId);
+        return tool.execute!(input, { toolCallId: "mcp", messages: [] });
+      },
+    },
+  ];
+}

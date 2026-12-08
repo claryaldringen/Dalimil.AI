@@ -23,6 +23,7 @@ import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message"
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
 import { NotFoundError } from "@/domain/errors";
+import { ensurePreparation } from "@/application/chronicle/preparation";
 
 const MAX_AGENT_STEPS = 12;
 
@@ -43,33 +44,6 @@ export async function loadChronicleConversation(
 ): Promise<ChronicleUIMessage[]> {
   const rows = await container.chronicleMessageRepository.findByEntry(entryId);
   return rows.map((r) => r.message as ChronicleUIMessage);
-}
-
-/** Makes sure the chronicle has a preparation row (used as curator cache). */
-async function ensurePreparation(
-  container: Container,
-  entry: {
-    id: string;
-    municipalityId: string;
-    year: number;
-    preparationId?: string | null;
-  },
-  userId: string,
-): Promise<string> {
-  if (entry.preparationId) return entry.preparationId;
-  const prep = await container.chroniclePreparationRepository.create({
-    municipalityId: entry.municipalityId,
-    year: entry.year,
-    userId,
-    sectionCoverage: null,
-    chatHistory: null,
-    curatedData: null,
-    status: "in_progress",
-  });
-  await container.chronicleEntryRepository.update(entry.id, {
-    preparationId: prep.id,
-  });
-  return prep.id;
 }
 
 function toStored(messages: ChronicleUIMessage[]) {

@@ -1,0 +1,110 @@
+import { describe, it, expect, vi } from "vitest";
+import { fakeContainer } from "@/application/mcp/__tests__/fake-container";
+
+const f = fakeContainer();
+vi.mock("@/container", () => ({ getContainer: () => f.container }));
+vi.mock("@/app/api/_lib/bearer", () => ({
+  authenticateBearer: async (request: Request) => {
+    const header = request.headers.get("authorization");
+    if (header === "Bearer dlm_good") {
+      return { tokenId: "t1", userId: "u1", municipalityId: "m1" };
+    }
+    if (header === "Bearer dlm_nomunicipality") {
+      return { tokenId: "t2", userId: "u2", municipalityId: null };
+    }
+    return null;
+  },
+}));
+
+const { POST } = await import("../route");
+
+let id = 0;
+async function rpc(
+  method: string,
+  params: Record<string, unknown> = {},
+  headers: Record<string, string> = { Authorization: "Bearer dlm_good" },
+) {
+  const res = await POST(
+    new Request("http://localhost/api/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+        ...headers,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+    }),
+  );
+  return {
+    status: res.status,
+    body: res.status === 200 ? await res.json() : null,
+  };
+}
+
+describe("/api/mcp", () => {
+  it("401 without a valid token", async () => {
+    expect((await rpc("tools/list", {}, {})).status).toBe(401);
+    expect(
+      (await rpc("tools/list", {}, { Authorization: "Bearer dlm_bad" })).status,
+    ).toBe(401);
+  });
+
+  it("initializes with the workflow as instructions", async () => {
+    const { status, body } = await rpc("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    });
+    expect(status).toBe(200);
+    expect(body.result.serverInfo.name).toBe("dalimil");
+    expect(body.result.instructions).toContain("open_chronicle");
+  });
+
+  it("lists the chronicle tools", async () => {
+    const { body } = await rpc("tools/list");
+    const names = body.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "list_chronicles",
+        "create_chronicle",
+        "open_chronicle",
+        "read_materials",
+        "read_chronicle",
+        "read_upload",
+      ]),
+    );
+  });
+
+  it("calls a tool", async () => {
+    const { body } = await rpc("tools/call", {
+      name: "list_chronicles",
+      arguments: {},
+    });
+    const result = JSON.parse(body.result.content[0].text);
+    expect(
+      result.chronicles.map((c: { chronicleId: string }) => c.chronicleId),
+    ).toEqual(["e1"]);
+  });
+
+  it("reports a foreign chronicle as not found", async () => {
+    const { body } = await rpc("tools/call", {
+      name: "open_chronicle",
+      arguments: { chronicleId: "e-other" },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toBe("Kronika nenalezena.");
+  });
+
+  it("asks a user without a municipality to finish the setup", async () => {
+    const { body } = await rpc(
+      "tools/call",
+      { name: "list_chronicles", arguments: {} },
+      { Authorization: "Bearer dlm_nomunicipality" },
+    );
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toBe(
+      "Nejdřív v aplikaci dokončete nastavení obce.",
+    );
+  });
+});
