@@ -1,0 +1,14 @@
+{
+  "name": "dalimil",
+  "owner": {
+    "name": "Dalimil.AI"
+  },
+  "description": "Dalimil – psaní obecní kroniky z Claude Code.",
+  "plugins": [
+    {
+      "name": "dalimil",
+      "source": "./claude-code-plugin",
+      "description": "Psaní obecní kroniky v Dalimilu z Claude Code."
+    }
+  ]
+}

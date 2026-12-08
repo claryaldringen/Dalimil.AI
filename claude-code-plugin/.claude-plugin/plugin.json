@@ -1,0 +1,23 @@
+{
+  "name": "dalimil",
+  "version": "0.1.0",
+  "description": "Work on a Dalimil municipal chronicle from Claude Code; the conversation is kept in the chronicle's chat in the app.",
+  "author": {
+    "name": "Dalimil.AI"
+  },
+  "userConfig": {
+    "token": {
+      "type": "string",
+      "title": "Token z Dalimila",
+      "description": "Vytvoříte ho v aplikaci: menu → Claude Code a další nástroje",
+      "sensitive": true,
+      "required": true
+    },
+    "url": {
+      "type": "string",
+      "title": "Adresa aplikace Dalimil",
+      "description": "Například http://localhost:3007",
+      "required": true
+    }
+  }
+}

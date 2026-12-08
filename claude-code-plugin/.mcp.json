@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "dalimil": {
+      "type": "http",
+      "url": "${user_config.url}/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${user_config.token}",
+        "X-Dalimil-Client": "claude-code-plugin"
+      }
+    }
+  }
+}
