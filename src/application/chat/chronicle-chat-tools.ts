@@ -28,9 +28,8 @@ import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
 import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
 import {
-  saveMunicipalityTemplate,
-  templateInputSchema,
-  templateToStyleText,
+  saveTemplateChanges,
+  templateChangeSchema,
 } from "@/application/chronicle/template";
 import { createReadUploadTool } from "./read-upload-tool";
 import {
@@ -252,17 +251,17 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     saveTemplate: tool({
       description:
-        "Saves the municipality's template (all chapters with what belongs in each, and the style) – for changes the user wants for all later years too. Send the whole template.",
+        "Saves the municipality's template – for chapter changes the user wants for all later years too. Send all chapters in order. A chapter that stays as it is needs only its name: it keeps what the template says about it. Give a description only for a new chapter or one whose content changes; style fields you leave out stay as they are.",
       inputSchema: z.object({
-        template: templateInputSchema,
+        template: templateChangeSchema,
         replaceExisting: z.boolean(),
       }),
       execute: async ({ template, replaceExisting }) => {
         try {
-          const saved = await saveMunicipalityTemplate(
+          const saved = await saveTemplateChanges(
             c,
             ctx.municipalityId,
-            templateToStyleText(template),
+            template,
             replaceExisting,
           );
           if (!saved.ok) {

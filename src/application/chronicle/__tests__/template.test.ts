@@ -6,6 +6,7 @@ import {
 import {
   describeTemplate,
   saveMunicipalityTemplate,
+  saveTemplateChanges,
   summarizeStyle,
   templateChapters,
   templateInputSchema,
@@ -190,5 +191,93 @@ describe("saveMunicipalityTemplate", () => {
       chronicleStyleText: styleText,
     });
     expect(r.ok && r.template.chapters[0].name).toBe("Úvod");
+  });
+});
+
+describe("saveTemplateChanges", () => {
+  const stored = JSON.stringify({
+    structure: {
+      sectionTree: [
+        {
+          name: "Úvod",
+          description: "Počet obyvatel a podklady zápisu.",
+          lengthGuidance: "Dva odstavce.",
+          typicalPhrases: ["Zápis pořizuji na základě…"],
+          keyTerms: ["obecní úřad"],
+          children: [{ name: "Volby", description: "Výsledky voleb v obci." }],
+        },
+        { name: "Samospráva", description: "Zasedání zastupitelstva." },
+        { name: "Školství", description: "Mateřská škola." },
+        { name: "Různé", description: "Drobné zprávy." },
+      ],
+    },
+    style: { tone: "věcný", person: "třetí osoba", formality: 4 },
+  });
+
+  it("keeps what the template says about chapters the change leaves as they are", async () => {
+    const municipalityRepository = {
+      findById: vi.fn(async () => ({ id: "m1", chronicleStyleText: stored })),
+      update: vi.fn(async () => ({})),
+    };
+    const r = await saveTemplateChanges(
+      { municipalityRepository } as never,
+      "m1",
+      {
+        chapters: [
+          { name: "úvod" },
+          { name: "Samospráva" },
+          { name: "Školství", description: "Mateřská a základní škola." },
+          { name: "Sport", description: "Sportovní akce a úspěchy." },
+          { name: "Různé" },
+        ],
+        style: { tone: "věcný, vlídný" },
+      },
+      true,
+    );
+    expect(r.ok).toBe(true);
+    const saved = JSON.parse(
+      (
+        municipalityRepository.update.mock.calls[0] as unknown as [
+          string,
+          { chronicleStyleText: string },
+        ]
+      )[1].chronicleStyleText,
+    );
+    const [uvod, samosprava, skolstvi, sport] = saved.structure.sectionTree;
+    expect(uvod).toEqual({
+      name: "úvod",
+      description: "Počet obyvatel a podklady zápisu.",
+      lengthGuidance: "Dva odstavce.",
+      typicalPhrases: ["Zápis pořizuji na základě…"],
+      keyTerms: ["obecní úřad"],
+      children: [{ name: "Volby", description: "Výsledky voleb v obci." }],
+    });
+    expect(samosprava.description).toBe("Zasedání zastupitelstva.");
+    expect(skolstvi.description).toBe("Mateřská a základní škola.");
+    expect(sport).toEqual({
+      name: "Sport",
+      description: "Sportovní akce a úspěchy.",
+    });
+    expect(saved.structure.sectionTree).toHaveLength(5);
+    expect(saved.style).toEqual({
+      tone: "věcný, vlídný",
+      person: "třetí osoba",
+      formality: 4,
+    });
+  });
+
+  it("refuses to replace a template without replaceExisting", async () => {
+    const municipalityRepository = {
+      findById: vi.fn(async () => ({ id: "m1", chronicleStyleText: stored })),
+      update: vi.fn(async () => ({})),
+    };
+    const r = await saveTemplateChanges(
+      { municipalityRepository } as never,
+      "m1",
+      { chapters: template.chapters, style: {} },
+      false,
+    );
+    expect(r).toEqual({ ok: false, reason: "template-exists" });
+    expect(municipalityRepository.update).not.toHaveBeenCalled();
   });
 });

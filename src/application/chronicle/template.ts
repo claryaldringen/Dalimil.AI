@@ -6,6 +6,7 @@ import {
   type StyleProfile,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type { OutlineChapter } from "@/lib/chronicle-outline";
+import { normalizeHeading } from "@/lib/markdown-sections";
 
 /**
  * The municipality's chronicle template: chapters and style taken from an
@@ -41,6 +42,30 @@ export const templateInputSchema = z.object({
 });
 
 export type TemplateInput = z.infer<typeof templateInputSchema>;
+
+const changeChapterFields = {
+  ...chapterFields,
+  description: chapterFields.description.optional(),
+};
+
+/**
+ * A change of the template in the app's chat: chapters that stay as they are
+ * need only their name (the model sees only names, not what the template says
+ * about them).
+ */
+export const templateChangeSchema = templateInputSchema.extend({
+  chapters: z
+    .array(
+      z.object({
+        ...changeChapterFields,
+        children: z.array(z.object(changeChapterFields)).max(20).optional(),
+      }),
+    )
+    .min(4)
+    .max(30),
+});
+
+export type TemplateChange = z.infer<typeof templateChangeSchema>;
 export type TemplateChapterInput = z.infer<typeof templateChapterSchema>;
 
 export function templateToStyleText(input: TemplateInput): string {
@@ -112,6 +137,107 @@ export async function saveMunicipalityTemplate(
     chronicleStyleText: styleText,
   });
   return { ok: true, template: describeTemplate(styleText) };
+}
+
+type StoredNode = Record<string, unknown> & {
+  name: string;
+  children?: StoredNode[];
+};
+type ChangeNode = Omit<TemplateChange["chapters"][number], "children"> & {
+  children?: ChangeNode[];
+};
+
+/** The stored profile and its chapters (a lone title node unwrapped). */
+function storedProfile(styleText: string | null | undefined): {
+  profile: StyleProfile & Record<string, unknown>;
+  tree: StoredNode[];
+} {
+  let profile: StyleProfile & Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(styleText ?? "");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      profile = parsed;
+    }
+  } catch {
+    // Not a structured profile: nothing to keep.
+  }
+  let tree = (profile.structure?.sectionTree ?? []) as unknown as StoredNode[];
+  while (tree.length === 1 && tree[0].children?.length) {
+    tree = tree[0].children;
+  }
+  return { profile, tree };
+}
+
+/** Only the fields the change gives a value. */
+function given<T extends object>(fields: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([, v]) => v !== undefined && !(typeof v === "string" && !v.trim()),
+    ),
+  ) as Partial<T>;
+}
+
+function mergeChapter(change: ChangeNode, stored: StoredNode[]): StoredNode {
+  const { children, ...fields } = change;
+  const before = stored.find(
+    (n) => normalizeHeading(n.name) === normalizeHeading(change.name),
+  );
+  const merged: StoredNode = {
+    ...before,
+    ...given(fields),
+    name: change.name,
+    description:
+      given(fields).description ??
+      (typeof before?.description === "string" ? before.description : ""),
+  };
+  if (children) {
+    merged.children = children.map((child) =>
+      mergeChapter(child, before?.children ?? []),
+    );
+  }
+  return merged;
+}
+
+/**
+ * The stored template with the change applied: the chapters and their order
+ * come from the change; for a chapter of the same name, whatever the change
+ * leaves out (description, length, phrases, key terms, subchapters) stays as
+ * the older chronicle gave it, and so do style fields it does not set.
+ */
+export function mergeTemplateChange(
+  styleText: string | null | undefined,
+  change: TemplateChange,
+): string {
+  const { profile, tree } = storedProfile(styleText);
+  const { sections: _legacy, ...structure } = profile.structure ?? {};
+  void _legacy;
+  return JSON.stringify({
+    ...profile,
+    structure: {
+      ...structure,
+      sectionTree: change.chapters.map((ch) => mergeChapter(ch, tree)),
+    },
+    style: { ...profile.style, ...given(change.style) },
+  });
+}
+
+/** Saves a change of the template made in the app's chat. */
+export async function saveTemplateChanges(
+  deps: {
+    municipalityRepository: Pick<MunicipalityRepository, "findById" | "update">;
+  },
+  municipalityId: string,
+  change: TemplateChange,
+  replaceExisting: boolean,
+): ReturnType<typeof saveMunicipalityTemplate> {
+  const municipality =
+    await deps.municipalityRepository.findById(municipalityId);
+  return saveMunicipalityTemplate(
+    deps,
+    municipalityId,
+    mergeTemplateChange(municipality?.chronicleStyleText, change),
+    replaceExisting,
+  );
 }
 
 const STYLE_LABELS: Array<[keyof NonNullable<StyleProfile["style"]>, string]> =
