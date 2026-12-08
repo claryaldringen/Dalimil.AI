@@ -1,31 +1,46 @@
-import type { MunicipalityMemberRepository } from "@/domain/repositories";
+import type {
+  MunicipalityMemberRepository,
+  MunicipalityRepository,
+  UploadRepository,
+} from "@/domain/repositories";
+import type { FileStorageService } from "@/domain/services";
+import { LastMemberError } from "@/domain/errors";
 import { requireMember } from "@/application/access/require-member";
-import { deleteMunicipality } from "./delete-municipality";
+import { deletionSummary, removeStoredFiles } from "./delete-municipality";
 
 /**
- * The user leaves a municipality. When nobody is left, the municipality is
- * deleted with everything under it: one tried by mistake must not stay
- * behind with its crawls running.
+ * The user leaves a municipality. When nobody would be left, the
+ * municipality is deleted with everything under it – but only when the user
+ * agreed to that (deleteIfLast): the others may have left since the page
+ * told them they would stay. Without it, LastMemberError says what the
+ * deletion would take.
  */
 export async function leaveMunicipality(
-  deps: Parameters<typeof deleteMunicipality>[0] & {
+  deps: Parameters<typeof deletionSummary>[0] & {
     municipalityMemberRepository: Pick<
       MunicipalityMemberRepository,
-      "isMember" | "remove" | "countMembers"
+      "isMember"
     >;
+    municipalityRepository: Pick<MunicipalityRepository, "leave">;
+    uploadRepository: Pick<UploadRepository, "findByMunicipality">;
+    fileStorageService: Pick<FileStorageService, "delete">;
   },
   userId: string,
   municipalityId: string,
+  { deleteIfLast }: { deleteIfLast: boolean },
 ): Promise<{ deleted: boolean }> {
   await requireMember(deps, userId, municipalityId);
-  const members =
-    await deps.municipalityMemberRepository.countMembers(municipalityId);
-  if (members > 1) {
-    await deps.municipalityMemberRepository.remove(userId, municipalityId);
-    return { deleted: false };
+  const files = deleteIfLast
+    ? await deps.uploadRepository.findByMunicipality(municipalityId)
+    : [];
+  const outcome = await deps.municipalityRepository.leave(
+    userId,
+    municipalityId,
+    { deleteIfLast },
+  );
+  if (outcome === "last-member") {
+    throw new LastMemberError(await deletionSummary(deps, municipalityId));
   }
-  // The last member: the membership goes with the municipality in one
-  // transaction, so a failed deletion leaves everything as it was.
-  await deleteMunicipality(deps, municipalityId);
-  return { deleted: true };
+  if (outcome === "deleted") await removeStoredFiles(deps, files);
+  return { deleted: outcome === "deleted" };
 }

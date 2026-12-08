@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { NotFoundError } from "@/domain/errors";
+import { LastMemberError, NotFoundError } from "@/domain/errors";
 
 const leaveMunicipality = vi.hoisted(() =>
   vi.fn(async () => ({ deleted: true })),
@@ -25,7 +25,38 @@ describe("DELETE /api/municipalities/[id]/membership", () => {
       expect.anything(),
       "u1",
       "m1",
+      { deleteIfLast: false },
     );
+  });
+
+  it("passes on that the user agreed to delete the municipality", async () => {
+    await DELETE(
+      new Request("http://localhost/x", {
+        method: "DELETE",
+        body: JSON.stringify({ deleteIfLast: true }),
+      }),
+      { params: Promise.resolve({ id: "m1" }) },
+    );
+    expect(leaveMunicipality).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "u1",
+      "m1",
+      { deleteIfLast: true },
+    );
+  });
+
+  it("answers 409 with what would be deleted when the user is the last member", async () => {
+    leaveMunicipality.mockRejectedValueOnce(
+      new LastMemberError({ chronicles: 2, materials: 340 }),
+    );
+    const res = await DELETE(new Request("http://localhost/x"), {
+      params: Promise.resolve({ id: "m1" }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      lastMember: true,
+      summary: { chronicles: 2, materials: 340 },
+    });
   });
 
   it("answers 404 when the user is not a member", async () => {

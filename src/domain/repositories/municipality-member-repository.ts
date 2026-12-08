@@ -6,5 +6,4 @@ export interface MunicipalityMemberRepository {
   isMember(userId: string, municipalityId: string): Promise<boolean>;
   /** The user's municipalities, oldest membership first. */
   findMunicipalityIds(userId: string): Promise<string[]>;
-  countMembers(municipalityId: string): Promise<number>;
 }

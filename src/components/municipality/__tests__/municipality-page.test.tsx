@@ -73,13 +73,16 @@ vi.mock("@/container", () => ({
 const { default: MunicipalityPage } =
   await import("@/app/(dashboard)/municipalities/[id]/page");
 
-const fetchMock = vi.fn(async () => Response.json({ deleted: true }));
+const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+  Response.json({ deleted: true }),
+);
 
 beforeEach(() => {
   members = 1;
   memberOf = ["m1"];
   push.mockClear();
-  fetchMock.mockClear();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async () => Response.json({ deleted: true }));
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
@@ -141,7 +144,51 @@ describe("municipality page", () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/municipalities/m1/membership",
-        expect.objectContaining({ method: "DELETE" }),
+        expect.objectContaining({
+          method: "DELETE",
+          body: JSON.stringify({ deleteIfLast: true }),
+        }),
+      ),
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("warns about the deletion when the others have left in the meantime", async () => {
+    members = 3;
+    // The others left after the page was loaded: the server says so once.
+    let othersLeft = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/membership") && !othersLeft) {
+        othersLeft = true;
+        expect(init?.body).toBe(JSON.stringify({ deleteIfLast: false }));
+        return Response.json(
+          {
+            error: "Jste v obci poslední",
+            lastMember: true,
+            summary: { chronicles: 2, materials: 340 },
+          },
+          { status: 409 },
+        );
+      }
+      return Response.json({ deleted: true });
+    });
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Opustit obec" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ano, opustit obec" }));
+
+    expect(
+      await screen.findByText(/Smaže se i 2 kroniky a 340 podkladů\./),
+    ).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Opustit a smazat obec" }),
+    );
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "/api/municipalities/m1/membership",
+        expect.objectContaining({
+          body: JSON.stringify({ deleteIfLast: true }),
+        }),
       ),
     );
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));

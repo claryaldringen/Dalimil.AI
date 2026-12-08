@@ -1,4 +1,4 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { MunicipalityMemberRepository } from "@/domain/repositories";
 import type { Database } from "../client";
 import { municipalityMembers } from "../schema";
@@ -45,13 +45,5 @@ export class MunicipalityMemberRepositoryImpl implements MunicipalityMemberRepos
       .where(eq(municipalityMembers.userId, userId))
       .orderBy(asc(municipalityMembers.createdAt));
     return rows.map((r) => r.municipalityId);
-  }
-
-  async countMembers(municipalityId: string): Promise<number> {
-    const [row] = await this.db
-      .select({ n: count() })
-      .from(municipalityMembers)
-      .where(eq(municipalityMembers.municipalityId, municipalityId));
-    return Number(row?.n ?? 0);
   }
 }

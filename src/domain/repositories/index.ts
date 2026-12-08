@@ -1,5 +1,8 @@
 export type { UserRepository } from "./user-repository";
-export type { MunicipalityRepository } from "./municipality-repository";
+export type {
+  LeaveOutcome,
+  MunicipalityRepository,
+} from "./municipality-repository";
 export type { ChronicleEntryRepository } from "./chronicle-entry-repository";
 export type { SourceEventRepository } from "./source-event-repository";
 export type { AiGenerationRepository } from "./ai-generation-repository";

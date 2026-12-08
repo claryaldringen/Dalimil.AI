@@ -35,3 +35,16 @@ export class ValidationError extends DomainError {
     this.name = "ValidationError";
   }
 }
+
+/**
+ * Leaving would delete the municipality – the user is its last member – and
+ * they have not agreed to that. Carries what the deletion would take.
+ */
+export class LastMemberError extends DomainError {
+  constructor(
+    public readonly summary: { chronicles: number; materials: number },
+  ) {
+    super("The user is the municipality's last member", "LAST_MEMBER");
+    this.name = "LastMemberError";
+  }
+}

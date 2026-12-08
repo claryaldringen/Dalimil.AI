@@ -4,4 +4,5 @@ export {
   UnauthorizedError,
   ForbiddenError,
   ValidationError,
+  LastMemberError,
 } from "./domain-error";

@@ -9,6 +9,18 @@ export interface MunicipalityRepository {
   findAll(): Promise<Municipality[]>;
   findAllWithWebsite(): Promise<Municipality[]>;
   update(id: string, data: Partial<Municipality>): Promise<Municipality>;
-  /** Deletes the municipality with everything under it (all or nothing). */
-  delete(id: string): Promise<void>;
+  /**
+   * The user leaves the municipality, in one transaction that keeps others
+   * from joining or leaving meanwhile. While others are members only the
+   * membership goes ("left"). The last member's leaving deletes the
+   * municipality with everything under it ("deleted") – only when they agreed
+   * to that; otherwise nothing changes ("last-member").
+   */
+  leave(
+    userId: string,
+    id: string,
+    options: { deleteIfLast: boolean },
+  ): Promise<LeaveOutcome>;
 }
+
+export type LeaveOutcome = "left" | "deleted" | "last-member";

@@ -42,6 +42,9 @@ export function LeaveMunicipality({
   const [confirming, setConfirming] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The page may be old: when the others have left since, the server says
+  // so and the confirmation turns into the deletion warning.
+  const [last, setLast] = useState({ lastMember, summary, othersLeft: false });
 
   async function leave() {
     setLeaving(true);
@@ -51,8 +54,18 @@ export function LeaveMunicipality({
         `/api/municipalities/${municipalityId}/membership`,
         {
           method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deleteIfLast: last.lastMember }),
         },
       );
+      if (res.status === 409) {
+        const data = (await res.json()) as {
+          summary: { chronicles: number; materials: number };
+        };
+        setLast({ lastMember: true, summary: data.summary, othersLeft: true });
+        setLeaving(false);
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
       await refresh();
       router.push("/");
@@ -76,10 +89,11 @@ export function LeaveMunicipality({
       aria-label="Potvrzení opuštění obce"
       className="border-destructive/40 bg-destructive/5 space-y-3 rounded-md border p-3 text-sm"
     >
-      {lastMember ? (
+      {last.lastMember ? (
         <p>
+          {last.othersLeft && "Mezitím z obce odešli ostatní. "}
           Jste v obci {municipalityName} poslední, takže se obec smaže se vším,
-          co k ní patří. {deletionSentence(summary)} Vrátit to nepůjde.
+          co k ní patří. {deletionSentence(last.summary)} Vrátit to nepůjde.
         </p>
       ) : (
         <p>
@@ -100,7 +114,7 @@ export function LeaveMunicipality({
           onClick={leave}
         >
           {leaving && <Loader2 className="animate-spin" />}
-          {lastMember ? "Opustit a smazat obec" : "Ano, opustit obec"}
+          {last.lastMember ? "Opustit a smazat obec" : "Ano, opustit obec"}
         </Button>
         <Button
           variant="ghost"

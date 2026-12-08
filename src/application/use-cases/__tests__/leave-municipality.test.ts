@@ -1,18 +1,19 @@
 import { describe, it, expect, vi } from "vitest";
-import { NotFoundError } from "@/domain/errors";
+import { LastMemberError, NotFoundError } from "@/domain/errors";
+import type { LeaveOutcome } from "@/domain/repositories";
 import type { ChronicleEntry, Upload } from "@/domain/entities";
 import { leaveMunicipality } from "../leave-municipality";
 import { deletionSummary } from "../delete-municipality";
 
-function deps(opts: { memberOf?: string[]; members?: number } = {}) {
+function deps(opts: { memberOf?: string[]; outcome?: LeaveOutcome } = {}) {
   const memberOf = opts.memberOf ?? ["m1"];
   return {
     municipalityMemberRepository: {
       isMember: vi.fn(async (_u: string, id: string) => memberOf.includes(id)),
-      remove: vi.fn(async () => {}),
-      countMembers: vi.fn(async () => opts.members ?? 1),
     },
-    municipalityRepository: { delete: vi.fn(async () => {}) },
+    municipalityRepository: {
+      leave: vi.fn(async (): Promise<LeaveOutcome> => opts.outcome ?? "left"),
+    },
     uploadRepository: {
       findByMunicipality: vi.fn(
         async () =>
@@ -34,36 +35,48 @@ function deps(opts: { memberOf?: string[]; members?: number } = {}) {
 
 describe("leaveMunicipality", () => {
   it("leaving keeps the municipality while others are members", async () => {
-    const d = deps({ members: 3 });
-    expect(await leaveMunicipality(d, "u1", "m1")).toEqual({ deleted: false });
-    expect(d.municipalityMemberRepository.remove).toHaveBeenCalledWith(
-      "u1",
-      "m1",
-    );
-    expect(d.municipalityRepository.delete).not.toHaveBeenCalled();
+    const d = deps({ outcome: "left" });
+    expect(
+      await leaveMunicipality(d, "u1", "m1", { deleteIfLast: false }),
+    ).toEqual({ deleted: false });
+    expect(d.municipalityRepository.leave).toHaveBeenCalledWith("u1", "m1", {
+      deleteIfLast: false,
+    });
+    expect(d.fileStorageService.delete).not.toHaveBeenCalled();
   });
 
   it("leaving as the last member deletes the municipality with its chronicles and materials", async () => {
-    const d = deps({ members: 1 });
-    expect(await leaveMunicipality(d, "u1", "m1")).toEqual({ deleted: true });
-    // The membership goes with the municipality, in the same transaction:
-    // a failed deletion leaves the user a member of an intact municipality.
-    expect(d.municipalityRepository.delete).toHaveBeenCalledWith("m1");
-    expect(d.municipalityMemberRepository.remove).not.toHaveBeenCalled();
+    const d = deps({ outcome: "deleted" });
+    expect(
+      await leaveMunicipality(d, "u1", "m1", { deleteIfLast: true }),
+    ).toEqual({ deleted: true });
+    expect(d.municipalityRepository.leave).toHaveBeenCalledWith("u1", "m1", {
+      deleteIfLast: true,
+    });
     // The stored files go too, once the rows are gone.
     expect(d.fileStorageService.delete).toHaveBeenCalledWith("m1/a.pdf");
     expect(d.fileStorageService.delete).toHaveBeenCalledWith("m1/b.jpg");
     expect(
-      d.municipalityRepository.delete.mock.invocationCallOrder[0],
+      d.municipalityRepository.leave.mock.invocationCallOrder[0],
     ).toBeLessThan(d.fileStorageService.delete.mock.invocationCallOrder[0]);
+  });
+
+  it("deletes nothing when the user turns out to be the last member without having agreed to the deletion", async () => {
+    const d = deps({ outcome: "last-member" });
+    const leaving = leaveMunicipality(d, "u1", "m1", { deleteIfLast: false });
+    await expect(leaving).rejects.toBeInstanceOf(LastMemberError);
+    await expect(leaving).rejects.toMatchObject({
+      summary: { chronicles: 2, materials: 340 },
+    });
+    expect(d.fileStorageService.delete).not.toHaveBeenCalled();
   });
 
   it("refuses a municipality the user is not a member of", async () => {
     const d = deps({ memberOf: [] });
-    await expect(leaveMunicipality(d, "u1", "m1")).rejects.toBeInstanceOf(
-      NotFoundError,
-    );
-    expect(d.municipalityMemberRepository.remove).not.toHaveBeenCalled();
+    await expect(
+      leaveMunicipality(d, "u1", "m1", { deleteIfLast: true }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(d.municipalityRepository.leave).not.toHaveBeenCalled();
   });
 });
 
