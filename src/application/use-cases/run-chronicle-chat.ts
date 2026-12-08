@@ -37,6 +37,8 @@ export interface RunChronicleChatInput {
   userId: string;
   message: ChronicleUIMessage;
   abortSignal: AbortSignal;
+  /** Runs background work (the website crawl); by default detached. */
+  scheduleBackground?: (task: () => Promise<void>) => void;
 }
 
 /** Stored conversation of a chronicle, in order. */
@@ -99,6 +101,7 @@ export async function runChronicleChat(
       (s) => `${"#".repeat(s.level)} ${s.heading}`,
     ),
     municipalitySummary: municipality.context?.summary ?? null,
+    websiteUrl: municipality.websiteUrl ?? null,
   });
   const modelId = CHAT_MODEL_ID;
   const describeUploads = createUploadDescriber(container, municipalityId);
@@ -119,6 +122,7 @@ export async function runChronicleChat(
         municipalityContext: municipality.context?.summary ?? null,
         container,
         writer,
+        scheduleBackground: input.scheduleBackground,
       });
       const result = streamText({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
 import { sessionChronicle } from "@/app/api/_lib/session";
@@ -67,6 +67,18 @@ export async function POST(
       userId: access.userId,
       message: parsed.data.message as unknown as ChronicleUIMessage,
       abortSignal: request.signal,
+      // The website crawl starts now (Dalimil waits for its pages in the
+      // same turn) and keeps the function alive after the response.
+      scheduleBackground: (task) => {
+        const running = task().catch((e) =>
+          console.error("[chronicle chat] background work failed", e),
+        );
+        try {
+          after(running);
+        } catch {
+          // Outside the request scope it simply runs on.
+        }
+      },
     });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {

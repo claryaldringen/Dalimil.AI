@@ -326,6 +326,45 @@ describe("mergeIncomingMessage", () => {
     });
   });
 
+  it("accepts website-read only after an unfinished read", () => {
+    const read = (finished: boolean) => [
+      user("u1", "Začněte"),
+      assistant("a1", [
+        {
+          type: "tool-readWebsite",
+          toolCallId: "w1",
+          state: "output-available",
+          input: {},
+          output: { ok: true, finished, pages: 3 },
+        },
+        { type: "text", text: "Web se ještě čte." },
+      ]),
+    ];
+    const websiteRead = {
+      id: "w",
+      role: "user",
+      parts: [{ type: "data-trigger", data: { kind: "website-read" } }],
+    } as UIMessage;
+
+    expect(
+      mergeIncomingMessage(read(false), websiteRead, options),
+    ).toHaveLength(3);
+    expect(() =>
+      mergeIncomingMessage(read(true), websiteRead, options),
+    ).toThrow(InvalidChatMessageError);
+    expect(() =>
+      mergeIncomingMessage(
+        [
+          ...read(false),
+          websiteRead,
+          assistant("a2", [{ type: "text", text: "Web přidal 20 akcí." }]),
+        ],
+        { ...websiteRead, id: "w2" },
+        options,
+      ),
+    ).toThrow(InvalidChatMessageError);
+  });
+
   it("reports processed uploads only for attached files, once", () => {
     const attached = {
       id: "u1",

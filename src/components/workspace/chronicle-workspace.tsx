@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { UIMessage } from "ai";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,14 @@ import {
   type ChronicleEvent,
   type ChronicleUIMessage,
 } from "@/lib/chronicle-chat";
-import { chronicleStartsHere, type ChatTrigger } from "@/lib/chat-parts";
+import {
+  awaitsWebsiteRead,
+  chronicleStartsHere,
+  type ChatTrigger,
+} from "@/lib/chat-parts";
+
+/** How often a chat that went on early asks whether the website is read. */
+const WEBSITE_POLL_MS = 15_000;
 import { ChatPanel } from "./chat-panel";
 import {
   ChronicleDocument,
@@ -113,6 +120,21 @@ export function ChronicleWorkspace({
     void refresh();
   }, [refresh]);
 
+  const websiteWatch = useMemo(
+    () => ({
+      active: awaitsWebsiteRead,
+      ready: async () => {
+        const res = await fetch(`/api/chronicle/entries/${entry.id}/website`);
+        if (!res.ok) return false;
+        const { status } = (await res.json()) as { status?: string };
+        return status === "completed" || status === "failed";
+      },
+      trigger: { kind: "website-read" } as const,
+      intervalMs: WEBSITE_POLL_MS,
+    }),
+    [entry.id],
+  );
+
   const handleEntryChange = useCallback((patch: Partial<WorkspaceEntry>) => {
     setEntry((e) => ({ ...e, ...patch }));
   }, []);
@@ -161,6 +183,7 @@ export function ChronicleWorkspace({
               uploadMunicipalityId={entry.municipalityId ?? null}
               toolLabels={CHAT_TOOL_LABELS}
               startWith={startWith}
+              watch={websiteWatch}
               emptyState={
                 <>
                   <h2 className="font-serif text-2xl font-semibold">

@@ -45,13 +45,18 @@ const chatBodies = () =>
     .filter(([url]) => url === "/api/chronicle/entries/e1/chat")
     .map(([, init]) => JSON.parse((init as RequestInit).body as string));
 
+let websiteStatus = "running";
+
 beforeEach(() => {
   fetchMock.mockReset();
+  websiteStatus = "running";
   // The chat request stays open, so nothing is resent.
   fetchMock.mockImplementation((url: string) =>
     url === "/api/chronicle/entries/e1/chat"
       ? new Promise<Response>(() => {})
-      : Promise.resolve(Response.json({ uploads: [] })),
+      : url === "/api/chronicle/entries/e1/website"
+        ? Promise.resolve(Response.json({ status: websiteStatus, pages: 40 }))
+        : Promise.resolve(Response.json({ uploads: [] })),
   );
   vi.stubGlobal("fetch", fetchMock);
   Element.prototype.scrollTo = () => {};
@@ -90,6 +95,72 @@ describe("ChronicleWorkspace", () => {
       />,
     );
     await new Promise((r) => setTimeout(r, 50));
+    expect(chatBodies()).toHaveLength(0);
+  });
+
+  it("tells Dalimil when the website has been read", async () => {
+    websiteStatus = "completed";
+    render(
+      <ChronicleWorkspace
+        initialEntry={entry}
+        initialMessages={[
+          {
+            id: "u2",
+            role: "user",
+            parts: [{ type: "text", text: "Začněte" }],
+          },
+          {
+            id: "a2",
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-readWebsite",
+                toolCallId: "w1",
+                state: "output-available",
+                input: {},
+                output: { ok: true, finished: false, pages: 12 },
+              } as unknown as ChronicleUIMessage["parts"][number],
+              { type: "text", text: "Web se ještě čte." },
+            ],
+          },
+        ]}
+      />,
+    );
+    await waitFor(() => expect(chatBodies()).toHaveLength(1));
+    expect(chatBodies()[0].message.parts).toEqual([
+      { type: "data-trigger", data: { kind: "website-read" } },
+    ]);
+  });
+
+  it("does not tell Dalimil while the website is still being read", async () => {
+    render(
+      <ChronicleWorkspace
+        initialEntry={entry}
+        initialMessages={[
+          {
+            id: "a2",
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-readWebsite",
+                toolCallId: "w1",
+                state: "output-available",
+                input: {},
+                output: { ok: true, finished: false, pages: 12 },
+              } as unknown as ChronicleUIMessage["parts"][number],
+            ],
+          },
+        ]}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url]) => url === "/api/chronicle/entries/e1/website",
+        ),
+      ).toBe(true),
+    );
+    await new Promise((r) => setTimeout(r, 30));
     expect(chatBodies()).toHaveLength(0);
   });
 });

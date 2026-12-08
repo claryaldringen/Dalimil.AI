@@ -18,6 +18,7 @@ export const MAX_USER_TEXT_CHARS = 10_000;
 export type ChatTrigger =
   | { kind: "kickoff" }
   | { kind: "chronicle-created" }
+  | { kind: "website-read" }
   | { kind: "uploads-processed"; uploadIds: string[] };
 
 export interface AttachmentRef {
@@ -64,6 +65,38 @@ export function chronicleStartsHere(messages: UIMessage[]): boolean {
       (part.output as { ok?: unknown } | undefined)?.ok === true
     );
   });
+}
+
+/**
+ * Whether Dalimil went on before the website was read (a readWebsite result
+ * with `finished: false`) and has not been told yet that it is done.
+ */
+export function awaitsWebsiteRead(messages: UIMessage[]): boolean {
+  let waiting = false;
+  for (const message of messages) {
+    for (const p of message.parts) {
+      const part = p as {
+        type: string;
+        state?: string;
+        output?: unknown;
+        data?: { kind?: unknown };
+      };
+      if (
+        part.type === "tool-readWebsite" &&
+        part.state === "output-available"
+      ) {
+        waiting =
+          (part.output as { finished?: unknown } | undefined)?.finished ===
+          false;
+      } else if (
+        part.type === "data-trigger" &&
+        part.data?.kind === "website-read"
+      ) {
+        waiting = false;
+      }
+    }
+  }
+  return waiting;
 }
 
 /** A user message made only of triggers: sent, stored, never shown. */

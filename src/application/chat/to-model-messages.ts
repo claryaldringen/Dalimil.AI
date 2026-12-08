@@ -27,6 +27,8 @@ const KICKOFF_TEXT =
   "[The user has just opened Dalimil. Greet them and begin.]";
 const CHRONICLE_CREATED_TEXT =
   "[The chronicle has just been created. Start it: gather the sources.]";
+const WEBSITE_READ_TEXT =
+  "[The municipality's website has now been read. Say briefly what it added (getSources).]";
 const UPLOADS_DONE_TEXT = "[These files have finished processing:]";
 
 function uploadIdsIn(messages: UIMessage[]): string[] {
@@ -123,6 +125,9 @@ export async function toModelMessages(
         }
         if (trigger?.kind === "chronicle-created") {
           return { type: "text", text: CHRONICLE_CREATED_TEXT };
+        }
+        if (trigger?.kind === "website-read") {
+          return { type: "text", text: WEBSITE_READ_TEXT };
         }
         if (trigger?.kind === "uploads-processed") {
           return {

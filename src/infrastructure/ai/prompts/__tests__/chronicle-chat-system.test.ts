@@ -140,4 +140,34 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("Nejdřív se zeptejte");
     expect(app).toContain("Napište to s tím, co je");
   });
+
+  it("reads the website after the public data when the municipality has one", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      websiteUrl: "https://www.kaliste.cz",
+      template: describeTemplate(null),
+    });
+    const fetch = app.indexOf("fetchPublicData");
+    const read = app.indexOf("readWebsite", fetch);
+    expect(read).toBeGreaterThan(fetch);
+    expect(app.indexOf("getSources", read)).toBeGreaterThan(read);
+    expect(app).toContain("https://www.kaliste.cz");
+  });
+
+  it("skips the website when the municipality has none", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      websiteUrl: null,
+      template: describeTemplate(null),
+    });
+    expect(app).toMatch(/no website saved/i);
+  });
+
+  it("says what the website added once it has been read", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toMatch(/website has (now )?been read/i);
+  });
 });

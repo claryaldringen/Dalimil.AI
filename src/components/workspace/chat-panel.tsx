@@ -88,6 +88,17 @@ export interface ChatPanelProps {
   kickoff?: boolean;
   /** A hidden trigger to send once on mount (e.g. a chronicle just created). */
   startWith?: ChatTrigger | null;
+  /**
+   * Something the conversation waits for outside the chat: while `active`
+   * holds for the messages and no turn runs, `ready` is asked every
+   * `intervalMs` (and once right away); when it says yes, `trigger` is sent.
+   */
+  watch?: {
+    active: (messages: UIMessage[]) => boolean;
+    ready: () => Promise<boolean>;
+    trigger: ChatTrigger;
+    intervalMs: number;
+  };
   /** Tools answered in the browser via `onClientToolCall`. */
   clientTools?: readonly string[];
   approvals?: Record<string, ApprovalConfig>;
@@ -419,6 +430,7 @@ export function ChatPanel({
   suggestions = [],
   kickoff = false,
   startWith = null,
+  watch,
   clientTools = [],
   approvals,
   onData,
@@ -561,6 +573,33 @@ export function ChatPanel({
   };
 
   const busy = status === "submitted" || status === "streaming";
+
+  // Waiting for something outside the chat (e.g. the website being read):
+  // ask now and then, and tell Dalimil once it is ready.
+  const watchRef = useRef(watch);
+  useEffect(() => {
+    watchRef.current = watch;
+  });
+  const watching = Boolean(watch && !busy && watch.active(messages));
+  useEffect(() => {
+    if (!watching) return;
+    let stopped = false;
+    const check = async () => {
+      const w = watchRef.current;
+      if (!w || stopped) return;
+      const ready = await w.ready().catch(() => false);
+      if (!ready || stopped) return;
+      stopped = true;
+      stickToBottom.current = true;
+      sendMessage({ parts: [{ type: "data-trigger", data: w.trigger }] });
+    };
+    void check();
+    const timer = setInterval(check, watchRef.current?.intervalMs ?? 15_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [watching, sendMessage]);
 
   // Back in this window: show messages written meanwhile in Claude Code.
   const latest = useRef({ messages, busy });

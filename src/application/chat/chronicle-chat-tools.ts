@@ -33,6 +33,7 @@ import {
   templateChangeSchema,
 } from "@/application/chronicle/template";
 import { createReadUploadTool } from "./read-upload-tool";
+import { createReadWebsiteTool } from "./read-website-tool";
 import {
   createActivityReporter,
   itemCount,
@@ -61,6 +62,8 @@ export interface ChronicleChatToolContext {
   municipalityContext?: string | null;
   container: Container;
   writer: UIMessageStreamWriter<ChronicleUIMessage>;
+  /** Runs background work (the website crawl); by default detached. */
+  scheduleBackground?: (task: () => Promise<void>) => void;
 }
 
 function emit(ctx: ChronicleChatToolContext, event: ChronicleEvent) {
@@ -485,6 +488,20 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       ctx,
       createReadUploadTool(c, (id) => id === ctx.municipalityId),
     ),
+
+    readWebsite: createReadWebsiteTool({
+      container: c,
+      municipalityId: ctx.municipalityId,
+      userId: ctx.userId,
+      writer: ctx.writer as unknown as Parameters<
+        typeof createReadWebsiteTool
+      >[0]["writer"],
+      scheduleBackground:
+        ctx.scheduleBackground ??
+        ((task) => {
+          void task();
+        }),
+    }),
 
     offerChoices: tool({
       description:
