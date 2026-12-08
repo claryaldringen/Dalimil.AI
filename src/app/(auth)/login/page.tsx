@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { signIn, getProviders } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -26,6 +26,19 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Separator } from "@/components/ui/separator";
+import { inviteTokenOf, safeCallbackUrl } from "@/lib/sign-in-redirect";
+
+const noSubscription = () => () => {};
+
+/** Where to go after signing in (?callbackUrl=, within the app only). */
+function useCallbackUrl(): string {
+  const search = useSyncExternalStore(
+    noSubscription,
+    () => window.location.search,
+    () => "",
+  );
+  return safeCallbackUrl(new URLSearchParams(search).get("callbackUrl"));
+}
 
 const PROVIDER_LABELS: Record<string, string> = {
   google: "Přihlásit se přes Google",
@@ -35,6 +48,8 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 export default function LoginPage() {
   const router = useRouter();
+  const callbackUrl = useCallbackUrl();
+  const invite = inviteTokenOf(callbackUrl);
   const [error, setError] = useState<string | null>(null);
   const [oauthProviders, setOauthProviders] = useState<
     { id: string; name: string }[]
@@ -65,7 +80,7 @@ export default function LoginPage() {
     if (result?.error) {
       setError("Nesprávný email nebo heslo");
     } else {
-      router.push("/");
+      router.push(callbackUrl);
     }
   }
 
@@ -73,7 +88,11 @@ export default function LoginPage() {
     <Card>
       <CardHeader className="text-center">
         <CardTitle className="text-2xl">Dalimil.AI</CardTitle>
-        <CardDescription>Přihlaste se do obecní kroniky</CardDescription>
+        <CardDescription>
+          {invite
+            ? "Přihlaste se a přijměte pozvánku do obce. Nemáte účet? Založte si ho s pozvánkou dole."
+            : "Přihlaste se do obecní kroniky"}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <Form {...form}>
@@ -131,7 +150,7 @@ export default function LoginPage() {
                   key={provider.id}
                   variant="outline"
                   className="w-full"
-                  onClick={() => signIn(provider.id, { callbackUrl: "/" })}
+                  onClick={() => signIn(provider.id, { callbackUrl })}
                 >
                   {PROVIDER_LABELS[provider.id] ??
                     `Přihlásit se přes ${provider.name}`}
@@ -143,7 +162,10 @@ export default function LoginPage() {
 
         <p className="text-muted-foreground mt-4 text-center text-sm">
           Nemáte účet?{" "}
-          <Link href="/register" className="text-primary underline">
+          <Link
+            href={invite ? `/register?invite=${invite}` : "/register"}
+            className="text-primary underline"
+          >
             Registrace
           </Link>
         </p>

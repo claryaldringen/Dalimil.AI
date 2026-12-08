@@ -96,6 +96,10 @@ async function findClimateStation(
   return null;
 }
 
+/** Shown to the user (and Dalimil) when the weather cannot be fetched. */
+const NO_WEATHER_STATION =
+  "Obec nemá vybranou meteorologickou stanici ČHMÚ. Vyberte ji na stránce obce v části Údaje o obci a psaní.";
+
 export async function fetchWeather(
   deps: FetchWeatherDeps,
   municipalityId: string,
@@ -112,10 +116,10 @@ export async function fetchWeather(
       municipalityId,
       "chmu_weather",
     );
-  if (!source) throw new Error("ČHMÚ weather source not configured");
-
-  const config = source.config as { stationId: string; stationName: string };
-  if (!config.stationId) throw new Error("No weather station configured");
+  const config = source?.config as
+    | { stationId?: string; stationName?: string }
+    | undefined;
+  if (!source || !config?.stationId) throw new Error(NO_WEATHER_STATION);
 
   // Find a user to attribute items to
   const users = await deps.userRepository.findByMunicipality(municipalityId);

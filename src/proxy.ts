@@ -1,5 +1,6 @@
 import { auth } from "@/infrastructure/auth/auth";
 import { NextResponse } from "next/server";
+import { loginUrlFor } from "@/lib/sign-in-redirect";
 
 export default auth((req) => {
   const { pathname, searchParams } = req.nextUrl;
@@ -14,10 +15,12 @@ export default auth((req) => {
     return NextResponse.next();
   }
 
-  // Protected routes. A user without a municipality sets it up with Dalimil
-  // on "/"; the pages that need one redirect there themselves.
+  // Protected routes. A signed-out visitor signs in and comes back (e.g. to
+  // an invitation, where they can also register with it).
   if (!isLoggedIn) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.redirect(
+      new URL(loginUrlFor(pathname, req.nextUrl.search), req.url),
+    );
   }
 
   return NextResponse.next();

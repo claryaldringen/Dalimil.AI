@@ -47,8 +47,16 @@ vi.mock("@/container", () => ({
     },
     municipalityMemberRepository: {
       isMember: async (_u: string, id: string) => memberOf.includes(id),
-      countMembers: async () => members,
     },
+    userRepository: {
+      findByMunicipality: async () =>
+        Array.from({ length: members }, (_, i) => ({
+          id: i === 0 ? "u1" : `u${i + 1}`,
+          name: `Člověk ${i + 1}`,
+          email: `clovek${i + 1}@example.com`,
+        })),
+    },
+    inviteRepository: { findByMunicipality: async () => [] },
     chronicleEntryRepository: {
       findByMunicipality: async () => [
         { id: "e23", year: 2023, period: null, status: "published" },

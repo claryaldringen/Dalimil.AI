@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import type { User } from "@/domain/entities";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
-import { firstMunicipalityId } from "@/application/access/first-municipality";
 
 /** Where a session whose user no longer exists signs in again. */
 export const EXPIRED_LOGIN = "/login?expired=1";
@@ -22,16 +21,4 @@ export async function requireUser(): Promise<User> {
   const user = await getCurrentUser();
   if (!user) redirect(EXPIRED_LOGIN);
   return user;
-}
-
-/**
- * Transitional, for the old single-municipality pages (/municipality,
- * /events, /admin): the user's first municipality; without one the user goes
- * to the setup on /. Goes away with those pages.
- */
-export async function requireFirstMunicipalityId(): Promise<string> {
-  const user = await requireUser();
-  const municipalityId = await firstMunicipalityId(getContainer(), user.id);
-  if (!municipalityId) redirect("/");
-  return municipalityId;
 }

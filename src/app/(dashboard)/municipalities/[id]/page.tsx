@@ -12,8 +12,7 @@ import { DEFAULT_WRITING_MODEL_ID } from "@/lib/constants";
 import { MunicipalityHeader } from "@/components/municipality/municipality-header";
 import { MunicipalityChronicles } from "@/components/municipality/municipality-chronicles";
 import { TemplateView } from "@/components/municipality/template-view";
-import { MunicipalitySection } from "@/components/municipality/municipality-section";
-import { LeaveMunicipality } from "@/components/municipality/leave-municipality";
+import { MunicipalityPeople } from "@/components/municipality/municipality-people";
 import { MunicipalityData } from "@/components/municipality/municipality-data";
 import { Materials } from "@/components/municipality/materials";
 import type {
@@ -37,11 +36,12 @@ export default async function MunicipalityPage({
   }
 
   const sources = container.municipalitySourceRepository;
-  const [municipality, chronicles, members, summary, weather, hydro] =
+  const [municipality, chronicles, users, invites, summary, weather, hydro] =
     await Promise.all([
       container.municipalityRepository.findById(id),
       container.chronicleEntryRepository.findByMunicipality(id),
-      container.municipalityMemberRepository.countMembers(id),
+      container.userRepository.findByMunicipality(id),
+      container.inviteRepository.findByMunicipality(id),
       deletionSummary(container, id),
       sources.findByMunicipalityAndAdapter(id, "chmu_weather"),
       sources.findByMunicipalityAndAdapter(id, "chmu_hydro"),
@@ -80,14 +80,24 @@ export default async function MunicipalityPage({
           years={years}
           defaultYear={defaultYear}
         />
-        <MunicipalitySection id="people" title="Lidé s přístupem">
-          <LeaveMunicipality
-            municipalityId={id}
-            municipalityName={municipality.name}
-            lastMember={members <= 1}
-            summary={summary}
-          />
-        </MunicipalitySection>
+        <MunicipalityPeople
+          municipalityId={id}
+          municipalityName={municipality.name}
+          members={users.map((u) => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            you: u.id === user.id,
+          }))}
+          invites={invites
+            .filter((i) => !i.usedAt && i.expiresAt > new Date())
+            .map((i) => ({
+              id: i.id,
+              token: i.token,
+              expiresAt: i.expiresAt.toISOString(),
+            }))}
+          summary={summary}
+        />
         <MunicipalityData
           municipality={municipality}
           defaultAiModelId={DEFAULT_WRITING_MODEL_ID}

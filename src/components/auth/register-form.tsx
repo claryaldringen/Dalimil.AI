@@ -189,7 +189,14 @@ export function RegisterForm({ invite }: { invite: RegisterInvite | null }) {
 
         <p className="text-muted-foreground mt-4 text-center text-sm">
           Máte účet?{" "}
-          <Link href="/login" className="text-primary underline">
+          <Link
+            href={
+              invite
+                ? `/login?callbackUrl=${encodeURIComponent(`/invite/${invite.token}`)}`
+                : "/login"
+            }
+            className="text-primary underline"
+          >
             Přihlásit se
           </Link>
         </p>

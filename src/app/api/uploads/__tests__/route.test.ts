@@ -50,6 +50,12 @@ describe("POST /api/uploads", () => {
     expect(initiateUpload).not.toHaveBeenCalled();
   });
 
+  it("refuses an upload that names no municipality", async () => {
+    const res = await upload();
+    expect(res.status).toBe(400);
+    expect(initiateUpload).not.toHaveBeenCalled();
+  });
+
   it("stores an upload under the given municipality", async () => {
     const res = await upload("m1");
     expect(res.status).toBe(200);

@@ -7,8 +7,6 @@ import {
 } from "@/application/validators/upload";
 import { initiateUpload } from "@/application/use-cases/initiate-upload";
 import { processUpload } from "@/application/use-cases/process-upload";
-import { getUploads } from "@/application/use-cases/get-uploads";
-import { firstMunicipalityId } from "@/application/access/first-municipality";
 import { sessionMember } from "@/app/api/_lib/session";
 
 export async function POST(request: Request) {
@@ -22,13 +20,8 @@ export async function POST(request: Request) {
   if (!file) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
-  // Transitional: the old materials page sends no municipality and uses the
-  // user's first one (removed with that page).
   const requested = formData.get("municipalityId");
-  const municipalityId =
-    typeof requested === "string" && requested
-      ? requested
-      : await firstMunicipalityId(getContainer(), session.user.id);
+  const municipalityId = typeof requested === "string" ? requested : "";
   if (!municipalityId) {
     return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
   }
@@ -78,28 +71,4 @@ export async function POST(request: Request) {
   });
 
   return NextResponse.json({ upload });
-}
-
-export async function GET(request: Request) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  // Transitional fallback to the user's first municipality, as in POST.
-  const municipalityId =
-    new URL(request.url).searchParams.get("municipalityId") ??
-    (await firstMunicipalityId(getContainer(), session.user.id));
-  if (!municipalityId) {
-    return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
-  }
-  const member = await sessionMember(municipalityId);
-  if (!member.ok) return member.response;
-
-  const container = getContainer();
-  const uploads = await getUploads(
-    { uploadRepository: container.uploadRepository },
-    municipalityId,
-  );
-
-  return NextResponse.json({ uploads });
 }

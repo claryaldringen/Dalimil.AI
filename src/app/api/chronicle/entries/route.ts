@@ -6,7 +6,6 @@ import { createChronicleSchema } from "@/application/validators/chronicle-entry"
 import { createChronicle } from "@/application/use-cases/create-chronicle";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
 import { sessionMember, sessionUser } from "@/app/api/_lib/session";
-import { firstMunicipalityId } from "@/application/access/first-municipality";
 
 export async function GET() {
   const user = await sessionUser();
@@ -16,7 +15,7 @@ export async function GET() {
 }
 
 const municipalitySchema = z.object({
-  municipalityId: z.string().min(1).max(100).optional(),
+  municipalityId: z.string().min(1).max(100),
 });
 
 export async function POST(request: Request) {
@@ -47,14 +46,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Transitional: callers that do not send the municipality yet use the
-  // user's first one (removed with the old pages).
-  const municipalityId =
-    target.data.municipalityId ??
-    (await firstMunicipalityId(getContainer(), session.user.id));
-  if (!municipalityId) {
-    return NextResponse.json({ error: "Chybí obec" }, { status: 400 });
-  }
+  const { municipalityId } = target.data;
   const member = await sessionMember(municipalityId);
   if (!member.ok) return member.response;
 
