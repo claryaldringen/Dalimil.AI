@@ -269,9 +269,11 @@ export function mergeIncomingMessage<M extends UIMessage>(
       throw new InvalidChatMessageError();
     }
     const parts = checkUserParts(incoming.parts, before);
+    // Metadata (e.g. the source of a message) is set by the server only.
+    const { metadata: _clientMetadata, ...message } = incoming;
     return [
       ...closeUnfinishedTools(before),
-      { ...incoming, parts: parts as unknown as M["parts"] },
+      { ...message, parts: parts as unknown as M["parts"] } as M,
     ];
   }
 

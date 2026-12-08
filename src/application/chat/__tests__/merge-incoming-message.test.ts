@@ -23,6 +23,18 @@ describe("mergeIncomingMessage", () => {
     expect(result.map((m) => m.id)).toEqual(["u1", "a1", "u2"]);
   });
 
+  it("ignores metadata the client puts on its user message", () => {
+    // Only the server labels messages (e.g. "z Claude Code"); a browser must
+    // not pass its message off as one from another tool.
+    const result = mergeIncomingMessage(
+      [user("u1", "Ahoj")],
+      { ...user("u2", "Dál"), metadata: { source: "claude-code" } },
+      options,
+    );
+    expect(result[1]).toEqual(user("u2", "Dál"));
+    expect("metadata" in result[1]).toBe(false);
+  });
+
   it("replaces an edited user message and drops what followed", () => {
     const history = [
       user("u1", "Ahoj"),
