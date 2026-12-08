@@ -26,6 +26,10 @@ import {
   createExtractFromUrlTool,
   createSaveKnowledgeItemsTool,
 } from "@/infrastructure/ai/agent-tools";
+import {
+  buildLegacyToolContext,
+  buildSourcesDeps,
+} from "@/application/chronicle/tool-deps";
 
 export interface ChronicleChatToolContext {
   entryId: string;
@@ -74,37 +78,13 @@ function outline(content: string) {
 export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
   const { container: c } = ctx;
 
-  const legacyToolContext = {
+  const legacyToolContext = buildLegacyToolContext(c, {
     municipalityId: ctx.municipalityId,
     year: ctx.year,
     userId: ctx.userId,
     preparationId: ctx.preparationId,
-    knowledgeItemRepository: c.knowledgeItemRepository,
-    municipalityRepository: c.municipalityRepository,
-    municipalitySourceRepository: c.municipalitySourceRepository,
-    userRepository: c.userRepository,
-    chroniclePreparationRepository: c.chroniclePreparationRepository,
-    crawlerService: c.crawlerService,
-    contentExtractorService: c.contentExtractorService,
-    categorizerService: c.categorizerService,
-    chmuService: c.chmuService,
-    documentExtractorService: c.documentExtractorService,
-    documentProcessorService: c.documentProcessorService,
-    fileStorageService: c.fileStorageService,
-    aiService: c.aiService,
-    budgetService: c.budgetService,
-  };
-
-  const sourcesDeps = {
-    knowledgeItemRepository: c.knowledgeItemRepository,
-    municipalityRepository: c.municipalityRepository,
-    municipalitySourceRepository: c.municipalitySourceRepository,
-    userRepository: c.userRepository,
-    chmuService: c.chmuService,
-    budgetService: c.budgetService,
-    populationService: c.populationService,
-    munipolisService: c.munipolisService,
-  };
+  });
+  const sourcesDeps = buildSourcesDeps(c);
 
   return {
     getSources: tool({

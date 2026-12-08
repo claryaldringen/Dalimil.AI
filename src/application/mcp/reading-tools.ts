@@ -12,6 +12,7 @@ import { buildChronicleGuide } from "@/infrastructure/ai/prompts/chronicle-guide
 import { contentVersion } from "@/lib/content-version";
 import { getSection, listSections } from "@/lib/markdown-sections";
 import { loadOwnChronicle } from "./chronicle-access";
+import { runAiSdkTool } from "./run-ai-sdk-tool";
 import type { McpContext, McpToolDef } from "./mcp-context";
 
 /**
@@ -236,8 +237,10 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         query: z.string().optional(),
       },
       handler: async (input: { uploadId: string; query?: string }) => {
-        const tool = createReadUploadTool(c, () => ctx.municipalityId);
-        return tool.execute!(input, { toolCallId: "mcp", messages: [] });
+        return runAiSdkTool(
+          createReadUploadTool(c, () => ctx.municipalityId),
+          input,
+        );
       },
     },
   ];

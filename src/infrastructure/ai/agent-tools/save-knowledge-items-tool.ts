@@ -2,48 +2,53 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { ToolContext } from "./index";
 
+/** Categories of a knowledge item; they decide the chronicle chapter. */
+export const KNOWLEDGE_CATEGORIES = [
+  "zastupitelstvo",
+  "urad",
+  "hospodareni",
+  "finance",
+  "podnikani",
+  "stavby",
+  "infrastruktura",
+  "kultura",
+  "sport",
+  "vzdelavani",
+  "socialni",
+  "zivotni_prostredi",
+  "volby",
+  "demographics",
+  "population",
+  "ostatni",
+] as const;
+
+export const saveKnowledgeItemsInputSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        title: z.string().describe("Krátký název položky"),
+        content: z.string().describe("Podrobný popis / obsah"),
+        type: z
+          .enum(["event", "fact", "statistic", "document_excerpt"])
+          .describe(
+            "Typ položky. event = událost, fact = faktický údaj, statistic = číselný údaj, document_excerpt = výňatek z dokumentu",
+          ),
+        category: z
+          .enum(KNOWLEDGE_CATEGORIES)
+          .describe(
+            "Kategorie určuje sekci kroniky: zastupitelstvo/urad = Obecní záležitosti, hospodareni/finance = Hospodaření, podnikani = Průmysl a obchod, stavby/infrastruktura = Výstavba a doprava, kultura/sport/vzdelavani/socialni/zivotni_prostredi = Veřejný život, volby = Úvod-volby, demographics/population = Pohyb obyvatelstva, ostatni = Různé",
+          ),
+        date: z.string().optional().describe("Datum ve formátu YYYY-MM-DD"),
+      }),
+    )
+    .describe("Pole položek k uložení"),
+});
+
 export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
   return tool({
     description:
       "Uloží uživatelem zadaná data jako knowledge items. Použij, když uživatel poskytne informace ke zpracování.",
-    inputSchema: z.object({
-      items: z
-        .array(
-          z.object({
-            title: z.string().describe("Krátký název položky"),
-            content: z.string().describe("Podrobný popis / obsah"),
-            type: z
-              .enum(["event", "fact", "statistic", "document_excerpt"])
-              .describe(
-                "Typ položky. event = událost, fact = faktický údaj, statistic = číselný údaj, document_excerpt = výňatek z dokumentu",
-              ),
-            category: z
-              .enum([
-                "zastupitelstvo",
-                "urad",
-                "hospodareni",
-                "finance",
-                "podnikani",
-                "stavby",
-                "infrastruktura",
-                "kultura",
-                "sport",
-                "vzdelavani",
-                "socialni",
-                "zivotni_prostredi",
-                "volby",
-                "demographics",
-                "population",
-                "ostatni",
-              ])
-              .describe(
-                "Kategorie určuje sekci kroniky: zastupitelstvo/urad = Obecní záležitosti, hospodareni/finance = Hospodaření, podnikani = Průmysl a obchod, stavby/infrastruktura = Výstavba a doprava, kultura/sport/vzdelavani/socialni/zivotni_prostredi = Veřejný život, volby = Úvod-volby, demographics/population = Pohyb obyvatelstva, ostatni = Různé",
-              ),
-            date: z.string().optional().describe("Datum ve formátu YYYY-MM-DD"),
-          }),
-        )
-        .describe("Pole položek k uložení"),
-    }),
+    inputSchema: saveKnowledgeItemsInputSchema,
     execute: async ({ items }) => {
       try {
         const itemsToCreate = items.map((item) => ({
