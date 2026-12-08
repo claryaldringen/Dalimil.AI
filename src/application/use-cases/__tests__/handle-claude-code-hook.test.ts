@@ -136,6 +136,17 @@ describe("handleClaudeCodeHook", () => {
     expect(f.links).toHaveLength(0);
   });
 
+  it("records nothing from a member removed after binding and drops the binding", async () => {
+    const { f, open, prompt, stop, appMessage } = setup();
+    await open();
+    await appMessage("a1", "Zpráva z aplikace pro ostatní.");
+    f.memberOf.splice(0);
+    expect(await prompt("Napiš úvod.")).toEqual({});
+    expect(await stop("Úvod je hotový.")).toEqual({});
+    expect(f.messages().map(text)).toEqual(["Zpráva z aplikace pro ostatní."]);
+    expect(f.links).toHaveLength(0);
+  });
+
   it("close removes the binding", async () => {
     const { f, hook, open, prompt } = setup();
     await open();

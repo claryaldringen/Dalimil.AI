@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NotFoundError } from "@/domain/errors";
 import type { Container } from "@/container";
 import {
   appendExternalReply,
@@ -79,6 +80,15 @@ export async function handleClaudeCodeHook(
   const link = await links.findBySession(auth.tokenId, sessionId);
   if (!link || !isLinkLive(link)) return {};
   const entryId = link.entryId;
+  // Membership can end while a session is bound: nothing more is recorded or
+  // passed on, and the binding goes.
+  try {
+    await loadOwnChronicle({ container, userId: auth.userId }, entryId);
+  } catch (e) {
+    if (!(e instanceof NotFoundError)) throw e;
+    await links.deleteSession(auth.tokenId, sessionId);
+    return {};
+  }
 
   if (input.hook_event_name === "Stop") {
     const reply = input.last_assistant_message?.trim();
