@@ -273,6 +273,12 @@ describe("conversationAsText", () => {
     expect(result).toContain("Claude Code: [akce: Zapsáno: Úvod] Hotovo.");
     expect(result).not.toContain("zapis.pdf");
   });
+
+  it("stays within the limit together with the note", () => {
+    for (const max of [60, 80, 100, 120, 150, 200]) {
+      expect(conversationAsText(messages, max).length).toBeLessThanOrEqual(max);
+    }
+  });
 });
 
 describe("isLinkLive", () => {

@@ -72,6 +72,19 @@ describe("handleClaudeCodeHook", () => {
     expect(await prompt("A dál?")).toEqual({});
   });
 
+  it("keeps the passed-on text within Claude Code's context limit", async () => {
+    const { open, prompt, appMessage } = setup();
+    await open();
+    await appMessage("app-1", "Starší dlouhá zpráva. ".repeat(800));
+    await appMessage("app-2", "Doplň pouť.");
+    const output = (await prompt("Pokračuj.")) as {
+      hookSpecificOutput: { additionalContext: string };
+    };
+    const context = output.hookSpecificOutput.additionalContext;
+    expect(context.length).toBeLessThanOrEqual(10_000);
+    expect(context).toContain("Doplň pouť.");
+  });
+
   it("does not pass on what was there before binding", async () => {
     const { open, prompt, appMessage } = setup();
     await appMessage("app-0", "Starší zpráva.");

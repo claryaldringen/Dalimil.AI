@@ -168,7 +168,12 @@ export async function appendExternalExchange(
  */
 export async function unseenAppMessages(
   container: Deps,
-  input: { entryId: string; afterMessageId: string | null },
+  input: {
+    entryId: string;
+    afterMessageId: string | null;
+    /** Longest text to return; the oldest messages are left out first. */
+    maxChars?: number;
+  },
 ): Promise<{ text: string | null; lastMessageId: string | null }> {
   const messages = await loadChronicleConversation(container, input.entryId);
   const lastMessageId = messages.at(-1)?.id ?? input.afterMessageId;
@@ -179,7 +184,7 @@ export async function unseenAppMessages(
     return { text: null, lastMessageId };
   }
   const unseen = messages.slice(index + 1).filter((m) => !m.metadata?.source);
-  const text = conversationAsText(unseen);
+  const text = conversationAsText(unseen, input.maxChars);
   return { text: text || null, lastMessageId };
 }
 
@@ -230,17 +235,21 @@ export function conversationAsText(
     })
     .filter((b): b is string => b !== null);
 
+  const whole = blocks.join("\n\n");
+  if (whole.length <= maxChars) return whole;
+
+  // Room for the note that says the oldest part was left out.
+  const budget = Math.max(0, maxChars - TRIMMED_NOTE.length - 2);
   const kept: string[] = [];
   let size = 0;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const extra = blocks[i].length + (kept.length > 0 ? 2 : 0);
-    if (size + extra > maxChars) break;
+    if (size + extra > budget) break;
     kept.unshift(blocks[i]);
     size += extra;
   }
-  if (kept.length === blocks.length) return kept.join("\n\n");
   if (kept.length === 0 && blocks.length > 0) {
-    kept.push(blocks[blocks.length - 1].slice(-maxChars));
+    kept.push(blocks[blocks.length - 1].slice(-budget));
   }
-  return [TRIMMED_NOTE, ...kept].join("\n\n");
+  return [TRIMMED_NOTE, ...kept].join("\n\n").slice(0, maxChars);
 }

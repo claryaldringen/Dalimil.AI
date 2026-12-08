@@ -66,11 +66,12 @@ function run(
     env: {
       PATH: `${join(dir, "bin")}:/usr/bin:/bin`,
       HOME: dir,
+      NODE_ENV: "test" as const,
       CLAUDE_PLUGIN_DATA: data,
       [TOKEN_VAR]: "dlm_test",
       [URL_VAR]: "http://localhost:3007/",
       ...env,
-    } as NodeJS.ProcessEnv,
+    },
     encoding: "utf8",
   });
   return { status: result.status, stdout: result.stdout };

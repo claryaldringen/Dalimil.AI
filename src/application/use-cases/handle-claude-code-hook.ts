@@ -40,6 +40,10 @@ function clip(text: string): string {
 
 const SOURCE = "claude-code" as const;
 
+const CONTEXT_HEADER = "Mezitím v aplikaci Dalimil:\n";
+/** Claude Code takes at most 10 000 characters of additional context. */
+const MAX_CONTEXT_CHARS = 10_000 - CONTEXT_HEADER.length;
+
 export async function handleClaudeCodeHook(
   container: Container,
   auth: { tokenId: string; municipalityId: string },
@@ -93,6 +97,7 @@ export async function handleClaudeCodeHook(
   const unseen = await unseenAppMessages(container, {
     entryId,
     afterMessageId: link.cursorMessageId,
+    maxChars: MAX_CONTEXT_CHARS,
   });
 
   // The plugin may send a prompt again right after binding; keep it once.
@@ -114,7 +119,7 @@ export async function handleClaudeCodeHook(
   return {
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
-      additionalContext: `Mezitím v aplikaci Dalimil:\n${unseen.text}`,
+      additionalContext: CONTEXT_HEADER + unseen.text,
     },
   };
 }
