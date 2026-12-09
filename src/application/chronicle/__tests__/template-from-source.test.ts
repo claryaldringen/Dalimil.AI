@@ -53,6 +53,7 @@ function setup(options: { styleText?: string | null; profile?: string } = {}) {
   const deps = {
     uploadRepository: {
       findById: vi.fn(async (id: string) => uploads[id] ?? null),
+      update: vi.fn(async () => ({})),
     },
     knowledgeItemRepository: {
       findByMunicipality: vi.fn(async () => [
@@ -105,6 +106,11 @@ describe("createTemplateFromSource", () => {
     expect(
       deps.knowledgeItemRepository.delete.mock.calls.map((c) => c[0]).sort(),
     ).toEqual(["k1", "k2"]);
+    // The file no longer says it gave materials.
+    expect(deps.uploadRepository.update).toHaveBeenCalledWith("u1", {
+      documentType: "older_chronicle",
+      itemsCreated: 0,
+    });
     expect(deps.styleProfileService.extractStyleProfile).toHaveBeenCalledWith(
       HELPER_MODEL_ID,
       "Kronika 2019 …",

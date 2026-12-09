@@ -20,6 +20,7 @@ export async function GET(
         status: u.status,
         processingStep: u.processingStep,
         itemsCreated: u.itemsCreated,
+        documentType: u.documentType,
         errorMessage: u.errorMessage,
         createdAt: u.createdAt,
       })),

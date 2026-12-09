@@ -1,4 +1,5 @@
 import type { UploadRepository } from "@/domain/repositories";
+import { OLDER_CHRONICLE_DOCUMENT_TYPE } from "@/domain/entities";
 
 /**
  * Builds the short notes the model gets instead of attached files:
@@ -26,6 +27,11 @@ export function createUploadDescriber(
         notes.set(
           id,
           `${prefix}: could not be read (${upload.errorMessage ?? "unknown error"})`,
+        );
+      } else if (upload.documentType === OLDER_CHRONICLE_DOCUMENT_TYPE) {
+        notes.set(
+          id,
+          `${prefix}: an older chronicle of the municipality, made its template (chapters and style); nothing from it is among the materials`,
         );
       } else {
         const type = upload.documentType

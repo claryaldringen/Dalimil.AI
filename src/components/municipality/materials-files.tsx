@@ -13,12 +13,14 @@ import {
   type MaterialItem,
 } from "./materials-shared";
 import { displayUrl } from "./municipality-header";
+import { OLDER_CHRONICLE_DOCUMENT_TYPE } from "@/domain/entities";
 
 interface UploadRow {
   id: string;
   fileName: string;
   status: "processing" | "completed" | "failed";
   itemsCreated: number;
+  documentType?: string | null;
   errorMessage: string | null;
   createdAt: string;
 }
@@ -66,6 +68,13 @@ function FileState({ upload }: { upload: UploadRow }) {
     return (
       <span className="text-destructive">
         Nepodařilo se přečíst{upload.errorMessage && `: ${upload.errorMessage}`}
+      </span>
+    );
+  }
+  if (upload.documentType === OLDER_CHRONICLE_DOCUMENT_TYPE) {
+    return (
+      <span className="text-muted-foreground">
+        Starší kronika – podle ní je vzor kroniky
       </span>
     );
   }

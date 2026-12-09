@@ -7,6 +7,7 @@ import type { CrawlerService } from "@/domain/services/crawler-service";
 import type { DocumentExtractorService } from "@/domain/services/document-extractor-service";
 import type { FileStorageService } from "@/domain/services/file-storage-service";
 import type { StyleProfileService } from "@/domain/services/style-profile-service";
+import { OLDER_CHRONICLE_DOCUMENT_TYPE } from "@/domain/entities";
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import {
   describeTemplate,
@@ -25,7 +26,7 @@ import {
 export type TemplateSource = { uploadId: string } | { url: string };
 
 export interface TemplateFromSourceDeps {
-  uploadRepository: Pick<UploadRepository, "findById">;
+  uploadRepository: Pick<UploadRepository, "findById" | "update">;
   knowledgeItemRepository: Pick<
     KnowledgeItemRepository,
     "findByMunicipality" | "delete"
@@ -172,6 +173,11 @@ export async function createTemplateFromSource(
       await deps.knowledgeItemRepository.delete(item.id);
       removedMaterials++;
     }
+    // Otherwise the file would still say it gave materials.
+    await deps.uploadRepository.update(uploadId, {
+      documentType: OLDER_CHRONICLE_DOCUMENT_TYPE,
+      itemsCreated: 0,
+    });
   }
 
   return {

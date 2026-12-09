@@ -12,6 +12,7 @@ export type {
 } from "./knowledge-item";
 export type { MunicipalitySource } from "./municipality-source";
 export type { Upload, UploadStatus, UploadProcessingStep } from "./upload";
+export { OLDER_CHRONICLE_DOCUMENT_TYPE } from "./upload";
 export type { Invite } from "./invite";
 export type { ApiToken } from "./api-token";
 export type { ExternalLink } from "./external-link";

@@ -1,4 +1,10 @@
 export type UploadStatus = "processing" | "completed" | "failed";
+
+/**
+ * The document type of an upload that became the municipality's template: an
+ * older chronicle, whose materials were removed.
+ */
+export const OLDER_CHRONICLE_DOCUMENT_TYPE = "older_chronicle";
 export type UploadProcessingStep = "extracting" | "analyzing" | "saving";
 
 export interface Upload {

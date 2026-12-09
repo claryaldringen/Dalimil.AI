@@ -38,6 +38,12 @@ const uploads: Record<string, Upload> = {
     errorMessage: "Soubor je poškozený",
   }),
   foreign: upload({ id: "foreign", municipalityId: "m2" }),
+  older: upload({
+    id: "older",
+    fileName: "Kronika2024.pdf",
+    status: "completed",
+    documentType: "older_chronicle",
+  }),
 };
 
 const deps = {
@@ -62,6 +68,14 @@ describe("createUploadDescriber", () => {
       'Attachment "zpravodaj.pdf" (upload foreign): not available',
     );
     expect(notes.get("gone")).toBe("Attachment (upload gone): not available");
+  });
+
+  it("says an older chronicle became the template and is no material", async () => {
+    const describe = createUploadDescriber(deps, "m1");
+    const notes = await describe(["older"]);
+    expect(notes.get("older")).toBe(
+      'Attachment "Kronika2024.pdf" (upload older): an older chronicle of the municipality, made its template (chapters and style); nothing from it is among the materials',
+    );
   });
 
   it("treats every upload as unavailable without a municipality", async () => {

@@ -158,6 +158,22 @@ describe("Materials", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
+  it("says an older chronicle serves as the template", async () => {
+    uploads.push({
+      id: "up2",
+      fileName: "kronika-2019.pdf",
+      status: "completed",
+      itemsCreated: 0,
+      documentType: "older_chronicle",
+      createdAt: "2025-01-04T10:00:00.000Z",
+    });
+    renderMaterials();
+    const row = (await screen.findByText("kronika-2019.pdf")).closest("li")!;
+    expect(
+      within(row).getByText("Starší kronika – podle ní je vzor kroniky"),
+    ).toBeInTheDocument();
+  });
+
   it("deletes a file with its materials", async () => {
     renderMaterials();
     const row = (await screen.findByText("zapis-2024.pdf")).closest("li")!;
