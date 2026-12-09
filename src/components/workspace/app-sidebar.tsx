@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
   ChevronsUpDown,
@@ -11,9 +11,12 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MoreHorizontal,
+  PenLine,
   Plus,
   Search,
   Terminal,
+  Trash2,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -27,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { ChronicleListItem } from "@/application/use-cases/list-chronicles";
+import type { NewChronicleDraftItem } from "@/application/use-cases/new-chronicle-draft";
 import { useChronicleList } from "./chronicle-list-context";
 import { ENTRY_STATUS_LABELS } from "./entry-status";
 
@@ -57,8 +61,15 @@ function matches(c: ChronicleListItem, query: string): boolean {
 
 export function AppSidebar({ userName, userEmail }: AppSidebarProps) {
   const pathname = usePathname();
-  const { chronicles, municipalities, sidebarOpen, setSidebarOpen } =
-    useChronicleList();
+  const router = useRouter();
+  const {
+    chronicles,
+    municipalities,
+    draft,
+    refresh,
+    sidebarOpen,
+    setSidebarOpen,
+  } = useChronicleList();
   const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -72,7 +83,32 @@ export function AppSidebar({ userName, userEmail }: AppSidebarProps) {
   const filtering = filterOpen && query.trim() !== "";
   const found = filtering ? sorted.filter((c) => matches(c, query)) : sorted;
   const shown = filtering || showAll ? found : found.slice(0, SHOWN_CHRONICLES);
-  const empty = chronicles.length === 0 && municipalities.length === 0;
+  // The new chronicle shows up as soon as the user opens it, like a new
+  // chat, and stays until it is created or thrown away.
+  const settingUp = pathname === "/new";
+  const showDraft = draft !== null || settingUp;
+  const empty =
+    chronicles.length === 0 && municipalities.length === 0 && !showDraft;
+
+  const deleteChronicle = async (c: ChronicleListItem): Promise<boolean> => {
+    const res = await fetch(`/api/chronicle/entries/${c.id}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    if (!res?.ok) return false;
+    if (pathname === `/chronicle/${c.id}`) router.push("/");
+    await refresh();
+    return true;
+  };
+
+  const discardDraft = async (): Promise<boolean> => {
+    const res = await fetch("/api/setup/draft", { method: "DELETE" }).catch(
+      () => null,
+    );
+    if (!res?.ok) return false;
+    if (settingUp) router.push("/");
+    await refresh();
+    return true;
+  };
 
   return (
     <>
@@ -169,22 +205,31 @@ export function AppSidebar({ userName, userEmail }: AppSidebarProps) {
                   />
                 </div>
               )}
-              {chronicles.length === 0 ? (
+              {chronicles.length === 0 && !showDraft ? (
                 <p className="text-muted-foreground px-2.5 py-2 text-sm">
                   Zatím nemáte žádnou kroniku.
                 </p>
-              ) : found.length === 0 ? (
+              ) : found.length === 0 && !(showDraft && !filtering) ? (
                 <p className="text-muted-foreground px-2.5 py-2 text-sm">
                   Žádná kronika neodpovídá.
                 </p>
               ) : (
                 <ul className="space-y-0.5" aria-label="Kroniky">
+                  {showDraft && !filtering && (
+                    <DraftRow
+                      draft={draft}
+                      active={settingUp}
+                      onNavigate={close}
+                      onDiscard={discardDraft}
+                    />
+                  )}
                   {shown.map((c) => (
                     <ChronicleRow
                       key={c.id}
                       chronicle={c}
                       active={pathname === `/chronicle/${c.id}`}
                       onNavigate={close}
+                      onDelete={() => deleteChronicle(c)}
                     />
                   ))}
                 </ul>
@@ -286,24 +331,174 @@ export function AppSidebar({ userName, userEmail }: AppSidebarProps) {
   );
 }
 
+/** "…" on a row of the list: its menu, with "Smazat". */
+function RowMenu({ label, onDelete }: { label: string; onDelete: () => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Možnosti: ${label}`}
+          className="hover:bg-sidebar-accent focus-visible:ring-ring text-muted-foreground hover:text-foreground absolute top-1/2 right-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-md outline-none focus-visible:ring-2 lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100 lg:data-[state=open]:opacity-100"
+        >
+          <MoreHorizontal className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem
+          onSelect={onDelete}
+          className="text-destructive focus:text-destructive"
+        >
+          <Trash2 />
+          Smazat
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Asks in place, within the list, before something is deleted. */
+function ConfirmDelete({
+  question,
+  detail,
+  onConfirm,
+  onCancel,
+}: {
+  question: string;
+  detail: string;
+  /** Resolves to whether it was deleted. */
+  onConfirm: () => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="bg-sidebar-accent rounded-md px-2.5 py-2">
+      <p className="text-sm font-medium">{question}</p>
+      <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
+        {detail}
+      </p>
+      {failed && (
+        <p role="alert" className="text-destructive mt-1 text-xs">
+          Smazání se nepovedlo. Zkuste to prosím znovu.
+        </p>
+      )}
+      <div className="mt-2 flex gap-1.5">
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            const deleted = await onConfirm();
+            setBusy(false);
+            setFailed(!deleted);
+          }}
+        >
+          {busy && <Loader2 className="animate-spin" />}
+          Smazat
+        </Button>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+          Nechat
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The new chronicle being set up: no name yet, like a new chat. */
+function DraftRow({
+  draft,
+  active,
+  onNavigate,
+  onDiscard,
+}: {
+  draft: NewChronicleDraftItem | null;
+  active: boolean;
+  onNavigate: () => void;
+  onDiscard: () => Promise<boolean>;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (asking) {
+    return (
+      <li>
+        <ConfirmDelete
+          question="Smazat rozpracovanou kroniku?"
+          detail="Smaže se rozhovor o nové kronice. Obec, kterou jste v něm přidali, zůstane."
+          onConfirm={onDiscard}
+          onCancel={() => setAsking(false)}
+        />
+      </li>
+    );
+  }
+  return (
+    <li className="group relative">
+      <Link
+        href="/new"
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex items-center gap-3 rounded-md py-2 pr-9 pl-2.5 transition-colors",
+          active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
+        )}
+      >
+        <PenLine
+          className={cn(
+            "size-4 shrink-0",
+            active ? "text-primary" : "text-muted-foreground",
+          )}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">
+            {draft?.municipalityName ?? "Nová kronika"}
+          </span>
+          <span className="text-muted-foreground block text-xs">
+            Rozpracovaná
+          </span>
+        </span>
+      </Link>
+      {draft && (
+        <RowMenu label="Nová kronika" onDelete={() => setAsking(true)} />
+      )}
+    </li>
+  );
+}
+
 function ChronicleRow({
   chronicle: c,
   active,
   onNavigate,
+  onDelete,
 }: {
   chronicle: ChronicleListItem;
   active: boolean;
   onNavigate: () => void;
+  onDelete: () => Promise<boolean>;
 }) {
+  const [asking, setAsking] = useState(false);
   const generating = c.generatingStatus === "generating";
+  const name = String(c.period ?? c.year);
+  if (asking) {
+    return (
+      <li>
+        <ConfirmDelete
+          question={`Smazat kroniku ${name}?`}
+          detail={`${c.municipalityName}. Smaže se text kroniky i rozhovor s Dalimilem, podklady obce zůstanou.`}
+          onConfirm={onDelete}
+          onCancel={() => setAsking(false)}
+        />
+      </li>
+    );
+  }
   return (
-    <li>
+    <li className="group relative">
       <Link
         href={`/chronicle/${c.id}`}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex items-baseline gap-3 rounded-md px-2.5 py-2 transition-colors",
+          "flex items-baseline gap-3 rounded-md py-2 pr-9 pl-2.5 transition-colors",
           active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
         )}
       >
@@ -329,6 +524,10 @@ function ChronicleRow({
           </span>
         </span>
       </Link>
+      <RowMenu
+        label={`${name}, ${c.municipalityName}`}
+        onDelete={() => setAsking(true)}
+      />
     </li>
   );
 }

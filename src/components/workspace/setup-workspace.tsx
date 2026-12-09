@@ -96,9 +96,11 @@ export function SetupWorkspace({
 
   const handleTurnFinished = useCallback(() => {
     const id = nextEntryId.current;
-    if (!id) return;
     nextEntryId.current = null;
-    void refresh().then(() => router.push(`/chronicle/${id}`));
+    // The sidebar lists the new chronicle being set up, then the created one.
+    void refresh().then(() => {
+      if (id) router.push(`/chronicle/${id}`);
+    });
   }, [refresh, router]);
 
   return (

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { waitFor } from "@testing-library/react";
 import {
   cleanup,
   fireEvent,
@@ -8,6 +9,7 @@ import {
 } from "@testing-library/react";
 import type { ChronicleListItem } from "@/application/use-cases/list-chronicles";
 import type { MunicipalityListItem } from "@/application/use-cases/list-municipalities";
+import type { NewChronicleDraftItem } from "@/application/use-cases/new-chronicle-draft";
 import { ChronicleListProvider } from "../chronicle-list-context";
 
 let pathname = "/";
@@ -46,11 +48,13 @@ function chronicle(
 function renderSidebar(
   chronicles: ChronicleListItem[],
   municipalities: MunicipalityListItem[] = MUNICIPALITIES,
+  draft: NewChronicleDraftItem | null = null,
 ) {
   return render(
     <ChronicleListProvider
       initialChronicles={chronicles}
       initialMunicipalities={municipalities}
+      initialDraft={draft}
     >
       <AppSidebar userName="Martin" userEmail="martin@example.cz" />
     </ChronicleListProvider>,
@@ -64,6 +68,83 @@ describe("AppSidebar", () => {
   afterEach(() => {
     cleanup();
     pathname = "/";
+    vi.unstubAllGlobals();
+  });
+
+  it("lists the new chronicle being set up first, without a name", () => {
+    renderSidebar(
+      [chronicle("a", 2024, "m1", "2026-12-01T10:00:00Z")],
+      MUNICIPALITIES,
+      { municipalityName: null },
+    );
+    const first = chronicleLinks()[0];
+    expect(first.getAttribute("href")).toBe("/new");
+    expect(first.textContent).toContain("Nová kronika");
+    expect(first.textContent).toContain("Rozpracovaná");
+  });
+
+  it("names the municipality of the new chronicle once it is settled", () => {
+    renderSidebar([], MUNICIPALITIES, { municipalityName: "Obec Račice" });
+    expect(chronicleLinks()[0].textContent).toContain("Obec Račice");
+  });
+
+  it("lists the new chronicle as soon as the user opens it", () => {
+    pathname = "/new";
+    renderSidebar([chronicle("a", 2024, "m1", "2026-12-01T10:00:00Z")]);
+    const first = chronicleLinks()[0];
+    expect(first.getAttribute("href")).toBe("/new");
+    expect(first.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("deletes a chronicle after asking in place", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      Response.json(
+        url === "/api/chronicle/entries"
+          ? { entries: [] }
+          : url === "/api/municipalities"
+            ? { municipalities: MUNICIPALITIES }
+            : url === "/api/setup/draft"
+              ? { draft: null }
+              : { ok: true },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderSidebar([chronicle("a", 2024, "m2", "2026-12-01T10:00:00Z")]);
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Možnosti: 2024, Kaliště" }),
+      { button: 0, ctrlKey: false },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Smazat" }));
+    expect(screen.getByText("Smazat kroniku 2024?")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Smazat" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/chronicle/entries/a", {
+        method: "DELETE",
+      }),
+    );
+  });
+
+  it("throws the new chronicle being set up away after asking in place", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderSidebar([], MUNICIPALITIES, { municipalityName: null });
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Možnosti: Nová kronika" }),
+      { button: 0, ctrlKey: false },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Smazat" }));
+    expect(screen.getByText("Smazat rozpracovanou kroniku?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Smazat" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/setup/draft", {
+        method: "DELETE",
+      }),
+    );
   });
 
   it("lists chronicles of all municipalities with the municipality name, newest change first", () => {

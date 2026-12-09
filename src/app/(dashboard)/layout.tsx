@@ -4,6 +4,7 @@ import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { listChronicles } from "@/application/use-cases/list-chronicles";
 import { listMunicipalities } from "@/application/use-cases/list-municipalities";
+import { findNewChronicleDraft } from "@/application/use-cases/new-chronicle-draft";
 import { AppSidebar } from "@/components/workspace/app-sidebar";
 import { ChronicleListProvider } from "@/components/workspace/chronicle-list-context";
 import { EXPIRED_LOGIN, getCurrentUser } from "./current-user";
@@ -19,9 +20,10 @@ export default async function DashboardLayout({
   if (!user) redirect(EXPIRED_LOGIN);
 
   const container = getContainer();
-  const [chronicles, municipalities] = await Promise.all([
+  const [chronicles, municipalities, draft] = await Promise.all([
     listChronicles(container, user.id),
     listMunicipalities(container, user.id),
+    findNewChronicleDraft(container, user.id),
   ]);
 
   return (
@@ -29,6 +31,7 @@ export default async function DashboardLayout({
       <ChronicleListProvider
         initialChronicles={chronicles}
         initialMunicipalities={municipalities}
+        initialDraft={draft}
       >
         <div className="flex h-dvh overflow-hidden">
           <AppSidebar

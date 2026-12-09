@@ -1,33 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
-import {
-  Copy,
-  Download,
-  Loader2,
-  MoreHorizontal,
-  PenLine,
-  Trash2,
-} from "lucide-react";
+import { Copy, Download, Loader2, MoreHorizontal, PenLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { contentVersion } from "@/lib/content-version";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -150,13 +133,10 @@ export function ChronicleDocument({
   onEntryChange,
   onListChanged,
 }: ChronicleDocumentProps) {
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(entry.content);
   const [title, setTitle] = useState(entry.title);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const lastSaved = useRef(entry.content);
   // Text saved elsewhere (another tab, Claude Code) while this tab had edits.
   const [conflict, setConflict] = useState<{ serverContent: string } | null>(
@@ -300,23 +280,6 @@ export function ChronicleDocument({
     }
   };
 
-  const deleteChronicle = async () => {
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/chronicle/entries/${entry.id}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error();
-      setDeleteOpen(false);
-      onListChanged();
-      router.push("/");
-    } catch {
-      toast.error("Kroniku se nepodařilo smazat");
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const generating = generation !== null;
   const empty = !draft.trim();
   const exportUrl = (format: string) =>
@@ -414,14 +377,6 @@ export function ChronicleDocument({
               <Copy />
               Kopírovat text
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => setDeleteOpen(true)}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 />
-              Smazat kroniku
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
@@ -499,31 +454,6 @@ export function ChronicleDocument({
           </article>
         )}
       </div>
-
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Smazat kroniku?</DialogTitle>
-            <DialogDescription>
-              Smaže se text kroniky „{entry.title}“ i rozhovor s Dalimilem.
-              Podklady zůstanou zachované. Tento krok nejde vrátit.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
-              Ponechat
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={deleteChronicle}
-              disabled={deleting}
-            >
-              {deleting && <Loader2 className="animate-spin" />}
-              Smazat kroniku
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
