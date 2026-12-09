@@ -1,3 +1,4 @@
+import { CHAT_TOOL_LABELS } from "@/lib/chronicle-chat";
 import { describe, it, expect, vi } from "vitest";
 import type { UIMessageStreamWriter } from "ai";
 import type { Container } from "@/container";
@@ -358,6 +359,18 @@ describe("useOlderChronicle tool", () => {
       schema.safeParse({ ...base, take: "everything", keepMaterials: true })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("useChronicleContent tool", () => {
+  it("puts a chronicle's content among the materials or takes it out", () => {
+    const { tools } = setup();
+    const schema = tools.useChronicleContent.inputSchema as unknown as {
+      safeParse: (v: unknown) => { success: boolean };
+    };
+    expect(schema.safeParse({ uploadId: "u1" }).success).toBe(false);
+    expect(schema.safeParse({ uploadId: "u1", use: true }).success).toBe(true);
+    expect(CHAT_TOOL_LABELS.useChronicleContent.done).toBeTruthy();
   });
 });
 

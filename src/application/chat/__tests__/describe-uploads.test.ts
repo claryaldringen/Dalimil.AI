@@ -44,6 +44,13 @@ const uploads: Record<string, Upload> = {
     status: "completed",
     documentType: "older_chronicle",
   }),
+  olderUsed: upload({
+    id: "olderUsed",
+    fileName: "Kronika2024.pdf",
+    status: "completed",
+    documentType: "older_chronicle",
+    itemsCreated: 117,
+  }),
 };
 
 const deps = {
@@ -70,11 +77,14 @@ describe("createUploadDescriber", () => {
     expect(notes.get("gone")).toBe("Attachment (upload gone): not available");
   });
 
-  it("says an older chronicle became the template and is no material", async () => {
+  it("says an older chronicle became the template and whether its content is among the materials", async () => {
     const describe = createUploadDescriber(deps, "m1");
-    const notes = await describe(["older"]);
+    const notes = await describe(["older", "olderUsed"]);
     expect(notes.get("older")).toBe(
-      'Attachment "Kronika2024.pdf" (upload older): an older chronicle of the municipality, made its template (chapters and style); nothing from it is among the materials',
+      'Attachment "Kronika2024.pdf" (upload older): the chronicle the template was taken from; its content is not among the materials',
+    );
+    expect(notes.get("olderUsed")).toBe(
+      'Attachment "Kronika2024.pdf" (upload olderUsed): the chronicle the template was taken from; its content is among the materials (117 items)',
     );
   });
 

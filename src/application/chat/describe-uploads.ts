@@ -31,7 +31,9 @@ export function createUploadDescriber(
       } else if (upload.documentType === OLDER_CHRONICLE_DOCUMENT_TYPE) {
         notes.set(
           id,
-          `${prefix}: an older chronicle of the municipality, made its template (chapters and style); nothing from it is among the materials`,
+          upload.itemsCreated > 0
+            ? `${prefix}: the chronicle the template was taken from; its content is among the materials (${upload.itemsCreated} items)`
+            : `${prefix}: the chronicle the template was taken from; its content is not among the materials`,
         );
       } else {
         const type = upload.documentType

@@ -75,6 +75,7 @@ function FileState({ upload }: { upload: UploadRow }) {
     return (
       <span className="text-muted-foreground">
         Starší kronika – podle ní je vzor kroniky
+        {upload.itemsCreated > 0 && `, ${materials(upload.itemsCreated)}`}
       </span>
     );
   }

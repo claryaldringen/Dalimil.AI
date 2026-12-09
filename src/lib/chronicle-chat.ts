@@ -86,6 +86,10 @@ export const CHAT_TOOL_LABELS: Record<
     running: "Čtu starší kroniku…",
     done: "Vzor kroniky uložen",
   },
+  useChronicleContent: {
+    running: "Čtu obsah starší kroniky…",
+    done: "Podklady ze starší kroniky upraveny",
+  },
   saveTemplate: {
     running: "Ukládám vzor kroniky…",
     done: "Vzor kroniky uložen",

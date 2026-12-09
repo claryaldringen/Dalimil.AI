@@ -174,6 +174,24 @@ describe("Materials", () => {
     ).toBeInTheDocument();
   });
 
+  it("says an older chronicle whose content is used gives materials too", async () => {
+    uploads.push({
+      id: "up3",
+      fileName: "Kronika2024.pdf",
+      status: "completed",
+      itemsCreated: 117,
+      documentType: "older_chronicle",
+      createdAt: "2025-01-04T10:00:00.000Z",
+    });
+    renderMaterials();
+    const row = (await screen.findByText("Kronika2024.pdf")).closest("li")!;
+    expect(
+      within(row).getByText(
+        "Starší kronika – podle ní je vzor kroniky, 117 podkladů",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("deletes a file with its materials", async () => {
     renderMaterials();
     const row = (await screen.findByText("zapis-2024.pdf")).closest("li")!;

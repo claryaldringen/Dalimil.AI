@@ -33,6 +33,7 @@ import {
   searchMaterials,
 } from "@/application/chronicle/search-materials";
 import { removeFacts } from "@/application/chronicle/remove-facts";
+import { chronicleContentAsMaterials } from "@/application/chronicle/chronicle-content";
 import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
 import {
   saveTemplateChanges,
@@ -470,6 +471,29 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             removedMaterials: result.removedMaterials,
             materials: result.materials,
           };
+        } catch (e) {
+          return { ok: false as const, error: errorMessage(e) };
+        }
+      },
+    }),
+
+    useChronicleContent: tool({
+      description:
+        "Puts the content of the chronicle the template was taken from (upload id from the attachment note) among the materials, or takes it out again – when the user wants its facts used, or no longer. Reading it in takes a minute.",
+      inputSchema: z.object({
+        uploadId: z.string().describe("Upload id from the attachment note."),
+        use: z
+          .boolean()
+          .describe("true: among the materials; false: out of them."),
+      }),
+      execute: async ({ uploadId, use }) => {
+        try {
+          return await chronicleContentAsMaterials(c, {
+            municipalityId: ctx.municipalityId,
+            userId: ctx.userId,
+            uploadId,
+            use,
+          });
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
         }
