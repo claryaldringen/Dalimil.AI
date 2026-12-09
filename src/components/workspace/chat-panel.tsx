@@ -178,6 +178,22 @@ const FINISHED_STATES = new Set([
   "output-denied",
 ]);
 
+/**
+ * Whether the end of the reply already shows that Dalimil is working: text
+ * that is being written or a step that runs with its own label. Otherwise
+ * (between steps, before the first word) the chat says he thinks.
+ */
+function replyShowsProgress(message: UIMessage | undefined): boolean {
+  if (message?.role !== "assistant") return false;
+  const last = message.parts.findLast(
+    (p) => p.type !== "step-start" && !p.type.startsWith("data-"),
+  );
+  if (!last) return false;
+  if (last.type === "text") return last.state === "streaming";
+  if (isToolUIPart(last)) return !FINISHED_STATES.has(last.state);
+  return false;
+}
+
 function ToolStatus({
   part,
   labels: allLabels,
@@ -783,7 +799,6 @@ export function ChatPanel({
     setPending([]);
   };
 
-  const lastIsUser = messages[messages.length - 1]?.role === "user";
   const visibleCount = messages.filter((m) => !isHiddenMessage(m)).length;
 
   return (
@@ -861,7 +876,7 @@ export function ChatPanel({
             ))
           )}
 
-          {busy && (lastIsUser || status === "submitted") && (
+          {busy && !replyShowsProgress(messages.at(-1)) && (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
               <Loader2 className="size-4 animate-spin" />
               Přemýšlím…
