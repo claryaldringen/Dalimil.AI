@@ -122,7 +122,9 @@ export class DocumentExtractorServiceImpl implements DocumentExtractorService {
     const parser = new PDFParse({ data: new Uint8Array(file) });
     let parsed = "";
     try {
-      const result = await parser.getText();
+      // No "-- 1 of 15 --" after each page: the markers end up in the
+      // materials and in what Dalimil learns from an older chronicle.
+      const result = await parser.getText({ pageJoiner: "" });
       parsed = result.text;
     } catch (err) {
       console.error("PDF parse error:", err);

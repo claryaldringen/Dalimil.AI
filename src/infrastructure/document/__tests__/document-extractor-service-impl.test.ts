@@ -36,11 +36,32 @@ const PNG = Buffer.from(
 
 /** A valid one-page PDF with no text layer, like a scan. */
 function blankPdf(): Buffer {
-  const objects = [
+  return pdfOf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+  ]);
+}
+
+/** A PDF with a line of text (ASCII) on each page. */
+function textPdf(pages: string[]): Buffer {
+  const pageIds = pages.map((_, i) => 4 + i * 2);
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
+  pages.forEach((line, i) => {
+    const stream = `BT /F1 10 Tf 10 100 Td (${line}) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    );
+  });
+  return pdfOf(objects);
+}
+
+function pdfOf(objects: string[]): Buffer {
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, i) => {
@@ -84,6 +105,20 @@ async function fixture(format: "xlsx" | "ods" | "odt" | "pptx") {
 
 describe("DocumentExtractorServiceImpl", () => {
   const extractor = new DocumentExtractorServiceImpl();
+
+  it("reads the text of a PDF without page markers", async () => {
+    const result = await extractor.extractText(
+      textPdf([
+        "Zastupitelstvo schvalilo rozpocet obce na rok 2024.",
+        "V cervnu se konala pout na navsi u kaple.",
+      ]),
+      "application/pdf",
+    );
+    expect(result.method).toBe("parse");
+    expect(result.text).toContain("rozpocet obce na rok 2024.");
+    expect(result.text).toContain("pout na navsi u kaple.");
+    expect(result.text).not.toMatch(/of 2/);
+  });
 
   it.each(NEW_TYPES)("supports %s", (mimeType) => {
     expect(extractor.supportsMimeType(mimeType)).toBe(true);
