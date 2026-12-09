@@ -127,6 +127,23 @@ export function replaceSection(
     .join("\n\n");
 }
 
+/**
+ * The text before and after the section with `heading`, or null when it does
+ * not exist. `level` matches only headings of that level.
+ */
+export function splitAtSection(
+  markdown: string,
+  heading: string,
+  options: { level?: number } = {},
+): { before: string; after: string } | null {
+  const found = locate(markdown, heading, options.level);
+  if (!found) return null;
+  return {
+    before: trimBlankEdges(found.lines.slice(0, found.start)).join("\n"),
+    after: trimBlankEdges(found.lines.slice(found.end)).join("\n"),
+  };
+}
+
 /** Splits markdown into its top-level blocks (at its shallowest heading level). */
 function splitTopBlocks(
   markdown: string,

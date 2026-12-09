@@ -16,11 +16,8 @@ import {
 } from "@/lib/chat-parts";
 import { SETUP_TOOL_LABELS } from "@/lib/setup-chat";
 import { ChatPanel } from "./chat-panel";
-import {
-  ChronicleDocument,
-  type GenerationState,
-  type WorkspaceEntry,
-} from "./chronicle-document";
+import { ChronicleDocument, type WorkspaceEntry } from "./chronicle-document";
+import { nextGeneration, type GenerationState } from "./generation-state";
 import { SidebarToggle } from "./app-sidebar";
 import { useChronicleList } from "./chronicle-list-context";
 
@@ -63,33 +60,13 @@ export function ChronicleWorkspace({
 
   const handleEvent = useCallback(
     (event: ChronicleEvent) => {
+      setGeneration((g) => nextGeneration(g, event));
       switch (event.kind) {
         case "generation-started":
-          setGeneration({ steps: ["Připravuji podklady"], characters: 0 });
           setMobileView("chronicle");
           void refresh();
           break;
-        case "generation-step":
-          setGeneration((g) =>
-            g
-              ? {
-                  ...g,
-                  steps:
-                    g.steps[g.steps.length - 1] === event.label
-                      ? g.steps
-                      : [...g.steps, event.label],
-                  totalSteps: event.totalSteps ?? g.totalSteps,
-                }
-              : g,
-          );
-          break;
-        case "generation-text":
-          setGeneration((g) =>
-            g ? { ...g, characters: g.characters + event.text.length } : g,
-          );
-          break;
         case "generation-finished":
-          setGeneration(null);
           if (!event.ok) {
             toast.error("Kroniku se nepodařilo dopsat", {
               description: event.error,

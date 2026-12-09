@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
-import { Copy, Download, Loader2, MoreHorizontal, PenLine } from "lucide-react";
+import { Copy, Download, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { contentVersion } from "@/lib/content-version";
 import {
@@ -25,6 +23,9 @@ import {
   ENTRY_STATUS_ORDER,
   type EntryStatus,
 } from "./entry-status";
+import { ChronicleEditor } from "./chronicle-editor";
+import { ChronicleLiveText, GenerationStatus } from "./chronicle-live-text";
+import type { GenerationState } from "./generation-state";
 
 export interface WorkspaceEntry {
   id: string;
@@ -35,12 +36,6 @@ export interface WorkspaceEntry {
   status: EntryStatus;
   /** The municipality the chronicle belongs to (where attachments go). */
   municipalityId?: string;
-}
-
-export interface GenerationState {
-  steps: string[];
-  totalSteps?: number;
-  characters: number;
 }
 
 interface ChronicleDocumentProps {
@@ -72,68 +67,12 @@ async function patchEntry(id: string, body: Record<string, unknown>) {
   if (!res.ok) throw new Error("save failed");
 }
 
-function GenerationProgress({ generation }: { generation: GenerationState }) {
-  const recent = generation.steps.slice(-5);
-  const words = Math.round(generation.characters / 6);
-  const percent =
-    generation.totalSteps && generation.totalSteps > 0
-      ? Math.min(
-          100,
-          Math.round((generation.steps.length / generation.totalSteps) * 100),
-        )
-      : null;
-
-  return (
-    <div
-      className="bg-page mx-auto mb-4 w-full max-w-[44rem] rounded-lg border px-5 py-4"
-      role="status"
-      aria-live="polite"
-    >
-      <div className="flex items-center gap-2 font-medium">
-        <Loader2 className="text-primary size-4 animate-spin" />
-        Dalimil píše kroniku
-        {words > 0 && (
-          <span className="text-muted-foreground ml-auto text-sm font-normal tabular-nums">
-            zatím asi {words.toLocaleString("cs-CZ")} slov
-          </span>
-        )}
-      </div>
-      {percent !== null && (
-        <div className="bg-muted mt-3 h-1 overflow-hidden rounded-full">
-          <div
-            className="bg-primary h-full transition-[width] duration-500"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-      )}
-      {recent.length > 0 && (
-        <ul className="text-muted-foreground mt-3 space-y-1 text-sm">
-          {recent.map((step, i) => (
-            <li
-              key={`${generation.steps.length - recent.length + i}`}
-              className={
-                i === recent.length - 1 ? "text-foreground" : undefined
-              }
-            >
-              {step}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="text-muted-foreground mt-3 text-xs">
-        Psaní trvá několik minut. Nechte tuto stránku otevřenou.
-      </p>
-    </div>
-  );
-}
-
 export function ChronicleDocument({
   entry,
   generation,
   onEntryChange,
   onListChanged,
 }: ChronicleDocumentProps) {
-  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(entry.content);
   const [title, setTitle] = useState(entry.title);
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -189,20 +128,34 @@ export function ChronicleDocument({
     }
   };
 
-  // Autosave while editing; paused while a conflict waits for the user.
+  // Autosave a second after the last change; paused while a conflict waits
+  // for the user.
   useEffect(() => {
-    if (!editing || conflict || draft === lastSaved.current) return;
+    if (conflict || draft === lastSaved.current) return;
     const timer = setTimeout(() => saveContent(draft), 1000);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, editing, conflict]);
+  }, [draft, conflict]);
+
+  // Leaving the page saves at once.
+  const saveOnBlur = () => {
+    if (!conflict && draftRef.current !== lastSaved.current) {
+      void saveContent(draftRef.current);
+    }
+  };
+
+  // While Dalimil writes, the page follows his text until the user scrolls.
+  const following = useRef(true);
+  const stopFollowing = () => {
+    following.current = false;
+  };
 
   // Back in this tab: show text saved elsewhere, unless there are unsaved
   // edits here (those are never replaced silently).
   useEffect(() => {
     const onFocus = async () => {
       if (generation || conflict) return;
-      if (editing && draftRef.current !== lastSaved.current) return;
+      if (draftRef.current !== lastSaved.current) return;
       try {
         const res = await fetch(`/api/chronicle/entries/${entry.id}`);
         if (!res.ok) return;
@@ -220,7 +173,7 @@ export function ChronicleDocument({
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [entry.id, editing, generation, conflict, onEntryChange]);
+  }, [entry.id, generation, conflict, onEntryChange]);
 
   const loadServerVersion = () => {
     if (!conflict) return;
@@ -237,12 +190,6 @@ export function ChronicleDocument({
     } catch {
       toast.error("Text se nepodařilo zkopírovat");
     }
-  };
-
-  const finishEditing = async () => {
-    // With a conflict the edits stay in the editor until the user decides.
-    if (conflict) return;
-    if (await saveContent(draft)) setEditing(false);
   };
 
   const saveTitle = async () => {
@@ -280,7 +227,6 @@ export function ChronicleDocument({
     }
   };
 
-  const generating = generation !== null;
   const empty = !draft.trim();
   const exportUrl = (format: string) =>
     `/api/chronicle/entries/${entry.id}/export?format=${format}`;
@@ -326,22 +272,18 @@ export function ChronicleDocument({
           </SelectContent>
         </Select>
 
-        {editing ? (
-          <Button size="sm" onClick={finishEditing}>
-            Hotovo
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            className="bg-background"
-            onClick={() => setEditing(true)}
-            disabled={generating}
-          >
-            <PenLine />
-            Upravit text
-          </Button>
-        )}
+        <span
+          className="text-muted-foreground min-w-[5.5rem] text-right text-xs"
+          aria-live="polite"
+        >
+          {saveState === "saving" && "Ukládám…"}
+          {saveState === "saved" && "Uloženo"}
+          {saveState === "error" && (
+            <span className="text-destructive">
+              Neuloženo – zkontrolujte připojení
+            </span>
+          )}
+        </span>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -381,8 +323,13 @@ export function ChronicleDocument({
         </DropdownMenu>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-        {generation && <GenerationProgress generation={generation} />}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-8"
+        onWheel={stopFollowing}
+        onTouchMove={stopFollowing}
+      >
+        <div className="h-4" />
+        {generation && <GenerationStatus generation={generation} />}
 
         {conflict && (
           <div
@@ -404,54 +351,18 @@ export function ChronicleDocument({
           </div>
         )}
 
-        {editing ? (
-          <div className="bg-page mx-auto flex min-h-full w-full max-w-[44rem] flex-col rounded-sm border shadow-[0_1px_2px_rgba(27,36,48,0.06)]">
-            <label htmlFor="chronicle-editor" className="sr-only">
-              Text kroniky
-            </label>
-            <textarea
-              id="chronicle-editor"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              className="chronicle-page min-h-[70vh] flex-1 resize-none bg-transparent px-10 py-10 text-[16px] outline-none"
-              placeholder="# Úvod&#10;&#10;Začněte psát…"
-              autoFocus
-            />
-            <div className="text-muted-foreground border-t px-4 py-1.5 text-right text-xs">
-              {saveState === "saving" && "Ukládám…"}
-              {saveState === "saved" && "Uloženo"}
-              {saveState === "error" && (
-                <span className="text-destructive">
-                  Neuloženo – zkontrolujte připojení
-                </span>
-              )}
-              {saveState === "idle" && "Změny se ukládají samy"}
-            </div>
-          </div>
-        ) : empty ? (
-          !generating && (
-            <div className="mx-auto max-w-[44rem] pt-[14vh] text-center">
-              <p className="font-serif text-xl">Stránka je zatím prázdná</p>
-              <p className="text-muted-foreground mx-auto mt-2 max-w-sm">
-                Požádejte Dalimila v chatu, ať kroniku napíše, nebo začněte psát
-                sami.
-              </p>
-              <Button
-                variant="outline"
-                className="bg-background mt-5"
-                onClick={() => setEditing(true)}
-              >
-                <PenLine />
-                Začít psát
-              </Button>
-            </div>
-          )
+        {generation ? (
+          <ChronicleLiveText
+            content={entry.content}
+            generation={generation}
+            followingRef={following}
+          />
         ) : (
-          <article
-            className={`bg-page chronicle-page mx-auto w-full max-w-[44rem] rounded-sm border px-10 py-12 shadow-[0_1px_2px_rgba(27,36,48,0.06)] transition-opacity ${generating ? "opacity-50" : ""}`}
-          >
-            <Markdown remarkPlugins={[remarkGfm]}>{draft}</Markdown>
-          </article>
+          <ChronicleEditor
+            value={draft}
+            onChange={setDraft}
+            onBlur={saveOnBlur}
+          />
         )}
       </div>
     </div>

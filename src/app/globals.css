@@ -193,6 +193,49 @@
   font-weight: 600;
 }
 
+/* The page as the editor shows it (and its read-only view while Dalimil
+   writes): text keeps its tabs and line breaks, as in the editor. */
+.chronicle-rich {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 4;
+}
+.chronicle-page li > p,
+.chronicle-page td > p,
+.chronicle-page th > p {
+  margin: 0;
+}
+.chronicle-page p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+/* A chapter after other text keeps its space above. */
+.chronicle-part + .chronicle-part > h1:first-child,
+.chronicle-part + span + .chronicle-part > h1:first-child {
+  margin-top: 2.2em;
+}
+/* The caret at the end of the chapter Dalimil is writing. */
+.chronicle-live > :last-child:not(ul, ol, table)::after,
+.chronicle-live > :last-child:is(ul, ol) > li:last-child > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--primary);
+  animation: caret-blink 1s steps(1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chronicle-live > :last-child::after,
+  .chronicle-live li:last-child > :last-child::after {
+    animation: none;
+  }
+}
+
 @keyframes caret-blink {
   50% {
     opacity: 0;

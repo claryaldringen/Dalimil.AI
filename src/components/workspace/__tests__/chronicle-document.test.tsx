@@ -7,8 +7,10 @@ import {
   screen,
 } from "@testing-library/react";
 import { useState } from "react";
+import type { Editor } from "@tiptap/core";
 import { contentVersion } from "@/lib/content-version";
 import type { WorkspaceEntry } from "../chronicle-document";
+import type { GenerationState } from "../generation-state";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -18,7 +20,13 @@ const { ChronicleDocument } = await import("../chronicle-document");
 
 const INITIAL = "# Úvod\n\nPůvodní text.";
 
-function Harness({ content = INITIAL }: { content?: string }) {
+function Harness({
+  content = INITIAL,
+  generation = null,
+}: {
+  content?: string;
+  generation?: GenerationState | null;
+}) {
   const [entry, setEntry] = useState<WorkspaceEntry>({
     id: "e1",
     title: "Kronika 2025",
@@ -30,7 +38,7 @@ function Harness({ content = INITIAL }: { content?: string }) {
   return (
     <ChronicleDocument
       entry={entry}
-      generation={null}
+      generation={generation}
       onEntryChange={(patch) => setEntry((e) => ({ ...e, ...patch }))}
       onListChanged={() => {}}
     />
@@ -47,6 +55,12 @@ function json(status: number, body: unknown) {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+// jsdom has no layout; the editor measures the selection to scroll to it.
+const noRects = () => [] as unknown as DOMRectList;
+Range.prototype.getClientRects = noRects;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
+Element.prototype.getClientRects = noRects;
 
 beforeEach(() => {
   calls = [];
@@ -71,11 +85,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function editor(): Editor {
+  return (
+    screen.getByLabelText("Text kroniky") as unknown as { editor: Editor }
+  ).editor;
+}
+
+/** Replaces the whole text, as if the user had typed it. */
 async function typeIntoEditor(text: string) {
-  fireEvent.click(screen.getByRole("button", { name: /Upravit text/ }));
-  fireEvent.change(screen.getByLabelText("Text kroniky"), {
-    target: { value: text },
+  await act(async () => {
+    editor().commands.setContent(text, {
+      contentType: "markdown",
+      emitUpdate: true,
+    });
   });
+}
+
+function editorText(): string {
+  return editor().getMarkdown();
 }
 
 describe("ChronicleDocument", () => {
@@ -121,23 +148,17 @@ describe("ChronicleDocument", () => {
     ).toBeTruthy();
 
     // Typing on does not try to save over the other change.
-    fireEvent.change(screen.getByLabelText("Text kroniky"), {
-      target: { value: "# Úvod\n\nMoje úprava, ještě delší." },
-    });
+    await typeIntoEditor("# Úvod\n\nMoje úprava, ještě delší.");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
     // The user's text is still there.
-    expect(
-      (screen.getByLabelText("Text kroniky") as HTMLTextAreaElement).value,
-    ).toBe("# Úvod\n\nMoje úprava, ještě delší.");
+    expect(editorText()).toBe("# Úvod\n\nMoje úprava, ještě delší.");
 
     // Loading the new version shows it.
     fireEvent.click(screen.getByRole("button", { name: "Načíst novou verzi" }));
-    expect(
-      (screen.getByLabelText("Text kroniky") as HTMLTextAreaElement).value,
-    ).toBe("# Úvod\n\nText z Claude Code.");
+    expect(editorText()).toBe("# Úvod\n\nText z Claude Code.");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -175,9 +196,7 @@ describe("ChronicleDocument", () => {
       await vi.advanceTimersByTimeAsync(1100);
     });
     // While the autosave is on its way, the user types on and pauses.
-    fireEvent.change(screen.getByLabelText("Text kroniky"), {
-      target: { value: "# Úvod\n\nPrvní úprava a druhá." },
-    });
+    await typeIntoEditor("# Úvod\n\nPrvní úprava a druhá.");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1100);
     });
@@ -209,8 +228,92 @@ describe("ChronicleDocument", () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(calls.filter((c) => c.method === "GET")).toHaveLength(0);
+    expect(editorText()).toBe("# Úvod\n\nRozepsaná úprava.");
+  });
+
+  it("is edited in place, without an edit button", () => {
+    render(<Harness />);
+    expect(screen.queryByRole("button", { name: /Upravit text/ })).toBeNull();
     expect(
-      (screen.getByLabelText("Text kroniky") as HTMLTextAreaElement).value,
-    ).toBe("# Úvod\n\nRozepsaná úprava.");
+      screen.getByLabelText("Text kroniky").getAttribute("contenteditable"),
+    ).toBe("true");
+    expect(screen.getByText("Původní text.")).toBeTruthy();
+  });
+
+  it("formats the text from its toolbar", async () => {
+    vi.useFakeTimers();
+    render(<Harness content="Obecní záležitosti" />);
+    fireEvent.click(screen.getByRole("button", { name: "Nadpis kapitoly" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(calls.find((c) => c.method === "PATCH")?.body?.content).toBe(
+      "# Obecní záležitosti",
+    );
+  });
+
+  it("invites the user to write in an empty chronicle", () => {
+    render(<Harness content="" />);
+    expect(
+      screen
+        .getByLabelText("Text kroniky")
+        .querySelector("[data-placeholder]")
+        ?.getAttribute("data-placeholder"),
+    ).toBe("Začněte psát, nebo požádejte Dalimila v chatu, ať kroniku napíše.");
+  });
+});
+
+describe("ChronicleDocument while Dalimil writes", () => {
+  const WRITING: GenerationState = {
+    chapters: ["Úvod", "Počasí"],
+    totalSteps: 3,
+    chapter: "Počasí",
+    text: "# Počasí\n\nLeden byl",
+  };
+  const TEXT = "# Úvod\n\nText úvodu.\n\n# Počasí\n\n# Různé\n\nKonec.";
+
+  it("writes the chapter right into the document", () => {
+    render(<Harness content={TEXT} generation={WRITING} />);
+    expect(screen.getByText("Leden byl")).toBeTruthy();
+    expect(screen.getByText("Text úvodu.")).toBeTruthy();
+    expect(screen.getByText("Konec.")).toBeTruthy();
+    // The text cannot be edited meanwhile.
+    expect(screen.queryByLabelText("Text kroniky")).toBeNull();
+  });
+
+  it("says which chapter it writes and how far it is", () => {
+    render(<Harness content={TEXT} generation={WRITING} />);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Dalimil píše kapitolu „Počasí“");
+    expect(status.textContent).toContain("2 z 3");
+  });
+
+  it("says it prepares the materials before the first chapter", () => {
+    render(
+      <Harness
+        content={TEXT}
+        generation={{ chapters: [], chapter: null, text: "" }}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      "Dalimil připravuje podklady",
+    );
+  });
+
+  it("follows the new text until the user scrolls away", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const { rerender } = render(
+      <Harness content={TEXT} generation={WRITING} />,
+    );
+    const more = (text: string) =>
+      rerender(<Harness content={TEXT} generation={{ ...WRITING, text }} />);
+    more("# Počasí\n\nLeden byl mrazivý");
+    expect(scrollIntoView).toHaveBeenCalled();
+
+    scrollIntoView.mockClear();
+    fireEvent.wheel(screen.getByText("Text úvodu."));
+    more("# Počasí\n\nLeden byl mrazivý a suchý");
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

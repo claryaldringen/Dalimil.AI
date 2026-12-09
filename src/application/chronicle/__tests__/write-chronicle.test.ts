@@ -4,11 +4,7 @@ import type { WriteChapterInput } from "@/domain/services/ai-service";
 import { NotFoundError } from "@/domain/errors";
 import type { ChronicleEvent } from "@/lib/chronicle-chat";
 import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
-import {
-  normalizeChapter,
-  writeChronicle,
-  type WriteChronicleInput,
-} from "../write-chronicle";
+import { writeChronicle, type WriteChronicleInput } from "../write-chronicle";
 
 /** What the fake model does for a chapter: text, an error, or a function. */
 type Step = string | Error | (() => string);
@@ -286,10 +282,17 @@ describe("writeChronicle", () => {
       "content-updated",
       "generation-finished",
     ]);
-    expect(events[1]).toMatchObject({
-      label: "Píšu kapitolu „A“",
-      totalSteps: 1,
-    });
+    expect(events[1]).toMatchObject({ chapter: "A", totalSteps: 1 });
+  });
+
+  it("announces the chapter again when it tries it once more", async () => {
+    const { deps } = setup("# A\n", { A: [new Error("timeout"), "# A\n\nAA"] });
+    const events: ChronicleEvent[] = [];
+    await writeChronicle(deps, input(), (e) => events.push(e));
+    expect(events.filter((e) => e.kind === "generation-step")).toEqual([
+      { kind: "generation-step", chapter: "A", totalSteps: 1 },
+      { kind: "generation-step", chapter: "A", totalSteps: 1 },
+    ]);
   });
 
   it("refuses another municipality's chronicle", async () => {
@@ -297,46 +300,5 @@ describe("writeChronicle", () => {
     await expect(
       writeChronicle(deps, input({ municipalityId: "other" }), noop),
     ).rejects.toThrow(NotFoundError);
-  });
-});
-
-describe("normalizeChapter", () => {
-  it("makes the output one chapter under the requested heading", () => {
-    expect(
-      normalizeChapter(
-        "Zde je kapitola:\n\n# úvod\n\nText.\n\n# Další\n\nX",
-        "Úvod",
-      ),
-    ).toBe("# Úvod\n\nText.\n\n## Další\n\nX");
-  });
-
-  it("adds the heading to text that has none", () => {
-    expect(normalizeChapter("Jen text.", "Úvod")).toBe("# Úvod\n\nJen text.");
-  });
-
-  it("keeps a subchapter the model started with", () => {
-    expect(normalizeChapter("## Volby\n\nVýsledky.", "Úvod")).toBe(
-      "# Úvod\n\n## Volby\n\nVýsledky.",
-    );
-  });
-
-  it("takes the chapter out of a code fence around the whole output", () => {
-    expect(
-      normalizeChapter("```markdown\n# Úvod\n\nText.\n```\n", "Úvod"),
-    ).toBe("# Úvod\n\nText.");
-    expect(normalizeChapter("```\n# Úvod\n\nText.\n```", "Úvod")).toBe(
-      "# Úvod\n\nText.",
-    );
-  });
-
-  it("drops a fence left open, so the chapters after it stay chapters", () => {
-    expect(normalizeChapter("# Úvod\n\nText.\n```", "Úvod")).toBe(
-      "# Úvod\n\nText.",
-    );
-  });
-
-  it("returns null when there is no text, only headings", () => {
-    expect(normalizeChapter("# Úvod\n\n## Volby\n", "Úvod")).toBeNull();
-    expect(normalizeChapter("  ", "Úvod")).toBeNull();
   });
 });

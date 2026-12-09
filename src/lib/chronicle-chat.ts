@@ -10,8 +10,8 @@ import type { ChatDataParts } from "./chat-parts";
 export type ChronicleEvent =
   /** The AI started (re)generating the chronicle or some of its sections. */
   | { kind: "generation-started"; sectionIds: string[] | null }
-  /** Human-readable step of the running generation. */
-  | { kind: "generation-step"; label: string; totalSteps?: number }
+  /** The chapter being written now (again on a retry); of `totalSteps`. */
+  | { kind: "generation-step"; chapter: string; totalSteps?: number }
   /** Streamed chunk of the text being written. */
   | { kind: "generation-text"; text: string }
   /** Generation ended (successfully or not). */
