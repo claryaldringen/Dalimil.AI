@@ -74,6 +74,25 @@ afterEach(() => {
 });
 
 describe("ChronicleWorkspace", () => {
+  it("hides the chronicle while nothing is written in it", () => {
+    render(
+      <ChronicleWorkspace initialEntry={entry} initialMessages={movedIn} />,
+    );
+    expect(screen.queryByRole("region", { name: "Text kroniky" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Kronika" })).toBeNull();
+  });
+
+  it("shows the chronicle once something is written in it", () => {
+    render(
+      <ChronicleWorkspace
+        initialEntry={{ ...entry, content: "## Úvod\n\nObec Račice…" }}
+        initialMessages={movedIn}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Text kroniky" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Kronika" })).toBeTruthy();
+  });
+
   it("shows the steps of the new-chronicle conversation with their own labels", async () => {
     const { findByText } = render(
       <ChronicleWorkspace initialEntry={entry} initialMessages={movedIn} />,

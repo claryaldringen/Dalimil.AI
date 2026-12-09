@@ -143,31 +143,41 @@ export function ChronicleWorkspace({
     setEntry((e) => ({ ...e, ...patch }));
   }, []);
 
+  // An empty chronicle stays out of sight (but mounted, so text written
+  // from elsewhere still shows up) until something is written in it.
+  const showDocument = entry.content.trim() !== "" || generation !== null;
+  const view: MobileView = showDocument ? mobileView : "chat";
+
   return (
     <div className="flex h-dvh min-h-0 flex-col">
       {/* Small screens: menu + switch between chat and chronicle */}
       <div className="flex shrink-0 items-center gap-2 border-b px-2 py-1.5 lg:hidden">
         <SidebarToggle />
-        <div className="bg-muted ml-auto flex rounded-lg p-0.5" role="tablist">
-          {(["chat", "chronicle"] as const).map((view) => (
-            <button
-              key={view}
-              type="button"
-              role="tab"
-              aria-selected={mobileView === view}
-              onClick={() => setMobileView(view)}
-              className={cn(
-                "rounded-md px-3 py-1 text-sm",
-                mobileView === view
-                  ? "bg-background shadow-sm"
-                  : "text-muted-foreground",
-              )}
-            >
-              {view === "chat" ? "Rozhovor" : "Kronika"}
-              {view === "chronicle" && generation && " …"}
-            </button>
-          ))}
-        </div>
+        {showDocument && (
+          <div
+            className="bg-muted ml-auto flex rounded-lg p-0.5"
+            role="tablist"
+          >
+            {(["chat", "chronicle"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={view === tab}
+                onClick={() => setMobileView(tab)}
+                className={cn(
+                  "rounded-md px-3 py-1 text-sm",
+                  view === tab
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground",
+                )}
+              >
+                {tab === "chat" ? "Rozhovor" : "Kronika"}
+                {tab === "chronicle" && generation && " …"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1">
@@ -175,7 +185,7 @@ export function ChronicleWorkspace({
           aria-label="Rozhovor s Dalimilem"
           className={cn(
             "min-w-0 flex-1",
-            mobileView === "chat" ? "flex" : "hidden",
+            view === "chat" ? "flex" : "hidden",
             "lg:flex",
           )}
         >
@@ -210,9 +220,10 @@ export function ChronicleWorkspace({
 
         <section
           aria-label="Text kroniky"
+          hidden={!showDocument}
           className={cn(
             "min-w-0 flex-1 border-l lg:max-w-[52rem] lg:min-w-[26rem] lg:flex-[1.15]",
-            mobileView === "chronicle" ? "block" : "hidden",
+            view === "chronicle" ? "block" : "hidden",
             "lg:block",
           )}
         >
