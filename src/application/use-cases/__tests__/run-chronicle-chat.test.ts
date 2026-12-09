@@ -73,7 +73,10 @@ vi.mock("@/infrastructure/ai/provider-registry", () => ({
   registry: { languageModel },
 }));
 
-const { runChronicleChat } = await import("../run-chronicle-chat");
+const { runChronicleChat, isChronicleTurnRunning } =
+  await import("../run-chronicle-chat");
+const { TurnInProgressError } =
+  await import("@/application/chat/running-turns");
 const { planMessageSave } =
   await import("@/application/chat/plan-message-save");
 
@@ -244,6 +247,32 @@ describe("runChronicleChat", () => {
     expect(getStored()[0]).toMatchObject({ id: "u1", role: "user" });
     expect(getStored()[1]).toMatchObject({ role: "assistant" });
   });
+  it("refuses a second turn while Dalimil is still answering", async () => {
+    const { container } = fakeContainer();
+    const input = {
+      entryId: "e1",
+      userId: "user-1",
+      message: {
+        id: "u1",
+        role: "user" as const,
+        parts: [{ type: "text" as const, text: "Doplň do úvodu výročí." }],
+      },
+      abortSignal: new AbortController().signal,
+    };
+    const stream = await runChronicleChat(container, input);
+
+    await expect(runChronicleChat(container, input)).rejects.toBeInstanceOf(
+      TurnInProgressError,
+    );
+    expect(isChronicleTurnRunning("e1")).toBe(true);
+
+    const reader = stream.getReader();
+    while (!(await reader.read()).done) {
+      // drain
+    }
+    await vi.waitFor(() => expect(isChronicleTurnRunning("e1")).toBe(false));
+  });
+
   it("keeps messages appended by others during a turn", async () => {
     const { container, getStored, append } = fakeContainer();
     duringStream = () =>

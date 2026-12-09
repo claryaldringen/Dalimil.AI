@@ -26,7 +26,12 @@ import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
+import {
+  createTurnRegistry,
+  TurnInProgressError,
+} from "@/application/chat/running-turns";
 import { NotFoundError } from "@/domain/errors";
+import type { ChronicleEntry } from "@/domain/entities";
 
 const MAX_AGENT_STEPS = 12;
 
@@ -67,6 +72,13 @@ function missingIds(
   return before.filter((m) => !kept.has(m.id)).map((m) => m.id);
 }
 
+const chronicleTurns = createTurnRegistry();
+
+/** Whether Dalimil is answering in this chronicle's conversation now. */
+export function isChronicleTurnRunning(entryId: string): boolean {
+  return chronicleTurns.isRunning(entryId);
+}
+
 export async function runChronicleChat(
   container: Container,
   input: RunChronicleChatInput,
@@ -75,6 +87,23 @@ export async function runChronicleChat(
     input.entryId,
   );
   if (!entry) throw new NotFoundError("ChronicleEntry", input.entryId);
+
+  const endTurn = chronicleTurns.begin(entry.id);
+  if (!endTurn) throw new TurnInProgressError();
+  try {
+    return await startChronicleTurn(container, input, entry, endTurn);
+  } catch (e) {
+    endTurn();
+    throw e;
+  }
+}
+
+async function startChronicleTurn(
+  container: Container,
+  input: RunChronicleChatInput,
+  entry: ChronicleEntry,
+  endTurn: () => void,
+): Promise<ReadableStream> {
   const municipalityId = entry.municipalityId;
   const municipality =
     await container.municipalityRepository.findById(municipalityId);
@@ -155,6 +184,8 @@ export async function runChronicleChat(
         );
       } catch (e) {
         console.error("[chronicle-chat] failed to save conversation", e);
+      } finally {
+        endTurn();
       }
     },
   });

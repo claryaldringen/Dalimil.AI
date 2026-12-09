@@ -4,11 +4,13 @@ import { z } from "zod";
 import { sessionChronicle } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import {
+  isChronicleTurnRunning,
   loadChronicleConversation,
   runChronicleChat,
 } from "@/application/use-cases/run-chronicle-chat";
 import { NotFoundError } from "@/domain/errors";
 import { InvalidChatMessageError } from "@/application/chat/merge-incoming-message";
+import { TurnInProgressError } from "@/application/chat/running-turns";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 
 // Writing the whole chronicle runs inside a tool call and can take long.
@@ -24,7 +26,10 @@ const bodySchema = z.object({
     .passthrough(),
 });
 
-/** The stored conversation, to show messages written elsewhere. */
+/**
+ * The stored conversation, to show messages written elsewhere, and whether
+ * Dalimil is still answering (his reply is stored when he is done).
+ */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -33,7 +38,10 @@ export async function GET(
   const access = await sessionChronicle(id);
   if (!access.ok) return access.response;
   const messages = await loadChronicleConversation(getContainer(), id);
-  return NextResponse.json({ messages });
+  return NextResponse.json({
+    messages,
+    turnRunning: isChronicleTurnRunning(id),
+  });
 }
 
 export async function POST(
@@ -82,6 +90,15 @@ export async function POST(
     });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
+    if (error instanceof TurnInProgressError) {
+      return NextResponse.json(
+        {
+          error:
+            "Dalimil ještě odpovídá na předchozí zprávu. Počkejte, až ji dopíše.",
+        },
+        { status: 409 },
+      );
+    }
     if (error instanceof InvalidChatMessageError) {
       return NextResponse.json({ error: "Neplatná zpráva" }, { status: 400 });
     }

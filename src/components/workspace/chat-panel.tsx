@@ -109,12 +109,24 @@ export interface ChatPanelProps {
   onClientToolCall?: (toolName: string, input: unknown) => Promise<unknown>;
   footnote?: string;
   /**
-   * Loads the stored conversation again; called when the window gets focus
-   * while no turn is running, to show messages written elsewhere (Claude
-   * Code).
+   * Loads the stored conversation again, and whether Dalimil is still
+   * answering on the server; called when the window gets focus while no
+   * turn is running, to show messages written elsewhere (Claude Code), and
+   * while waiting for a turn that runs on after the page was left.
    */
-  reloadMessages?: () => Promise<UIMessage[] | null>;
+  reloadMessages?: () => Promise<{
+    messages: UIMessage[];
+    turnRunning?: boolean;
+  } | null>;
+  /**
+   * Dalimil is still answering the last message on the server (the page was
+   * left or reloaded mid-turn): wait for his reply instead of asking again.
+   */
+  turnRunning?: boolean;
 }
+
+/** How often a page opened mid-turn asks whether the turn has ended. */
+export const TURN_POLL_MS = 3000;
 
 /** A file attached to the message being written, not sent yet. */
 interface PendingFile {
@@ -482,9 +494,14 @@ export function ChatPanel({
   onTurnFinished,
   onClientToolCall,
   reloadMessages,
+  turnRunning = false,
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  /** A turn begun before this page opened is still running on the server. */
+  const [waitingForTurn, setWaitingForTurn] = useState(
+    () => turnRunning && replyBrokeOff(initialMessages),
+  );
   /** What running tools go through, by tool call (data-activity). */
   const [liveActivity, setLiveActivity] = useState<
     Record<string, ActivityItem[]>
@@ -582,6 +599,11 @@ export function ChatPanel({
   const kickedOff = useRef(false);
   useEffect(() => {
     if (kickedOff.current) return;
+    // Dalimil is still answering it: wait below instead.
+    if (waitingForTurn) {
+      kickedOff.current = true;
+      return;
+    }
     if (replyBrokeOff(initialMessages)) {
       kickedOff.current = true;
       void regenerate();
@@ -593,7 +615,34 @@ export function ChatPanel({
     if (!trigger) return;
     kickedOff.current = true;
     sendMessage({ parts: [{ type: "data-trigger", data: trigger }] });
-  }, [kickoff, startWith, initialMessages, sendMessage, regenerate]);
+  }, [
+    kickoff,
+    startWith,
+    initialMessages,
+    sendMessage,
+    regenerate,
+    waitingForTurn,
+  ]);
+
+  // Waiting for a turn that runs on the server: once it ends, show what it
+  // stored, or ask again if it stored no reply.
+  useEffect(() => {
+    if (!waitingForTurn || !reloadMessages) return;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      const next = await reloadMessages().catch(() => null);
+      if (stopped || !next || next.turnRunning) return;
+      stopped = true;
+      clearInterval(timer);
+      setMessages(next.messages);
+      setWaitingForTurn(false);
+      if (replyBrokeOff(next.messages)) void regenerate();
+    }, TURN_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [waitingForTurn, reloadMessages, setMessages, regenerate]);
 
   // After a failed turn: an answer the server has not taken yet (an approval
   // or the browser's location) is sent again as it is; otherwise the last
@@ -623,7 +672,9 @@ export function ChatPanel({
     });
   };
 
-  const busy = status === "submitted" || status === "streaming";
+  const streaming = status === "submitted" || status === "streaming";
+  /** Dalimil is answering: in this page or, begun earlier, on the server. */
+  const busy = streaming || waitingForTurn;
 
   // Waiting for something outside the chat (e.g. the website being read):
   // ask now and then, and tell Dalimil once it is ready.
@@ -663,8 +714,9 @@ export function ChatPanel({
     if (!reloadMessages) return;
     const onFocus = async () => {
       if (latest.current.busy) return;
-      const next = await reloadMessages().catch(() => null);
-      if (!next || latest.current.busy) return;
+      const loaded = await reloadMessages().catch(() => null);
+      if (!loaded || latest.current.busy) return;
+      const next = loaded.messages;
       const current = latest.current.messages;
       const last = current.at(-1);
       const nextLast = next.at(-1);
@@ -917,11 +969,19 @@ export function ChatPanel({
             ))
           )}
 
-          {busy && !replyShowsProgress(messages.at(-1)) && (
+          {waitingForTurn ? (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
               <Loader2 className="size-4 animate-spin" />
-              Přemýšlím…
+              Dalimil ještě dokončuje odpověď…
             </div>
+          ) : (
+            busy &&
+            !replyShowsProgress(messages.at(-1)) && (
+              <div className="text-muted-foreground flex items-center gap-2 text-sm">
+                <Loader2 className="size-4 animate-spin" />
+                Přemýšlím…
+              </div>
+            )
           )}
 
           {error && !busy && (
@@ -1043,7 +1103,7 @@ export function ChatPanel({
               placeholder="Napište Dalimilovi…"
               className="placeholder:text-muted-foreground max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-relaxed outline-none"
             />
-            {busy ? (
+            {streaming ? (
               <Button
                 type="button"
                 size="icon"
@@ -1058,7 +1118,11 @@ export function ChatPanel({
               <Button
                 type="submit"
                 size="icon"
-                disabled={(!input.trim() && ready.length === 0) || uploading}
+                disabled={
+                  (!input.trim() && ready.length === 0) ||
+                  uploading ||
+                  waitingForTurn
+                }
                 aria-label="Odeslat"
                 className="rounded-full"
               >

@@ -59,6 +59,10 @@ describe("GET /api/chronicle/entries/[id]/chat", () => {
     ]);
   });
 
+  it("says whether Dalimil is still answering", async () => {
+    expect((await (await get("e1")).json()).turnRunning).toBe(false);
+  });
+
   it("does not show a chronicle of another municipality", async () => {
     expect((await get("e2")).status).toBe(404);
     expect((await get("missing")).status).toBe(404);
@@ -84,6 +88,15 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
   beforeEach(() => {
     memberOf = ["m1"];
     runChronicleChat.mockClear();
+  });
+
+  it("answers 409 while Dalimil is still answering the previous message", async () => {
+    const { TurnInProgressError } =
+      await import("@/application/chat/running-turns");
+    runChronicleChat.mockRejectedValueOnce(new TurnInProgressError());
+    const res = await post("e1");
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/ještě odpovídá/);
   });
 
   it("answers 404 when the user is no longer a member", async () => {

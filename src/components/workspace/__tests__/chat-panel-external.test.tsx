@@ -32,7 +32,7 @@ const messages: ChronicleUIMessage[] = [
 
 function renderPanel(
   initial: ChronicleUIMessage[],
-  reloadMessages?: () => Promise<UIMessage[] | null>,
+  reloadMessages?: () => Promise<{ messages: UIMessage[] } | null>,
 ) {
   return render(
     <ChatPanel
@@ -113,18 +113,17 @@ describe("ChatPanel with messages from Claude Code", () => {
 
   it("loads messages written elsewhere when the window gets focus", async () => {
     const answered = messages.slice(0, 2);
-    const reload = vi.fn(
-      async () =>
-        [
-          ...answered,
-          {
-            id: "a2",
-            role: "assistant",
-            metadata: { source: "claude-code" },
-            parts: [{ type: "text", text: "Doplnil jsem pouť." }],
-          },
-        ] as UIMessage[],
-    );
+    const reload = vi.fn(async () => ({
+      messages: [
+        ...answered,
+        {
+          id: "a2",
+          role: "assistant",
+          metadata: { source: "claude-code" },
+          parts: [{ type: "text", text: "Doplnil jsem pouť." }],
+        },
+      ] as UIMessage[],
+    }));
     renderPanel(answered, reload);
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
@@ -137,7 +136,9 @@ describe("ChatPanel with messages from Claude Code", () => {
     const withoutReply = messages
       .slice(0, 2)
       .map((m) => (m.id === "a1" ? { ...m, parts: m.parts.slice(0, 1) } : m));
-    const reload = vi.fn(async () => messages.slice(0, 2) as UIMessage[]);
+    const reload = vi.fn(async () => ({
+      messages: messages.slice(0, 2) as UIMessage[],
+    }));
     renderPanel(withoutReply, reload);
     expect(screen.queryByText("Úvod je zapsaný.")).toBeNull();
     await act(async () => {

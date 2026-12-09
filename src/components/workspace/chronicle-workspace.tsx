@@ -44,9 +44,12 @@ function suggestions(year: number): string[] {
 export function ChronicleWorkspace({
   initialEntry,
   initialMessages,
+  turnRunning = false,
 }: {
   initialEntry: WorkspaceEntry;
   initialMessages: ChronicleUIMessage[];
+  /** Dalimil is still answering the last message on the server. */
+  turnRunning?: boolean;
 }) {
   const { refresh } = useChronicleList();
   const [entry, setEntry] = useState(initialEntry);
@@ -115,8 +118,13 @@ export function ChronicleWorkspace({
   const reloadMessages = useCallback(async () => {
     const res = await fetch(`/api/chronicle/entries/${entry.id}/chat`);
     if (!res.ok) return null;
-    const data = await res.json();
-    return (data.messages ?? null) as UIMessage[] | null;
+    const data = (await res.json()) as {
+      messages?: UIMessage[];
+      turnRunning?: boolean;
+    };
+    return data.messages
+      ? { messages: data.messages, turnRunning: data.turnRunning }
+      : null;
   }, [entry.id]);
 
   const handleTurnFinished = useCallback(() => {
@@ -193,6 +201,7 @@ export function ChronicleWorkspace({
             <ChatPanel
               api={`/api/chronicle/entries/${entry.id}/chat`}
               initialMessages={initialMessages}
+              turnRunning={turnRunning}
               uploadsEnabled
               uploadMunicipalityId={entry.municipalityId ?? null}
               toolLabels={TOOL_LABELS}
