@@ -92,6 +92,24 @@ describe("describeTemplate", () => {
     expect(result.chapters.length).toBeGreaterThanOrEqual(4);
   });
 
+  it("follows the chroniclers' guide in the default chapters", () => {
+    const chapters = describeTemplate(null).chapters;
+    const names = chapters.map((c) => c.name);
+    expect(names.indexOf("Školství")).toBeGreaterThan(
+      names.indexOf("Veřejný život v obci"),
+    );
+    expect(names.indexOf("Sociální a zdravotní záležitosti")).toBe(
+      names.indexOf("Školství") + 1,
+    );
+    const national = chapters[0].children.find((c) =>
+      c.name.includes("České republice"),
+    )!;
+    expect(national.description).toMatch(/stručně/i);
+    expect(national.description).toMatch(/obc/);
+    const weather = chapters.find((c) => c.name === "Počasí")!;
+    expect(weather.description).toMatch(/výkyvy|mimořádn/i);
+  });
+
   it("treats a plain-text style profile as having no chapters", () => {
     const result = describeTemplate("Kronika je psána věcně, ve třetí osobě.");
     expect(result.isDefault).toBe(true);
