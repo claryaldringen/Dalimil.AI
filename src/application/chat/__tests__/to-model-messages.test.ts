@@ -92,9 +92,28 @@ describe("toModelMessages", () => {
       tools: chronicleTools,
       describeUploads,
     });
-    expect(JSON.stringify(result)).toContain(
-      "[The chronicle has just been created. Start it: gather the sources.]",
+    const text = JSON.stringify(result);
+    expect(text).toContain("[The chronicle has just been created.");
+    expect(text).toContain("gather the sources that make sense for the year");
+  });
+
+  it("tells Dalimil what to do once the website has been read", async () => {
+    const messages = [
+      {
+        id: "w",
+        role: "user",
+        parts: [{ type: "data-trigger", data: { kind: "website-read" } }],
+      },
+    ] as UIMessage[];
+    const text = JSON.stringify(
+      await toModelMessages(messages, {
+        tools: chronicleTools,
+        describeUploads,
+      }),
     );
+    expect(text).toContain("website has now been read");
+    expect(text).toContain("readWebsiteDocuments");
+    expect(text).toContain("getSources");
   });
 
   it("lists the files of an uploads-processed trigger", async () => {
@@ -116,7 +135,8 @@ describe("toModelMessages", () => {
       describeUploads,
     });
     const text = JSON.stringify(result);
-    expect(text).toContain("[These files have finished processing:]");
+    expect(text).toContain("[These files have finished processing");
+    expect(text).toContain("readUpload");
     expect(text).toContain("Note for up1");
   });
 

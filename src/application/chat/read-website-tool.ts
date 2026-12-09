@@ -75,7 +75,7 @@ export function createReadWebsiteTool(
 
   return tool({
     description:
-      "Reads the municipality's website (its pages become materials). Waits up to a few minutes; when it is not done by then, it goes on in the background and you are told later.",
+      "Reads the municipality's website (its pages become materials); then read its documents with readWebsiteDocuments. Waits up to a few minutes; when it returns finished: false, the website is still being read in the background – say so and go on; you are told when it is done.",
     inputSchema: z.object({}),
     execute: async (_input, { toolCallId }) => {
       const municipality = await c.municipalityRepository.findById(

@@ -33,6 +33,7 @@ import {
   searchMaterials,
 } from "@/application/chronicle/search-materials";
 import { removeFacts } from "@/application/chronicle/remove-facts";
+import { WORKFLOW_RULES } from "@/infrastructure/ai/prompts/chronicle-workflow";
 import { chronicleContentAsMaterials } from "@/application/chronicle/chronicle-content";
 import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
 import {
@@ -261,7 +262,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     searchMaterials: tool({
       description:
-        "Searches this year's materials (podklady) for words – a name, a place, an event – and returns the matching items with their date and source. With `events` lists the year's events in the Czech Republic or in the world (from public data), words narrow them. Search here before asking the user about something the materials may already say.",
+        "Searches this year's materials (podklady) for words – a name, a place, an event – and returns the matching items with their date and source. Search here before asking the user about something the materials may already say. The year's events in the Czech Republic and in the world are among the materials: list them all with `events` (words narrow them) before you write about them or look for them on the internet.",
       inputSchema: z
         .object({
           query: z
@@ -315,7 +316,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     fetchPublicData: tool({
       description:
-        "Downloads public data for the chronicle year (world/national events from Wikipedia, weather from ČHMÚ, election results and population from ČSÚ, municipal budget, Munipolis announcements). Without `sources` downloads everything that is missing. Takes up to a few minutes.",
+        "Downloads public data for the chronicle year (world/national events from Wikipedia, weather from ČHMÚ, election results and population from ČSÚ, municipal budget, Munipolis announcements). Without `sources` downloads everything that is missing. Needs no permission: call it when the prompt lists public data not downloaded yet, before you plan, write or tell what happened in the year; do not repeat it when it brought nothing new. Takes up to a few minutes.",
       inputSchema: z.object({
         sources: z
           .array(z.enum(PUBLIC_SOURCES))
@@ -502,7 +503,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     saveTemplate: tool({
       description:
-        "Saves the municipality's template – for chapter changes the user wants for all later years too. Send all chapters in order. A chapter that stays as it is needs only its name: it keeps what the template says about it. Give a description only for a new chapter or one whose content changes; style fields you leave out stay as they are.",
+        "Saves the municipality's template – for chapter changes the user wants for all later years too, or a style the user describes in words (style fields). Send all chapters in order. A chapter that stays as it is needs only its name: it keeps what the template says about it. Give a description only for a new chapter or one whose content changes; style fields you leave out stay as they are.",
       inputSchema: z.object({
         template: templateChangeSchema,
         replaceExisting: z.boolean(),
@@ -533,8 +534,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     planChronicle: tool({
-      description:
-        "Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a minute.",
+      description: `Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a minute. Present the proposed chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${WORKFLOW_RULES.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline.`,
       inputSchema: z.object({}),
       execute: async (_input, { abortSignal }) => {
         try {
@@ -554,7 +554,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     setChapters: tool({
       description:
-        "Writes the agreed chapters into the chronicle as headings (# chapters, ## subchapters), in this order. Chapters keep their text; a chapter with text missing from the outline stays and is returned in keptWithText.",
+        "Writes the agreed chapters of this chronicle as headings (# chapters, ## subchapters), in this order – for this year only; saveTemplate changes them for later years too. Chapters keep their text; a chapter with text missing from the outline stays and is returned in keptWithText.",
       inputSchema: z.object({ outline: outlineInputSchema }),
       execute: async ({ outline }) => {
         try {
@@ -568,8 +568,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeChronicle: tool({
-      description:
-        "Writes the chronicle chapter by chapter from all materials. Without `chapters` fills every chapter that has no text yet; with `chapters` rewrites those chapters. Takes several minutes. Only call when the user asked to write.",
+      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were.`,
       inputSchema: z.object({
         chapters: z
           .array(z.string().max(120))

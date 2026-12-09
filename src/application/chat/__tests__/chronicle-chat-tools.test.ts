@@ -1,3 +1,9 @@
+import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
+import {
+  CHRONICLE_WORKFLOW,
+  WORKFLOW_RULES,
+} from "@/infrastructure/ai/prompts/chronicle-workflow";
+import { describeTemplate } from "@/application/chronicle/template";
 import { CHAT_TOOL_LABELS } from "@/lib/chronicle-chat";
 import { describe, it, expect, vi } from "vitest";
 import type { UIMessageStreamWriter } from "ai";
@@ -359,6 +365,67 @@ describe("useOlderChronicle tool", () => {
       schema.safeParse({ ...base, take: "everything", keepMaterials: true })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("guidance in the tools", () => {
+  const description = (name: string) => {
+    const { tools } = setup();
+    return (tools as Record<string, { description?: string }>)[name]
+      .description!;
+  };
+
+  it("says every shared rule in the prompt or where the tool is used", () => {
+    const { tools } = setup();
+    const said = [
+      buildChronicleChatSystemPrompt({
+        municipalityName: "Testov",
+        year: 2025,
+        period: null,
+        hasTemplate: true,
+        template: describeTemplate(null),
+        outline: [],
+        municipalitySummary: null,
+      }),
+      ...Object.values(tools).map(
+        (t) => (t as { description?: string }).description ?? "",
+      ),
+    ].join("\n");
+    for (const rule of Object.values(WORKFLOW_RULES)) {
+      expect(said).toContain(rule);
+      expect(CHRONICLE_WORKFLOW).toContain(rule);
+    }
+  });
+
+  it("asks before writing when the plan's questions are open", () => {
+    const text = description("writeChronicle");
+    expect(text).toContain(WORKFLOW_RULES.writeOnlyWhenAsked);
+    expect(text).toContain(WORKFLOW_RULES.fillEmptyChapters);
+    expect(text).toContain("offerChoices");
+    expect(text).toContain("Nejdřív se zeptejte");
+    expect(text).toContain("Napište to s tím, co je");
+  });
+
+  it("presents the plan and asks one question at a time", () => {
+    const text = description("planChronicle");
+    expect(text).toContain(WORKFLOW_RULES.extraChaptersThisYearOnly);
+    expect(text).toContain("one question at a time");
+    expect(text).toContain("setChapters");
+  });
+
+  it("looks at the year's events among the materials before the internet", () => {
+    expect(description("searchMaterials")).toContain(
+      "before you write about them or look for them on the internet",
+    );
+  });
+
+  it("downloads missing public data before planning or writing", () => {
+    expect(description("fetchPublicData")).toContain("not downloaded yet");
+  });
+
+  it("reads the website's documents until none are left", () => {
+    expect(description("readWebsiteDocuments")).toContain("again");
+    expect(description("readWebsite")).toContain("finished: false");
   });
 });
 

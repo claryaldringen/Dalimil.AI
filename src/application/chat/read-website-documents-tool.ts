@@ -40,7 +40,7 @@ export function createReadWebsiteDocumentsTool(
 ) {
   const c = ctx.container;
   return tool({
-    description: `Reads this year's documents on the municipality's website – council minutes and resolutions, the budget and its final account, newsletters – into materials. Call it after readWebsite. Reads up to ${MAX_DOCUMENTS_PER_CALL} documents per call and says how many are left; takes a few minutes.`,
+    description: `Reads this year's documents on the municipality's website – council minutes and resolutions, the budget and its final account, newsletters – into materials. Call it after readWebsite. Reads up to ${MAX_DOCUMENTS_PER_CALL} documents per call and says how many are left – call it again until none are left; takes a few minutes.`,
     inputSchema: z.object({}),
     execute: async (_input, { toolCallId }) => {
       const { read, documents } = await findYearDocuments(

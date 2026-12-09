@@ -18,10 +18,7 @@ import { OFFER_CHOICES_TOOL, withoutEmptyReplies } from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { webTools } from "@/infrastructure/ai/web-search";
-import {
-  describeTemplate,
-  summarizeStyle,
-} from "@/application/chronicle/template";
+import { describeTemplate } from "@/application/chronicle/template";
 import { buildChronicleChatSystemPrompt } from "@/infrastructure/ai/prompts/chronicle-chat-system";
 import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools";
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
@@ -160,8 +157,8 @@ async function startChronicleTurn(
     municipalityName: municipality.name,
     year: entry.year,
     period: entry.period,
+    hasTemplate: Boolean(municipality.chronicleStyleText?.trim()),
     template: describeTemplate(municipality.chronicleStyleText),
-    style: summarizeStyle(municipality.chronicleStyleText),
     outline: listSections(entry.content ?? "").map(
       (s) => `${"#".repeat(s.level)} ${s.heading}`,
     ),
