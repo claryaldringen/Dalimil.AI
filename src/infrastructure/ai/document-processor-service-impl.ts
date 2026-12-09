@@ -10,6 +10,14 @@ import { buildDocumentProcessingPrompt } from "./prompts/process-document";
 
 const CHUNK_SIZE = 12000;
 
+/**
+ * National events from a document go with the ones from public data
+ * ("national"), so listing the year's events and writing Úvod find them too.
+ */
+function fileCategory(category: string): string {
+  return category === "celorepublikove" ? "national" : category;
+}
+
 const documentProcessingSchema = z.object({
   documentType: z
     .string()
@@ -104,7 +112,7 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
         title: item.title,
         content: item.content,
         type: item.type as KnowledgeItem["type"],
-        category: item.category,
+        category: fileCategory(item.category),
         sourceType: "upload" as const,
         sourceId: uploadId,
         sourceUrl: null,
