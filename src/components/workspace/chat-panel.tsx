@@ -128,6 +128,33 @@ interface PendingFile {
   error: string | null;
 }
 
+/** Where a chat keeps the files attached but not sent yet. */
+const unsentFilesKey = (api: string) => `dalimil:unsent-files:${api}`;
+
+/** Files attached in this tab and not sent, kept over a reload. */
+function readUnsentFiles(api: string): PendingFile[] {
+  try {
+    const saved = JSON.parse(
+      sessionStorage.getItem(unsentFilesKey(api)) ?? "[]",
+    ) as PendingFile[];
+    return Array.isArray(saved) ? saved.filter((p) => p.uploadId) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeUnsentFiles(api: string, pending: PendingFile[]): void {
+  const uploaded = pending.filter(
+    (p) => p.uploadId !== null && p.state === "uploaded",
+  );
+  try {
+    if (uploaded.length === 0) sessionStorage.removeItem(unsentFilesKey(api));
+    else sessionStorage.setItem(unsentFilesKey(api), JSON.stringify(uploaded));
+  } catch {
+    // Storage full or blocked: the files just do not survive a reload.
+  }
+}
+
 function tileState(
   uploadId: string | null,
   infos: Record<string, UploadInfo>,
@@ -757,6 +784,20 @@ export function ChatPanel({
     }
   };
 
+  // Files attached but not sent survive a reload of the page (e.g. when
+  // the user attached them while Dalimil was still answering).
+  const restoredUnsent = useRef(false);
+  useEffect(() => {
+    if (!restoredUnsent.current) {
+      restoredUnsent.current = true;
+      const saved = readUnsentFiles(api);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is only readable after mount
+      if (saved.length > 0) setPending(saved);
+      return;
+    }
+    writeUnsentFiles(api, pending);
+  }, [api, pending]);
+
   const uploading = pending.some((p) => p.state === "uploading");
   const ready = pending.filter((p) => p.uploadId !== null);
 
@@ -938,6 +979,15 @@ export function ChatPanel({
                 />
               ))}
             </div>
+          )}
+          {ready.length > 0 && (
+            <p className="text-muted-foreground px-2 pb-2 text-xs">
+              {ready.length > 1 ? "Soubory odešlete" : "Soubor odešlete"}{" "}
+              šipkou,{" "}
+              {busy
+                ? `až Dalimil domluví. Do té doby ${ready.length > 1 ? "je" : "ho"} neuvidí.`
+                : `teprve pak si ${ready.length > 1 ? "je" : "ho"} Dalimil přečte.`}
+            </p>
           )}
           <div className="flex items-end gap-2">
             <input
