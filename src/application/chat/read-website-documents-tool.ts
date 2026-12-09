@@ -13,6 +13,15 @@ export const MAX_DOCUMENTS_PER_CALL = 8;
 /** Documents read at the same time. */
 const CONCURRENCY = 3;
 
+/**
+ * Documents being read right now, by municipality and address, so that two
+ * calls at once (two turns, two people) do not read – and save – one twice.
+ * Per server process, which is where the app runs.
+ */
+const reading = new Set<string>();
+const readingKey = (municipalityId: string, url: string) =>
+  `${municipalityId} ${url}`;
+
 export interface ReadWebsiteDocumentsContext {
   container: Container;
   municipalityId: string;
@@ -55,7 +64,13 @@ export function createReadWebsiteDocumentsTool(
         ).map((item) => item.sourceUrl),
       );
       const unread = documents.filter((d) => !known.has(d.url));
-      const batch = unread.slice(0, MAX_DOCUMENTS_PER_CALL);
+      const busy = (d: { url: string }) =>
+        reading.has(readingKey(ctx.municipalityId, d.url));
+      const inProgress = unread.filter(busy).length;
+      const batch = unread
+        .filter((d) => !busy(d))
+        .slice(0, MAX_DOCUMENTS_PER_CALL);
+      for (const d of batch) reading.add(readingKey(ctx.municipalityId, d.url));
 
       const activity = createActivityReporter(ctx.writer, toolCallId);
       for (const d of batch) {
@@ -69,7 +84,9 @@ export function createReadWebsiteDocumentsTool(
             userId: ctx.userId,
             url: d.url,
             label: d.label,
-          });
+          }).finally(() =>
+            reading.delete(readingKey(ctx.municipalityId, d.url)),
+          );
           activity.report({
             label: d.label,
             href: d.url,
@@ -83,18 +100,25 @@ export function createReadWebsiteDocumentsTool(
         CONCURRENCY,
       );
 
-      const remaining = unread.length - batch.length;
-      const note =
+      const remaining = unread.length - inProgress - batch.length;
+      const notes = [
         documents.length === 0
           ? "No documents of this year were found on the website."
-          : remaining > 0
-            ? `${remaining} more documents of this year are left; call readWebsiteDocuments again to read them.`
-            : undefined;
+          : null,
+        inProgress > 0
+          ? `${inProgress} documents are already being read by another call; they will be in the materials once it is done.`
+          : null,
+        remaining > 0
+          ? `${remaining} more documents of this year are left; call readWebsiteDocuments again to read them.`
+          : null,
+      ].filter(Boolean);
+      const note = notes.length ? notes.join(" ") : undefined;
       return {
         ok: true as const,
         found: documents.length,
         alreadyRead: documents.length - unread.length,
         read: results,
+        inProgress,
         remaining,
         ...(note ? { note } : {}),
         activity: activity.items(),

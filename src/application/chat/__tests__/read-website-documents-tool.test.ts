@@ -99,6 +99,28 @@ describe("readWebsiteDocuments", () => {
     );
   });
 
+  it("leaves a document to a call that is reading it already", async () => {
+    readWebsiteDocument.mockReset();
+    let finish: () => void = () => {};
+    readWebsiteDocument.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, items: 2 });
+        }),
+    );
+    findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+
+    const first = setup().tool.execute!({}, call);
+    await vi.waitFor(() => expect(readWebsiteDocument).toHaveBeenCalled());
+    const second = await setup().tool.execute!({}, call);
+    finish();
+    await first;
+
+    expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+    expect(second).toMatchObject({ read: [], inProgress: 1, remaining: 0 });
+    expect((second as { note: string }).note).toMatch(/already being read/);
+  });
+
   it("asks for the website to be read first", async () => {
     findYearDocuments.mockResolvedValue({ read: false, documents: [] });
     expect(await setup().tool.execute!({}, call)).toMatchObject({
