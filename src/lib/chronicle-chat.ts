@@ -50,6 +50,10 @@ export const CHAT_TOOL_LABELS: Record<
   { running: string; done: string }
 > = {
   readWebsite: { running: "Čtu web obce…", done: "Web obce přečten" },
+  readWebsiteDocuments: {
+    running: "Čtu dokumenty z webu obce…",
+    done: "Dokumenty z webu obce přečteny",
+  },
   getSources: {
     running: "Zjišťuji, jaké podklady máme…",
     done: "Přehled podkladů",

@@ -164,6 +164,18 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("https://www.kaliste.cz");
   });
 
+  it("reads the year's documents on the website after its pages", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      websiteUrl: "https://www.kaliste.cz",
+      template: describeTemplate(null),
+    });
+    const read = app.indexOf("readWebsite");
+    const documents = app.indexOf("readWebsiteDocuments", read + 1);
+    expect(documents).toBeGreaterThan(read);
+    expect(app.indexOf("getSources", documents)).toBeGreaterThan(documents);
+  });
+
   it("skips the website when the municipality has none", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,

@@ -36,6 +36,90 @@ describe("CrawlerServiceImpl.fetchPage", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("lists the documents a page links to, with their names", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        html(
+          [
+            '<a href="/files/zapis-2024-03.pdf">Zápis ze zasedání <b>15. 3. 2024</b></a>',
+            '<a href="https://edeska.cz/doc/123/rozpocet.docx">Rozpočet 2024</a>',
+            '<a href="/files/Z%C3%A1v%C4%9Bre%C4%8Dn%C3%BD%20%C3%BA%C4%8Det.pdf"><img src="pdf.png"></a>',
+            '<a href="/obec/">Obec</a>',
+            '<a href="/img/foto.jpg">Foto</a>',
+          ].join(" "),
+        ),
+      ),
+    );
+    const page = await new CrawlerServiceImpl().fetchPage(
+      "https://www.obec.cz/deska/",
+      "https://www.obec.cz/",
+    );
+    expect(page?.documents).toEqual([
+      {
+        url: "https://www.obec.cz/files/zapis-2024-03.pdf",
+        label: "Zápis ze zasedání 15. 3. 2024",
+      },
+      {
+        url: "https://edeska.cz/doc/123/rozpocet.docx",
+        label: "Rozpočet 2024",
+      },
+      {
+        url: "https://www.obec.cz/files/Z%C3%A1v%C4%9Bre%C4%8Dn%C3%BD%20%C3%BA%C4%8Det.pdf",
+        label: "Závěrečný účet.pdf",
+      },
+    ]);
+    expect(page?.links).toEqual(["https://www.obec.cz/obec/"]);
+  });
+
+  it("recognises a document served by a download script", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        html(
+          '<a href="/e_download.php?file=data%2Feditor%2F27cs_1.pdf&amp;original=Z%C3%A1pis+ze+zased%C3%A1n%C3%AD+3-2024.pdf">St\u00e1hnout</a> <a href="/e_download.php?file=x.pdf&amp;original=Vyhl%C3%A1%C5%A1ka.pdf"><img src="pdf.png"></a>',
+        ),
+      ),
+    );
+    const page = await new CrawlerServiceImpl().fetchPage(
+      "https://www.obec.cz/deska/zapis.html",
+      "https://www.obec.cz/",
+    );
+    expect(page?.documents).toEqual([
+      {
+        url: "https://www.obec.cz/e_download.php?file=data%2Feditor%2F27cs_1.pdf&original=Z%C3%A1pis+ze+zased%C3%A1n%C3%AD+3-2024.pdf",
+        label: "Zápis ze zasedání 3-2024.pdf",
+      },
+      {
+        url: "https://www.obec.cz/e_download.php?file=x.pdf&original=Vyhl%C3%A1%C5%A1ka.pdf",
+        label: "Vyhláška.pdf",
+      },
+    ]);
+    expect(page?.links).toEqual([]);
+  });
+
+  it("names a document by its file when the link says only where it is", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        html(
+          [
+            '<a href="/e_download.php?file=a.pdf&amp;original=P%C5%99%C3%ADloha%20%C4%8D.%201%20k%201_2024.pdf">Příloha č. 1 - zde k nahlédnutí</a>',
+            '<a href="/e_download.php?file=b.pdf&amp;original=Zve%C5%99ejn%C4%9Bn%C3%AD%20SPP.pdf">Vyhlášení OZV - zde k nahlédnutí</a>',
+          ].join(" "),
+        ),
+      ),
+    );
+    const page = await new CrawlerServiceImpl().fetchPage(
+      "https://www.obec.cz/deska/",
+      "https://www.obec.cz/",
+    );
+    expect(page?.documents.map((d) => d.label)).toEqual([
+      "Příloha č. 1 k 1_2024.pdf",
+      "Vyhlášení OZV – Zveřejnění SPP.pdf",
+    ]);
+  });
+
   it("follows a public redirect", async () => {
     const fetchMock = vi.fn(async (url: string) =>
       url === "https://www.obec.cz/stara"

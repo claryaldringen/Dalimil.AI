@@ -368,6 +368,8 @@ describe("tool set", () => {
         "planChronicle",
         "setChapters",
         "writeChronicle",
+        "searchMaterials",
+        "readWebsiteDocuments",
       ]),
     );
   });

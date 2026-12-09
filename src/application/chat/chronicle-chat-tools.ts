@@ -35,6 +35,7 @@ import {
 } from "@/application/chronicle/template";
 import { createReadUploadTool } from "./read-upload-tool";
 import { createReadWebsiteTool } from "./read-website-tool";
+import { createReadWebsiteDocumentsTool } from "./read-website-documents-tool";
 import {
   createActivityReporter,
   itemCount,
@@ -532,6 +533,16 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         ((task) => {
           void task();
         }),
+    }),
+
+    readWebsiteDocuments: createReadWebsiteDocumentsTool({
+      container: c,
+      municipalityId: ctx.municipalityId,
+      userId: ctx.userId,
+      year: ctx.year,
+      writer: ctx.writer as unknown as Parameters<
+        typeof createReadWebsiteDocumentsTool
+      >[0]["writer"],
     }),
 
     offerChoices: tool({

@@ -1,8 +1,17 @@
+/** A document (PDF, Word, …) a page links to. */
+export interface WebsiteDocumentLink {
+  url: string;
+  /** The link's text, or the file name when the link has none. */
+  label: string;
+}
+
 export interface CrawlPageResult {
   html: string;
   contentHash: string;
   title: string | null;
   links: string[];
+  /** Documents the page links to, on this website or elsewhere. */
+  documents: WebsiteDocumentLink[];
   httpStatus: number;
 }
 

@@ -3,6 +3,7 @@ import { isPrivateUrl } from "@/lib/url-safety";
 import type {
   CrawlerService,
   CrawlPageResult,
+  WebsiteDocumentLink,
 } from "@/domain/services/crawler-service";
 
 const BINARY_EXTENSIONS = [
@@ -35,6 +36,64 @@ const BINARY_EXTENSIONS = [
   ".ttf",
   ".eot",
 ];
+
+/** Documents the app can read (see the document extractor). */
+const DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".odt", ".xlsx", ".ods"];
+
+const isDocumentName = (name: string) =>
+  DOCUMENT_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext));
+
+/** Query parameters that carry a download's own file name. */
+const NAME_PARAMS = ["original", "filename", "name"];
+
+/**
+ * The file name of a document link, or null when the link is no document:
+ * the last part of the path ("…/zapis-3.pdf"), or – for a download script
+ * ("e_download.php?file=…&original=Zápis.pdf") – the name in its query.
+ */
+function documentName(url: URL): { name: string; fromQuery: boolean } | null {
+  const last = url.pathname.split("/").pop() ?? "";
+  if (isDocumentName(last)) {
+    return { name: decodeURIComponent(last), fromQuery: false };
+  }
+  const values = [...url.searchParams.entries()]
+    .sort(
+      ([a], [b]) =>
+        Number(NAME_PARAMS.includes(b.toLowerCase())) -
+        Number(NAME_PARAMS.includes(a.toLowerCase())),
+    )
+    .map(([, value]) => value.split("/").pop() ?? "")
+    .filter(isDocumentName);
+  return values.length ? { name: values[0], fromQuery: true } : null;
+}
+
+/** Link words that say where a document is, not what it is. */
+const WHERE_WORDS =
+  /(?<!\p{L})(zde|sem|k nahlédnutí|ke stažení|stáhnout|stažení|otevřít|soubor|dokument|pdf|docx?)(?!\p{L})/giu;
+
+/**
+ * A document's name for people: the link's own words, without "zde k
+ * nahlédnutí" and the like, and the file name when those say no more.
+ */
+function documentLabel(
+  text: string,
+  file: { name: string; fromQuery: boolean },
+) {
+  const words = text
+    .replace(WHERE_WORDS, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s\-–:,.()]+|[\s\-–:,(]+$/g, "")
+    .trim();
+  if (!words) return file.name;
+  if (!file.fromQuery) return text;
+  const lower = file.name.toLowerCase();
+  return lower.includes(words.toLowerCase())
+    ? file.name
+    : `${words} – ${file.name}`;
+}
+
+/** An href as written in HTML, with its &amp; turned back into &. */
+const unescapeHref = (href: string) => href.replace(/&amp;/g, "&");
 
 const MAX_REDIRECTS = 5;
 /** Largest file fetchFile downloads (an older chronicle can be a big PDF). */
@@ -73,12 +132,14 @@ export class CrawlerServiceImpl implements CrawlerService {
       const contentHash = this.computeHash(html);
       const title = this.extractTitle(html);
       const links = this.extractLinks(html, url, baseUrl);
+      const documents = this.extractDocuments(html, url);
 
       return {
         html,
         contentHash,
         title,
         links,
+        documents,
         httpStatus: response.status,
       };
     } catch {
@@ -161,6 +222,37 @@ export class CrawlerServiceImpl implements CrawlerService {
     return match ? match[1].trim() : null;
   }
 
+  private extractDocuments(
+    html: string,
+    currentUrl: string,
+  ): WebsiteDocumentLink[] {
+    const documents = new Map<string, WebsiteDocumentLink>();
+    const anchor = /<a\s+[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = anchor.exec(html)) !== null) {
+      try {
+        const url = new URL(unescapeHref(match[1]), currentUrl);
+        if (url.protocol !== "http:" && url.protocol !== "https:") continue;
+        const file = documentName(url);
+        if (!file) continue;
+        const text = match[2]
+          .replace(/<[^>]*>/g, " ")
+          .replace(/&nbsp;/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!documents.has(url.href)) {
+          documents.set(url.href, {
+            url: url.href,
+            label: documentLabel(text, file),
+          });
+        }
+      } catch {
+        // Invalid URL or file name, skip
+      }
+    }
+    return [...documents.values()];
+  }
+
   private extractLinks(
     html: string,
     currentUrl: string,
@@ -183,14 +275,15 @@ export class CrawlerServiceImpl implements CrawlerService {
           continue;
         }
 
-        const resolved = new URL(rawHref, currentUrl);
+        const resolved = new URL(unescapeHref(rawHref), currentUrl);
 
         // Only follow same-origin links
         if (resolved.origin !== baseOrigin) continue;
 
-        // Skip binary files
+        // Skip binary files and documents (listed by extractDocuments)
         const path = resolved.pathname.toLowerCase();
         if (BINARY_EXTENSIONS.some((ext) => path.endsWith(ext))) continue;
+        if (documentName(resolved)) continue;
 
         // Keep query params but strip tracking/session ones
         const cleanParams = new URLSearchParams();
