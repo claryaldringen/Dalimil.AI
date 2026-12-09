@@ -3,6 +3,7 @@ import { templateToStyleText } from "@/application/chronicle/template";
 import { buildChronicleGuide } from "../chronicle-guide";
 import {
   CHRONICLE_WORKFLOW,
+  WORKFLOW_RULES,
   buildMcpInstructions,
 } from "../chronicle-workflow";
 
@@ -81,7 +82,35 @@ describe("chapter descriptions", () => {
   });
 });
 
+describe("personal data and older chronicles", () => {
+  const guide = buildChronicleGuide({
+    municipalityName: "Dolní Lhota",
+    year: 2025,
+    styleText: null,
+  });
+
+  it("keeps lists of living people out without their consent", () => {
+    expect(guide).toContain("bez jejich souhlasu");
+    expect(guide).toContain("jubilant");
+    expect(guide).toContain("se jménem a funkcí");
+  });
+
+  it("takes an older chronicle's content only when it is among the materials", () => {
+    expect(guide).not.toContain("nikdy její obsah");
+    expect(guide).toContain("jen když je mezi podklady");
+  });
+});
+
 describe("buildMcpInstructions", () => {
+  it("leaves to the user how an older chronicle is used", () => {
+    expect(CHRONICLE_WORKFLOW).toContain(WORKFLOW_RULES.userDecides);
+    expect(CHRONICLE_WORKFLOW).not.toContain("never its content");
+  });
+
+  it("keeps personal data of living people out of the chronicle", () => {
+    expect(CHRONICLE_WORKFLOW).toContain(WORKFLOW_RULES.personalData);
+  });
+
   it("contains the workflow", () => {
     expect(buildMcpInstructions({ recordExchange: false })).toContain(
       CHRONICLE_WORKFLOW,
