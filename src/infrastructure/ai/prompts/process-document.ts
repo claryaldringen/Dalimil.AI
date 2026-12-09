@@ -6,7 +6,7 @@ export function buildDocumentProcessingPrompt(
 ): string {
   const chunkNote =
     totalChunks && totalChunks > 1
-      ? `\nToto je část ${chunkIndex} z ${totalChunks} dokumentu. Extrahuj položky pouze z této části.\n`
+      ? `\nToto je část ${chunkIndex} z ${totalChunks} dokumentu. Extrahuj položky pouze z této části. Typ dokumentu (documentType) popiš za celý soubor, ne za tuto část – číslo části do něj nepiš.\n`
       : "";
 
   return `Jsi archivář zpracovávající podklady pro obecní kroniku. Analyzuj dokument a extrahuj z něj VŠECHNY informace, které by kronikář mohl použít. Zachovej maximální detail — jména, čísla, data, částky, místa, programy jednání, účastníky.

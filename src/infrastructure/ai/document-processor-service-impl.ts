@@ -11,7 +11,9 @@ import { buildDocumentProcessingPrompt } from "./prompts/process-document";
 const CHUNK_SIZE = 12000;
 
 const documentProcessingSchema = z.object({
-  documentType: z.string(),
+  documentType: z
+    .string()
+    .describe("What kind of document the whole file is, never which part."),
   items: z.array(
     z.object({
       title: z.string().max(200),

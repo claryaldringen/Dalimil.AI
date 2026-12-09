@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import type { Upload } from "@/domain/entities";
-import { createReadUploadTool } from "../read-upload-tool";
+import {
+  createReadUploadTool,
+  READ_UPLOAD_MAX_CHARS,
+} from "../read-upload-tool";
 
 function upload(overrides: Partial<Upload>): Upload {
   return {
@@ -56,6 +59,35 @@ describe("readUpload", () => {
     ).execute!({ uploadId: "up1" }, call);
     expect(result).toMatchObject({ ok: false });
     expect((result as { error: string }).error).toMatch(/processed/);
+  });
+
+  it("says the file goes on and where to read on", async () => {
+    const long = "a".repeat(READ_UPLOAD_MAX_CHARS) + "Konec kroniky.";
+    const result = await toolFor(upload({ extractedText: long })).execute!(
+      { uploadId: "up1" },
+      call,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      text: "a".repeat(READ_UPLOAD_MAX_CHARS),
+      next: READ_UPLOAD_MAX_CHARS,
+    });
+    expect((result as { note: string }).note).toMatch(
+      `1–${READ_UPLOAD_MAX_CHARS} of ${long.length}`,
+    );
+  });
+
+  it("reads on from where the previous call stopped", async () => {
+    const long = "a".repeat(READ_UPLOAD_MAX_CHARS) + "Konec kroniky.";
+    const result = await toolFor(upload({ extractedText: long })).execute!(
+      { uploadId: "up1", from: READ_UPLOAD_MAX_CHARS },
+      call,
+    );
+    expect(result).toEqual({
+      ok: true,
+      fileName: "zpravodaj.pdf",
+      text: "Konec kroniky.",
+    });
   });
 
   it("returns the passage that matches the query", async () => {
