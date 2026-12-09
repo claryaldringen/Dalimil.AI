@@ -44,7 +44,17 @@ export interface SimulatedRequest {
 /** A web search the model ran itself (the provider's web search tool). */
 export interface SimulatedWebSearch {
   query: string;
-  results: { url: string; title: string; pageAge?: string | null }[];
+  results: {
+    url: string;
+    title: string;
+    pageAge?: string | null;
+    /**
+     * What the page says, as far as the answer uses it. The real API keeps
+     * the content encrypted for the model's later calls; here it stays plain
+     * so the next stand-in model can read what was found.
+     */
+    content?: string;
+  }[];
 }
 
 export interface SimulatedResponse {
@@ -246,7 +256,7 @@ export function createSimulatedModel(
             url: r.url,
             title: r.title,
             pageAge: r.pageAge ?? null,
-            encryptedContent: "",
+            encryptedContent: r.content ?? "",
           })),
         },
       );

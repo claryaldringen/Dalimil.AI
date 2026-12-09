@@ -111,7 +111,11 @@ describe("simulated model", () => {
         {
           query: "události Česko 2024",
           results: [
-            { url: "https://cs.wikipedia.org/wiki/2024", title: "2024" },
+            {
+              url: "https://cs.wikipedia.org/wiki/2024",
+              title: "2024",
+              content: "26. května – Česko vyhrálo mistrovství světa v hokeji.",
+            },
           ],
         },
       ],
@@ -142,6 +146,10 @@ describe("simulated model", () => {
           type: "web_search_result",
           url: "https://cs.wikipedia.org/wiki/2024",
           title: "2024",
+          // What the page says: the real API keeps it encrypted for the
+          // model's later calls; the stand-in models read it in plain text.
+          encryptedContent:
+            "26. května – Česko vyhrálo mistrovství světa v hokeji.",
         },
       ],
     });
