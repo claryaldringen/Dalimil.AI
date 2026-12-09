@@ -33,6 +33,7 @@ import {
   type ChatTrigger,
   type OfferChoicesInput,
   type OfferChoicesOutput,
+  replyBrokeOff,
   waitsForUser,
 } from "@/lib/chat-parts";
 import {
@@ -533,17 +534,23 @@ export function ChatPanel({
   });
 
   // An empty conversation starts with Dalimil speaking first; so does one
-  // the caller hands a start trigger.
+  // the caller hands a start trigger. A turn that broke off before Dalimil
+  // replied (the page closed, the server failed) is asked again.
   const kickedOff = useRef(false);
   useEffect(() => {
     if (kickedOff.current) return;
+    if (replyBrokeOff(initialMessages)) {
+      kickedOff.current = true;
+      void regenerate();
+      return;
+    }
     const trigger: ChatTrigger | null =
       startWith ??
       (kickoff && initialMessages.length === 0 ? { kind: "kickoff" } : null);
     if (!trigger) return;
     kickedOff.current = true;
     sendMessage({ parts: [{ type: "data-trigger", data: trigger }] });
-  }, [kickoff, startWith, initialMessages.length, sendMessage]);
+  }, [kickoff, startWith, initialMessages, sendMessage, regenerate]);
 
   // After a failed turn: an answer the server has not taken yet (an approval
   // or the browser's location) is sent again as it is; otherwise the last

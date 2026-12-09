@@ -15,7 +15,7 @@ import type { Container } from "@/container";
 import { DomainError, NotFoundError } from "@/domain/errors";
 import { CHAT_MODEL_ID } from "@/lib/constants";
 import { isAiConfigured } from "@/lib/ai-models";
-import { isHiddenMessage } from "@/lib/chat-parts";
+import { isHiddenMessage, withoutEmptyReplies } from "@/lib/chat-parts";
 import { SETUP_CLIENT_TOOLS, type SetupUIMessage } from "@/lib/setup-chat";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { buildSetupChatSystemPrompt } from "@/infrastructure/ai/prompts/setup-chat-system";
@@ -83,11 +83,15 @@ export async function loadSetupConversation(
   userId: string,
 ): Promise<SetupUIMessage[]> {
   const rows = await container.setupMessageRepository.findByUser(userId);
-  return rows.map((r) => r.message as SetupUIMessage);
+  return withoutEmptyReplies(rows.map((r) => r.message as SetupUIMessage));
 }
 
 function toStored(messages: SetupUIMessage[]) {
-  return messages.map((m) => ({ id: m.id, role: m.role, message: m }));
+  return withoutEmptyReplies(messages).map((m) => ({
+    id: m.id,
+    role: m.role,
+    message: m,
+  }));
 }
 
 function countUserMessages(messages: SetupUIMessage[]): number {

@@ -102,11 +102,21 @@ describe("ChatPanel with messages from Claude Code", () => {
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 
+  it("does not ask again a prompt Claude Code is still answering", async () => {
+    renderPanel(messages.slice(0, 1));
+    await new Promise((r) => setTimeout(r, 50));
+    const chatCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => url === "/api/chronicle/entries/e1/chat");
+    expect(chatCalls).toHaveLength(0);
+  });
+
   it("loads messages written elsewhere when the window gets focus", async () => {
+    const answered = messages.slice(0, 2);
     const reload = vi.fn(
       async () =>
         [
-          ...messages,
+          ...answered,
           {
             id: "a2",
             role: "assistant",
@@ -115,7 +125,7 @@ describe("ChatPanel with messages from Claude Code", () => {
           },
         ] as UIMessage[],
     );
-    renderPanel(messages, reload);
+    renderPanel(answered, reload);
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });

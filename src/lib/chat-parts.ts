@@ -35,6 +35,26 @@ export type ChatDataParts = {
   activity: ActivityEvent;
 };
 
+/**
+ * `messages` without the empty replies a broken-off turn leaves behind (the
+ * page closed or the model failed before Dalimil said anything).
+ */
+export function withoutEmptyReplies<M extends UIMessage>(messages: M[]): M[] {
+  return messages.filter((m) => m.role !== "assistant" || m.parts.length > 0);
+}
+
+/**
+ * Whether the conversation ends with a message written in the app that
+ * Dalimil never answered: its turn broke off. A message from a tool outside
+ * the app (Claude Code) is answered there.
+ */
+export function replyBrokeOff(messages: UIMessage[]): boolean {
+  const last = messages.at(-1);
+  if (last?.role !== "user") return false;
+  const metadata = last.metadata as { source?: string } | undefined;
+  return !metadata?.source;
+}
+
 /** Whether `messages` already hold a trigger of this kind. */
 export function hasTrigger(
   messages: UIMessage[],

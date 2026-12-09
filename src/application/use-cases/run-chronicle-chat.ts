@@ -14,7 +14,7 @@ import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { listSections } from "@/lib/markdown-sections";
 import { CHAT_MODEL_ID } from "@/lib/constants";
-import { OFFER_CHOICES_TOOL } from "@/lib/chat-parts";
+import { OFFER_CHOICES_TOOL, withoutEmptyReplies } from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import {
@@ -47,11 +47,15 @@ export async function loadChronicleConversation(
   entryId: string,
 ): Promise<ChronicleUIMessage[]> {
   const rows = await container.chronicleMessageRepository.findByEntry(entryId);
-  return rows.map((r) => r.message as ChronicleUIMessage);
+  return withoutEmptyReplies(rows.map((r) => r.message as ChronicleUIMessage));
 }
 
 function toStored(messages: ChronicleUIMessage[]) {
-  return messages.map((m) => ({ id: m.id, role: m.role, message: m }));
+  return withoutEmptyReplies(messages).map((m) => ({
+    id: m.id,
+    role: m.role,
+    message: m,
+  }));
 }
 
 /** Ids of `before` that `after` no longer contains. */

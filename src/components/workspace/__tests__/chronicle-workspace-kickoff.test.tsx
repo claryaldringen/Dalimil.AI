@@ -111,6 +111,20 @@ describe("ChronicleWorkspace", () => {
     expect(chatBodies()).toHaveLength(0);
   });
 
+  it("asks again for the reply that never came", async () => {
+    render(
+      <ChronicleWorkspace
+        initialEntry={entry}
+        initialMessages={[
+          ...movedIn,
+          { id: "u2", role: "user", parts: [{ type: "text", text: "Díky" }] },
+        ]}
+      />,
+    );
+    await waitFor(() => expect(chatBodies()).toHaveLength(1));
+    expect(chatBodies()[0].message.id).toBe("u2");
+  });
+
   it("tells Dalimil when the website has been read", async () => {
     websiteStatus = "completed";
     render(

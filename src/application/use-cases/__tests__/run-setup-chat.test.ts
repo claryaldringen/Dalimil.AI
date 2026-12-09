@@ -72,8 +72,12 @@ vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
 }));
 
 const { startNewChronicleDraft } = await import("../start-new-chronicle-draft");
-const { runSetupChat, SetupLimitError, AiNotConfiguredError } =
-  await import("../run-setup-chat");
+const {
+  runSetupChat,
+  loadSetupConversation,
+  SetupLimitError,
+  AiNotConfiguredError,
+} = await import("../run-setup-chat");
 
 const KALISTE = {
   ico: "00248363",
@@ -239,6 +243,29 @@ describe("runSetupChat", () => {
     );
     await vi.waitFor(() => expect(stored()).toHaveLength(2));
     expect(stored()[1].role).toBe("assistant");
+  });
+
+  it("keeps no empty reply when the turn breaks off", async () => {
+    script = [
+      () => {
+        throw new Error("The simulated model call was aborted.");
+      },
+    ];
+    const { container, stored } = fakeContainer({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await drain(await runSetupChat(container, input(kickoff)));
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stored()).toEqual([kickoff]);
+  });
+
+  it("leaves out empty replies saved before", async () => {
+    const { container } = fakeContainer({
+      stored: [kickoff, { id: "a0", role: "assistant", parts: [] }],
+    });
+
+    expect(await loadSetupConversation(container, "user-1")).toEqual([kickoff]);
   });
 
   it("stops at the confirmation button and continues after approval", async () => {
