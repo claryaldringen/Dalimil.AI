@@ -44,6 +44,14 @@ function outlineBlock(outline: string[]): string {
     : "CURRENT CHAPTERS: none yet.";
 }
 
+function writeWhat(input: WriteChapterInput): string {
+  const level = input.level ?? 1;
+  const heading = `${"#".repeat(level)} ${input.chapter}`;
+  return level === 1
+    ? `Write the chapter "${heading}" with its subchapters (## …). Output only Markdown that starts with "${heading}".`
+    : `Write the section "${heading}" (a part of its chapter). Output only Markdown that starts with "${heading}".`;
+}
+
 export function buildChapterMessages(input: WriteChapterInput): ModelMessage[] {
   const wishes = input.instructions?.trim()
     ? `\n\nUser's wishes: ${input.instructions.trim()}`
@@ -53,7 +61,7 @@ export function buildChapterMessages(input: WriteChapterInput): ModelMessage[] {
 CURRENT TEXT OF THE CHRONICLE:
 ${input.currentText.trim() || "(empty)"}
 
-Write the chapter "# ${input.chapter}" with its subchapters (## …). Output only Markdown that starts with "# ${input.chapter}". Follow the guide; use only facts from the materials; leave out what has no material. Do not repeat what other chapters already say.${wishes}`;
+${writeWhat(input)} Follow the guide; use only facts from the materials; leave out what has no material. Do not repeat what other chapters already say.${wishes}`;
   return prefixMessages(input, task);
 }
 

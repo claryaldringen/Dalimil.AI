@@ -47,6 +47,8 @@ export interface WriteChapterInput extends WritingPrefix {
   currentText: string;
   /** Heading of the chapter to write, without "#". */
   chapter: string;
+  /** Heading level of the chapter (2 for a subchapter); default 1. */
+  level?: number;
   /** The user's wishes, in Czech. */
   instructions?: string;
 }

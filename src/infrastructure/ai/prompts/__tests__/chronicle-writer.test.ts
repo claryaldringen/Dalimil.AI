@@ -31,6 +31,21 @@ describe("chronicle writer messages", () => {
     expect(task.text).not.toContain("[a] 2025-03-01");
   });
 
+  it("writes a subchapter under its own heading, with the user's wishes", () => {
+    const msgs = buildChapterMessages({
+      ...prefix,
+      outline: ["# Úvod", "## Události v Česku"],
+      currentText: "# Úvod\n\n## Události v Česku\n\nVolby.",
+      chapter: "Události v Česku",
+      level: 2,
+      instructions: "Doplň celostátní události roku.",
+    });
+    const task = parts(msgs[1])[1].text;
+    expect(task).toContain('starts with "## Události v Česku"');
+    expect(task).not.toContain('"# Události v Česku"');
+    expect(task).toContain("Doplň celostátní události roku.");
+  });
+
   it("keeps the cached prefix identical across chapters and the plan", () => {
     const a = buildChapterMessages({
       ...prefix,

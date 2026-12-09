@@ -126,6 +126,7 @@ describe("buildChronicleChatSystemPrompt", () => {
       template: describeTemplate(null),
     });
     expect(app).toContain("call searchMaterials with events");
+    expect(app).toContain("before you write about them");
   });
 
   it("downloads public data that is still missing, whenever it is", () => {

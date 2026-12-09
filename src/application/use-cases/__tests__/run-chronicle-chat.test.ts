@@ -119,7 +119,7 @@ function fakeContainer() {
       })),
     },
     aiService: {
-      streamSectionDraft: vi.fn(() => ({
+      streamChapter: vi.fn(() => ({
         textStream: (async function* () {})(),
         finalResult: Promise.resolve({
           content: "# Úvod\n\nObec v roce 2025 slavila 700 let.",
@@ -262,10 +262,10 @@ describe("runChronicleChat", () => {
     expect(
       (
         container as unknown as {
-          aiService: { streamSectionDraft: ReturnType<typeof vi.fn> };
+          aiService: { streamChapter: ReturnType<typeof vi.fn> };
         }
-      ).aiService.streamSectionDraft,
-    ).toHaveBeenCalledWith("mock:model", expect.anything());
+      ).aiService.streamChapter.mock.calls[0][0],
+    ).toBe("mock:model");
 
     // The whole conversation was persisted: user message + assistant answer.
     await vi.waitFor(() => expect(getStored()).toHaveLength(2));

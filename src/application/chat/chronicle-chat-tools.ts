@@ -26,6 +26,7 @@ import {
   loadYearMaterials,
 } from "@/application/chronicle/materials";
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
+import { draftSection } from "@/application/chronicle/write-section";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
 import {
   listMaterials,
@@ -598,7 +599,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     writeSection: tool({
       description:
-        "Has the chronicle writer rewrite one section, or write a new one at the end when the heading does not exist. Pass what should change and any new facts; the writer sees the current text of the section. Use for edits the user asked for.",
+        "Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for.",
       inputSchema: z.object({
         heading: z
           .string()
@@ -611,49 +612,20 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         facts: z
           .array(z.string())
           .optional()
-          .describe("New facts the section must contain, one per item."),
+          .describe(
+            "Facts the user told you that the section must contain, one per item.",
+          ),
       }),
-      execute: async ({ heading, instructions, facts }) => {
+      execute: async ({ heading, instructions, facts }, { abortSignal }) => {
         try {
-          const current = await loadContent(ctx);
-          const existing = getSection(current, heading);
-          const level =
-            listSections(current).find(
-              (s) => s.heading.toLowerCase() === heading.toLowerCase(),
-            )?.level ?? 1;
-
-          const { finalResult } = c.aiService.streamSectionDraft(
-            ctx.writingModelId,
-            {
-              municipalityName: ctx.municipalityName,
-              year: ctx.year,
-              period: ctx.period,
-              sectionName: heading,
-              sectionDescription: `Section "${heading}" of the chronicle.`,
-              items: (facts ?? []).map((fact) => ({
-                title: fact,
-                content: null,
-                type: "fact",
-                date: null,
-                category: null,
-              })),
-              municipalityContext: ctx.municipalityContext,
-              styleReference: ctx.styleReference,
-              instructions: existing
-                ? `${instructions}\n\nCurrent text of the section:\n${existing}`
-                : instructions,
-            },
-          );
-          const generated = (await finalResult).content.trim();
-          if (!generated) {
-            return {
-              ok: false as const,
-              error: "The writer returned no text.",
-            };
-          }
-          const section = /^#{1,6}\s/.test(generated)
-            ? generated
-            : `${"#".repeat(level)} ${heading}\n\n${generated}`;
+          const section = await draftSection(c, {
+            entryId: ctx.entryId,
+            municipalityId: ctx.municipalityId,
+            heading,
+            instructions,
+            facts,
+            abortSignal,
+          });
 
           // Re-read: the user may have edited elsewhere while the writer ran.
           const fresh = await loadContent(ctx);
@@ -665,6 +637,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           return {
             ok: true as const,
             action: replaced === null ? "appended" : "replaced",
+            text: section,
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
