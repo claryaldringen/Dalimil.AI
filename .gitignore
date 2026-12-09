@@ -43,3 +43,6 @@ next-env.d.ts
 
 # simulated models (development)
 /.dev-model/
+
+# files users upload (local storage in development)
+/.uploads/
