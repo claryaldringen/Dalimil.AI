@@ -111,6 +111,21 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("sourceUrl");
   });
 
+  it("talks with the user about the year, not about the materials", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain(
+      "Talk with the user about the municipality's year and the chronicle, not about your materials",
+    );
+    expect(CHRONICLE_WORKFLOW).toContain(
+      "Talk with the user about the municipality's year and the chronicle, not about your materials",
+    );
+    expect(app).not.toContain("what you found and what is missing");
+    expect(app).not.toContain("because there were no materials");
+  });
+
   it("looks after the materials itself and leaves the user out of it", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,

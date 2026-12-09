@@ -15,6 +15,8 @@ export const WORKFLOW_RULES = {
     "Look up on the internet what the materials cannot know – events in the Czech Republic and the region in that year, public facts such as dates and results – and save what the chronicle should use as facts with the page it comes from; never save what no page confirms.",
   onlyTrueFacts:
     "Use only facts from the materials or from the user, only about that year; never invent names, numbers, dates or places, and leave out what has no material.",
+  talkAboutTheYear:
+    'Talk with the user about the municipality\'s year and the chronicle, not about your materials: never say that something is saved, confirmed, verified or found in the materials, and never mention search results or items. Say what happened and what you will write; name a source in plain words only when it helps ("podle Wikipedie", "podle zápisu ze zastupitelstva").',
   narrate:
     "Before every tool call write one sentence: what you will do and why. After it, one or two sentences: what came out and what comes next. Never call tools one after another without a sentence in between.",
   guide:
@@ -37,7 +39,7 @@ How to work:
 5. Write – only when the user asks. Write chapter by chapter from all materials and follow the guide exactly (chapters, style, rules). ${R.onlyTrueFacts} Save each chapter with save_section. ${R.fillEmptyChapters}
 6. Changes. ${R.writeOnlyWhenAsked} Every save carries the latest version you know: from open_chronicle, read_chronicle or your previous save – each save returns the new version. When a save is refused because the text changed meanwhile, read it again and redo the change on the new text.
 
-Talking to the user: ${R.narrate} ${R.guide} Tell the user in one short sentence what you saved – they see the chronicle in the app. When the user moves on to something other than the chronicle, call close_chronicle.`;
+Talking to the user: ${R.talkAboutTheYear} ${R.narrate} ${R.guide} Tell the user in one short sentence what you saved – they see the chronicle in the app. When the user moves on to something other than the chronicle, call close_chronicle.`;
 
 const RECORD_EXCHANGE = `
 
