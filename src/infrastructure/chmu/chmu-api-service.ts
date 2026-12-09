@@ -71,16 +71,31 @@ export class ChmuApiServiceImpl implements ChmuService {
     return res.json() as Promise<T>;
   }
 
+  private async fetchText(url: string): Promise<string> {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { "User-Agent": "DalimilAI/1.0 (obecni-kronika)" },
+    });
+    if (!res.ok) {
+      throw new Error(`CHMU API error: ${res.status} for ${url}`);
+    }
+    return res.text();
+  }
+
   async fetchMeteoStations(): Promise<MeteoStation[]> {
     if (this.meteoStationsCache) return this.meteoStationsCache;
 
-    // Find latest metadata file — use yesterday's date as today's may not exist yet
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    const dateStr = d.toISOString().slice(0, 10).replace(/-/g, "");
-    const url = `${BASE_URL}/meteorology/climate/recent/metadata/meta1-${dateStr}.json`;
+    // ČHMÚ publishes the station list a few days late: take the newest
+    // file its directory lists.
+    const dir = `${BASE_URL}/meteorology/climate/recent/metadata/`;
+    const listing = await this.fetchText(dir);
+    const newest = [...listing.matchAll(/meta1-(\d{8})\.json/g)]
+      .map((m) => m[0])
+      .sort()
+      .at(-1);
+    if (!newest) throw new Error(`CHMU API: no station list in ${dir}`);
 
-    const data = await this.fetchJson<ChmuResponse>(url);
+    const data = await this.fetchJson<ChmuResponse>(dir + newest);
     // header: WSI,GH_ID,FULL_NAME,GEOGR1,GEOGR2,ELEVATION,BEGIN_DATE
     const stations: MeteoStation[] = data.data.data.values.map((row) => ({
       id: row[0] as string,

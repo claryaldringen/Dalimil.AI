@@ -5,6 +5,22 @@ import { ChmuApiServiceImpl } from "./chmu-api-service";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
+/** The directory listing of ČHMÚ's meteo metadata, newest file last. */
+const METADATA_LISTING = `<html><body>
+<a href="../">../</a>
+<a href="12/">12/</a>
+<a href="meta1-20261205.json">meta1-20261205.json</a>
+<a href="meta1-20261206.json">meta1-20261206.json</a>
+<a href="meta2-20261207.json">meta2-20261207.json</a>
+</body></html>`;
+
+function mockMetadataListing() {
+  mockFetch.mockResolvedValueOnce({
+    ok: true,
+    text: async () => METADATA_LISTING,
+  });
+}
+
 describe("ChmuApiServiceImpl", () => {
   let service: ChmuApiServiceImpl;
 
@@ -15,6 +31,7 @@ describe("ChmuApiServiceImpl", () => {
 
   describe("parseMeteoStations", () => {
     it("parses CHMU meteo station metadata format", async () => {
+      mockMetadataListing();
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -50,6 +67,20 @@ describe("ChmuApiServiceImpl", () => {
         beginDate: "1863-10-01T00:00:00Z",
       });
     });
+  });
+
+  it("reads the stations from the newest list ČHMÚ has published", async () => {
+    mockMetadataListing();
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ data: { data: { header: "", values: [] } } }),
+    });
+
+    await service.fetchMeteoStations();
+
+    expect(mockFetch.mock.calls[1][0]).toBe(
+      "https://opendata.chmi.cz/meteorology/climate/recent/metadata/meta1-20261206.json",
+    );
   });
 
   describe("parseHydroStations", () => {
@@ -218,6 +249,7 @@ describe("ChmuApiServiceImpl", () => {
 
   describe("findMeteoStations", () => {
     it("matches station name by query substring", async () => {
+      mockMetadataListing();
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({

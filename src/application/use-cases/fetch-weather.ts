@@ -8,7 +8,7 @@ import type {
   WeatherObservation,
   MeteoStation,
 } from "@/domain/services/chmu-service";
-import type { KnowledgeItem } from "@/domain/entities";
+import type { KnowledgeItem, MunicipalitySource } from "@/domain/entities";
 
 interface FetchWeatherDeps {
   municipalityRepository: MunicipalityRepository;
@@ -98,7 +98,60 @@ async function findClimateStation(
 
 /** Shown to the user (and Dalimil) when the weather cannot be fetched. */
 const NO_WEATHER_STATION =
-  "Obec nemá vybranou meteorologickou stanici ČHMÚ. Vyberte ji na stránce obce v části Údaje o obci a psaní.";
+  "K obci se nepodařilo najít meteorologickou stanici ČHMÚ, počasí proto chybí.";
+
+/**
+ * The municipality's weather station: the chosen one, or else the nearest
+ * one, which is saved as the municipality's choice.
+ */
+async function weatherStation(
+  deps: FetchWeatherDeps,
+  municipality: { id: string; context?: unknown },
+): Promise<{
+  source: MunicipalitySource;
+  config: { stationId: string; stationName?: string };
+}> {
+  const source =
+    await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
+      municipality.id,
+      "chmu_weather",
+    );
+  const config = source?.config as
+    | { stationId?: string; stationName?: string }
+    | undefined;
+  if (source && config?.stationId) {
+    return {
+      source,
+      config: { stationId: config.stationId, stationName: config.stationName },
+    };
+  }
+  if (source) throw new Error(NO_WEATHER_STATION);
+
+  const { lat, lon } = (municipality.context ?? {}) as {
+    lat?: number;
+    lon?: number;
+  };
+  if (lat == null || lon == null) throw new Error(NO_WEATHER_STATION);
+  const nearest = await deps.chmuService
+    .findNearestMeteoStation(lat, lon)
+    .catch((e: unknown) => {
+      console.error("[weather] nearest station lookup failed:", e);
+      return null;
+    });
+  if (!nearest) throw new Error(NO_WEATHER_STATION);
+
+  const chosen = { stationId: nearest.id, stationName: nearest.name };
+  const created = await deps.municipalitySourceRepository.create({
+    municipalityId: municipality.id,
+    adapterId: "chmu_weather",
+    enabled: true,
+    config: chosen,
+    schedule: null,
+    lastFetchAt: null,
+    lastError: null,
+  });
+  return { source: created, config: chosen };
+}
 
 export async function fetchWeather(
   deps: FetchWeatherDeps,
@@ -110,16 +163,7 @@ export async function fetchWeather(
     await deps.municipalityRepository.findById(municipalityId);
   if (!municipality) throw new Error("Municipality not found");
 
-  // Get weather source config
-  const source =
-    await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
-      municipalityId,
-      "chmu_weather",
-    );
-  const config = source?.config as
-    | { stationId?: string; stationName?: string }
-    | undefined;
-  if (!source || !config?.stationId) throw new Error(NO_WEATHER_STATION);
+  const { source, config } = await weatherStation(deps, municipality);
 
   // Find a user to attribute items to
   const users = await deps.userRepository.findByMunicipality(municipalityId);
