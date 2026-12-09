@@ -9,6 +9,8 @@ export const SEARCH_MATERIALS_LIMIT = 12;
 const HIT_CONTENT_CHARS = 500;
 
 export interface MaterialHit {
+  /** To remove the item when it is a wrong fact (removeFacts). */
+  id: string;
   title: string;
   content: string;
   /** YYYY-MM-DD, or null when the item has no date. */
@@ -76,6 +78,7 @@ export function searchMaterials(
   return {
     total: scored.length,
     hits: scored.slice(0, limit).map(({ item }) => ({
+      id: item.id,
       title: item.title,
       content: (item.content ?? "").slice(0, HIT_CONTENT_CHARS),
       date: formatDate(item.date),

@@ -88,6 +88,7 @@ export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
         return {
           success: true as const,
           created: created.length,
+          ids: created.map((item) => item.id),
         };
       } catch (error) {
         return {

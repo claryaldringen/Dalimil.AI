@@ -4,7 +4,9 @@ import { createSaveKnowledgeItemsTool } from "../save-knowledge-items-tool";
 import type { ToolContext } from "../index";
 
 function setup() {
-  const createMany = vi.fn(async (items: unknown[]) => items);
+  const createMany = vi.fn(async (items: object[]) =>
+    items.map((item, n) => ({ ...item, id: `k${n + 1}` })),
+  );
   const ctx = {
     municipalityId: "m1",
     userId: "u1",
@@ -38,6 +40,20 @@ describe("saveFacts", () => {
       sourceUrl: "https://cs.wikipedia.org/wiki/2024",
       tags: ["web"],
     });
+  });
+
+  it("returns the ids of the saved facts, to remove one that proves wrong", async () => {
+    const { tool } = setup();
+    const result = await tool.execute!(
+      {
+        items: [
+          { title: "A", content: "a", type: "fact", category: "ostatni" },
+          { title: "B", content: "b", type: "fact", category: "ostatni" },
+        ],
+      },
+      options,
+    );
+    expect(result).toEqual({ success: true, created: 2, ids: ["k1", "k2"] });
   });
 
   it("saves what the user said as theirs", async () => {

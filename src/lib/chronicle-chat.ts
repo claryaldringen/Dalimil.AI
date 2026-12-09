@@ -63,6 +63,10 @@ export const CHAT_TOOL_LABELS: Record<
     done: "Veřejná data stažena",
   },
   saveFacts: { running: "Ukládám informace…", done: "Informace uloženy" },
+  removeFacts: {
+    running: "Odstraňuji chybné údaje…",
+    done: "Chybné údaje odstraněny",
+  },
   webSearch: {
     running: "Hledám na internetu…",
     done: "Hledáno na internetu",

@@ -64,12 +64,14 @@ describe("searchMaterials", () => {
     const result = searchMaterials(
       [
         item({
+          id: "k-web",
           title: "Revitalizace intravilánu",
           date: new Date(2024, 1, 19),
           sourceType: "crawl",
           sourceUrl: "https://www.obec-racice.cz/obec/dotace/",
         }),
         item({
+          id: "k-file",
           title: "Zasedání – revitalizace",
           sourceType: "upload",
           metadata: { fileName: "Kronika2024.pdf" },
@@ -79,12 +81,14 @@ describe("searchMaterials", () => {
     );
     expect(result.hits).toEqual([
       {
+        id: "k-web",
         title: "Revitalizace intravilánu",
         content: "",
         date: "2024-02-19",
         source: "web obce – www.obec-racice.cz/obec/dotace/",
       },
       {
+        id: "k-file",
         title: "Zasedání – revitalizace",
         content: "",
         date: null,

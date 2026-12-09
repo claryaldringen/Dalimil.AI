@@ -28,6 +28,7 @@ import {
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
 import { searchMaterials } from "@/application/chronicle/search-materials";
+import { removeFacts } from "@/application/chronicle/remove-facts";
 import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
 import {
   saveTemplateChanges,
@@ -234,6 +235,21 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           return { ok: false as const, error: errorMessage(e) };
         }
       },
+    }),
+
+    removeFacts: tool({
+      description:
+        "Removes facts that turned out wrong from the materials. A fact you found on the internet you may remove yourself (say so); a fact the user told you only when they ask or agree. Ids come from saveFacts and searchMaterials. Materials from files, the municipality's website or public data cannot be removed.",
+      inputSchema: z.object({
+        ids: z.array(z.string()).min(1).describe("Ids of the facts."),
+        userAsked: z
+          .boolean()
+          .describe(
+            "true only when the user asked to remove these facts or agreed.",
+          ),
+      }),
+      execute: async ({ ids, userAsked }) =>
+        removeFacts(c, { municipalityId: ctx.municipalityId, ids, userAsked }),
     }),
 
     searchMaterials: tool({

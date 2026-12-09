@@ -370,6 +370,7 @@ describe("tool set", () => {
         "writeChronicle",
         "searchMaterials",
         "readWebsiteDocuments",
+        "removeFacts",
       ]),
     );
   });
