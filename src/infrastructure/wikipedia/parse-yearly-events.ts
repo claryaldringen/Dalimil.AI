@@ -39,9 +39,10 @@ const MONTH_NUMBERS: Record<string, number> = {
   prosinec: 12,
 };
 
-// Matches "19. ledna", "1. února", "7.–18. února"
+// Matches "19. ledna", "1. února", "7.–18. února", "20.– 21. září". The end
+// is no \b: after "září" (a non-ASCII letter) JavaScript sees no word boundary.
 const DATE_RE =
-  /^(\d{1,2})\.(?:–\d{1,2}\.)?\s+(ledna|února|března|dubna|května|června|července|srpna|září|října|listopadu|prosince)\b/;
+  /^(\d{1,2})\.(?:\s*[–-]\s*\d{1,2}\.)?\s+(ledna|února|března|dubna|května|června|července|srpna|září|října|listopadu|prosince)(?![\p{L}])/u;
 
 // Matches "1. ledna" without month (just day number at start)
 const DAY_ONLY_RE = /^(\d{1,2})\.\s+/;
