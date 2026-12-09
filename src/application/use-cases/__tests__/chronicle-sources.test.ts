@@ -1,5 +1,63 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchPublicSources, publicSourceOf } from "../chronicle-sources";
+import {
+  fetchPublicSources,
+  findMissingPublicSources,
+  publicSourceOf,
+} from "../chronicle-sources";
+
+describe("findMissingPublicSources", () => {
+  it("misses the year's events when only the municipality's article came from Wikipedia", async () => {
+    const deps = {
+      municipalityRepository: {
+        findById: vi.fn(async () => ({ id: "m1", ico: null, cisObce: null })),
+      },
+      knowledgeItemRepository: {
+        findByMunicipality: vi.fn(async () => [
+          {
+            id: "k1",
+            title: "Poloha a charakter obce",
+            content: "Obec leží na pravém břehu Berounky v okrese Rakovník.",
+            category: "geography",
+            tags: ["poloha", "wikipedie"],
+            date: null,
+          },
+        ]),
+        delete: vi.fn(),
+      },
+    };
+    expect(await findMissingPublicSources(deps as never, "m1", 2024)).toContain(
+      "wikipedia",
+    );
+  });
+
+  it("misses this year's events when Wikipedia gave only another year's", async () => {
+    const deps = {
+      municipalityRepository: {
+        findById: vi.fn(async () => ({ id: "m1", ico: null, cisObce: null })),
+      },
+      knowledgeItemRepository: {
+        findByMunicipality: vi.fn(async () => [
+          {
+            id: "k1",
+            title: "Povodeň",
+            content:
+              "Česko zasáhla ničivá povodeň způsobená tlakovou níží Boris.",
+            category: "national",
+            tags: ["wikipedie", "republika"],
+            date: new Date(2024, 8, 13),
+          },
+        ]),
+        delete: vi.fn(),
+      },
+    };
+    expect(await findMissingPublicSources(deps as never, "m1", 2025)).toContain(
+      "wikipedia",
+    );
+    expect(
+      await findMissingPublicSources(deps as never, "m1", 2024),
+    ).not.toContain("wikipedia");
+  });
+});
 
 describe("publicSourceOf", () => {
   it("knows the year's events from Wikipedia", () => {

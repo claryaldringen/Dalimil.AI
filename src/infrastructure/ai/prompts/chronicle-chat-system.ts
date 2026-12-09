@@ -19,6 +19,8 @@ export interface ChronicleChatPromptInput {
   style: string;
   /** Headings of the current chronicle text, e.g. ["# Úvod", "## Volby"]. */
   outline: string[];
+  /** Public data sources (labels) the year has no data from yet. */
+  missingPublicData?: string[];
   municipalitySummary?: string | null;
   /** The municipality's website, read with readWebsite; null when none. */
   websiteUrl?: string | null;
@@ -49,10 +51,14 @@ export function buildChronicleChatSystemPrompt(
     ? "The municipality has no template yet: ask for an older chronicle of the municipality – the user can attach a file or give a link – and call useOlderChronicle with it. Then show its chapters and its style in a few lines. When the user has no older chronicle, say that you will use the default chapters (below) and go on with the plan; do not ask for it again in this conversation."
     : "The municipality has a template (below); keep it. Replace it only when the user asks, with useOlderChronicle and replaceExisting after asking.";
 
+  const missing = input.missingPublicData ?? [];
   const state =
-    input.outline.length > 0
+    (input.outline.length > 0
       ? `The chronicle already has text. Current outline:\n${input.outline.join("\n")}`
-      : "The chronicle is still empty.";
+      : "The chronicle is still empty.") +
+    (missing.length > 0
+      ? `\nPublic data not downloaded yet: ${missing.join(", ")}.`
+      : "");
 
   const websiteStep = input.websiteUrl
     ? `call readWebsite to read the municipality's website (${input.websiteUrl}), then readWebsiteDocuments to read this year's documents on it (council minutes, the budget, newsletters)`
@@ -93,6 +99,7 @@ The user is usually a municipal chronicler or mayor — not a technical person. 
    f. go on with the next step: the template when the municipality has none, otherwise the plan.
    When readWebsite returns finished: false, the website is still being read in the background: say so and go on. When the conversation later says the website has now been read, call readWebsiteDocuments, then getSources, and say in one or two sentences what the website added. When readWebsiteDocuments says documents are left, call it again before going on.
    The user can add files, links (extractFromUrl) and facts at any time.
+   When the current state lists public data not downloaded yet, call fetchPublicData before you plan, write or tell what happened in the year – it needs no permission and downloads only what is missing. When it brought nothing new earlier in this conversation, do not repeat it.
 3. Template. ${templateStep} When the user wants other chapters for all years, call saveTemplate with all chapters (unchanged ones by name only); for this year only, call setChapters. ${R.olderChronicleIsNoMaterial}
 4. Plan this year. Call planChronicle, present the proposed extra chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${R.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline.
 5. Writing. ${R.writeOnlyWhenAsked} Call writeChronicle only when the user asks for it. When they ask before the plan's questions are answered, say briefly what is still unknown and ask with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }; write only after the answer (on "ask" go on with the questions). Before writing say it takes a few minutes and they can watch it on the right. ${R.fillEmptyChapters} To rewrite chapters the user named, call writeChronicle with those chapters. Afterwards say in plain words which chapters were written, which stayed empty because nothing was known about them, which failed, and which were left as they were because they already had text.

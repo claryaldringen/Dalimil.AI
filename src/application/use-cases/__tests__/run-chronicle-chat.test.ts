@@ -98,6 +98,10 @@ function fakeContainer() {
   let stored: Row[] = [];
 
   const container = {
+    knowledgeItemRepository: {
+      findByMunicipality: vi.fn(async () => []),
+      delete: vi.fn(async () => {}),
+    },
     chronicleEntryRepository: {
       findById: vi.fn(async () => ({ ...entry })),
       update: vi.fn(async (_id: string, data: Partial<typeof entry>) => {
@@ -234,6 +238,11 @@ describe("runChronicleChat", () => {
     // The conversation runs on Haiku; the text is written by the
     // municipality's writing model.
     expect(languageModel).toHaveBeenCalledWith("anthropic:claude-haiku-5-5");
+    // Dalimil knows which public data are still missing (no Wikipedia
+    // events among the materials here).
+    expect(JSON.stringify(model.doStreamCalls[0].prompt)).toContain(
+      "Public data not downloaded yet: Události v ČR a ve světě (Wikipedie)",
+    );
     // Dalimil can search the internet: Anthropic runs the search itself.
     expect(model.doStreamCalls.at(-1)?.tools).toContainEqual(
       expect.objectContaining({

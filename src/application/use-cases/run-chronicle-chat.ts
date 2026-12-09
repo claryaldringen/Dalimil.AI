@@ -28,6 +28,10 @@ import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message"
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
 import {
+  findMissingPublicSources,
+  PUBLIC_SOURCE_LABELS,
+} from "@/application/use-cases/chronicle-sources";
+import {
   createTurnRegistry,
   TurnInProgressError,
 } from "@/application/chat/running-turns";
@@ -74,6 +78,28 @@ function missingIds(
 }
 
 const chronicleTurns = createTurnRegistry();
+
+/**
+ * The public data sources the year has nothing from yet, by their labels;
+ * an error only costs the hint.
+ */
+async function missingPublicDataLabels(
+  container: Container,
+  municipalityId: string,
+  year: number,
+): Promise<string[]> {
+  try {
+    const missing = await findMissingPublicSources(
+      container,
+      municipalityId,
+      year,
+    );
+    return missing.map((source) => PUBLIC_SOURCE_LABELS[source]);
+  } catch (e) {
+    console.error("[chronicle-chat] missing public data unknown", e);
+    return [];
+  }
+}
 
 /** Whether Dalimil is answering in this chronicle's conversation now. */
 export function isChronicleTurnRunning(entryId: string): boolean {
@@ -125,6 +151,11 @@ async function startChronicleTurn(
   );
 
   const styleReference = municipality.chronicleStyleText ?? undefined;
+  const missingPublicData = await missingPublicDataLabels(
+    container,
+    municipalityId,
+    entry.year,
+  );
   const system = buildChronicleChatSystemPrompt({
     municipalityName: municipality.name,
     year: entry.year,
@@ -136,6 +167,7 @@ async function startChronicleTurn(
     ),
     municipalitySummary: municipality.context?.summary ?? null,
     websiteUrl: municipality.websiteUrl ?? null,
+    missingPublicData,
   });
   const modelId = CHAT_MODEL_ID;
   const describeUploads = createUploadDescriber(container, municipalityId);

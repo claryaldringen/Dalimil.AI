@@ -111,6 +111,21 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("sourceUrl");
   });
 
+  it("downloads public data that is still missing, whenever it is", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      outline: ["# Úvod"],
+      template: describeTemplate(null),
+      missingPublicData: ["Události v ČR a ve světě (Wikipedie)"],
+    });
+    expect(app).toContain(
+      "Public data not downloaded yet: Události v ČR a ve světě (Wikipedie).",
+    );
+    expect(app).toContain(
+      "When the current state lists public data not downloaded yet",
+    );
+  });
+
   it("talks with the user about the year, not about the materials", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,

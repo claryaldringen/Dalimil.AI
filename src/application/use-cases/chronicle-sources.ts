@@ -164,8 +164,13 @@ export async function findMissingPublicSources(
   }
 
   const has = {
+    // The year's own events: the window above also holds the neighbouring
+    // years' ones.
     wikipedia: items.some(
-      (i) => i.tags?.includes("wikipedie") && hasContent(i, 20),
+      (i) =>
+        publicSourceOf(i) === "wikipedia" &&
+        i.date?.getFullYear() === year &&
+        hasContent(i, 20),
     ),
     weather: items.some(
       (i) =>
