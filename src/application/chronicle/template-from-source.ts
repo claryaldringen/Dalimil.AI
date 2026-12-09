@@ -10,17 +10,20 @@ import type { StyleProfileService } from "@/domain/services/style-profile-servic
 import { OLDER_CHRONICLE_DOCUMENT_TYPE } from "@/domain/entities";
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import {
+  combineTemplates,
   describeTemplate,
   saveMunicipalityTemplate,
   summarizeStyle,
   type TemplateDescription,
+  type TemplateTake,
 } from "./template";
 
 /**
  * Turns an older chronicle – a file attached in the chat or a link – into the
- * municipality's template (chapters + style), as the settings page upload
- * does. The materials already extracted from that file are removed: an older
- * chronicle is never a material for this year.
+ * municipality's template, as the settings page upload does: its chapters and
+ * style, or only one of them, as the user chose. The materials already
+ * extracted from that file are removed unless the user wants its content
+ * among the materials too.
  */
 
 export type TemplateSource = { uploadId: string } | { url: string };
@@ -47,6 +50,8 @@ export type TemplateFromSourceResult =
       template: TemplateDescription;
       style: string;
       removedMaterials: number;
+      /** Materials from the file that stay (keepMaterials). */
+      materials: number;
     }
   | { ok: false; error: string };
 
@@ -123,8 +128,13 @@ export async function createTemplateFromSource(
     municipalityId: string;
     source: TemplateSource;
     replaceExisting: boolean;
+    /** What to take from the chronicle; both by default. */
+    take?: TemplateTake;
+    /** Keep what the file gave as materials (the user wants its content). */
+    keepMaterials?: boolean;
   },
 ): Promise<TemplateFromSourceResult> {
+  const take = input.take ?? "chapters-and-style";
   // Refuse before reading the file, so no model call is spent.
   const municipality = await deps.municipalityRepository.findById(
     input.municipalityId,
@@ -151,39 +161,52 @@ export async function createTemplateFromSource(
   );
   // Saved, it would look like no template at all: Dalimil would ask for the
   // older chronicle again and then be refused with "the template exists".
-  if (describeTemplate(styleText).isDefault) {
+  if (take !== "style" && describeTemplate(styleText).isDefault) {
     return { ok: false, error: NO_CHAPTERS };
   }
+  const combined = combineTemplates(
+    municipality?.chronicleStyleText,
+    styleText,
+    take,
+  );
   const saved = await saveMunicipalityTemplate(
     deps,
     input.municipalityId,
-    styleText,
+    combined,
     input.replaceExisting,
   );
   if (!saved.ok) return { ok: false, error: TEMPLATE_EXISTS };
 
   let removedMaterials = 0;
+  let materials = 0;
   if ("uploadId" in input.source) {
     const uploadId = input.source.uploadId;
-    const items = await deps.knowledgeItemRepository.findByMunicipality(
-      input.municipalityId,
-      { sourceType: "upload" },
-    );
-    for (const item of items.filter((i) => i.sourceId === uploadId)) {
-      await deps.knowledgeItemRepository.delete(item.id);
-      removedMaterials++;
+    const items = (
+      await deps.knowledgeItemRepository.findByMunicipality(
+        input.municipalityId,
+        { sourceType: "upload" },
+      )
+    ).filter((i) => i.sourceId === uploadId);
+    if (input.keepMaterials) {
+      materials = items.length;
+    } else {
+      for (const item of items) {
+        await deps.knowledgeItemRepository.delete(item.id);
+        removedMaterials++;
+      }
     }
-    // Otherwise the file would still say it gave materials.
+    // The file says it is the template's chronicle and what it still gives.
     await deps.uploadRepository.update(uploadId, {
       documentType: OLDER_CHRONICLE_DOCUMENT_TYPE,
-      itemsCreated: 0,
+      itemsCreated: materials,
     });
   }
 
   return {
     ok: true,
     template: saved.template,
-    style: summarizeStyle(styleText),
+    style: summarizeStyle(combined),
     removedMaterials,
+    materials,
   };
 }

@@ -267,4 +267,103 @@ describe("createTemplateFromSource", () => {
       error: "Na odkazu není dokument, ze kterého by šlo číst.",
     });
   });
+
+  describe("what the user takes from the chronicle", () => {
+    const OTHER = JSON.stringify({
+      structure: {
+        sectionTree: ["Leden", "Únor", "Březen", "Duben"].map((name) => ({
+          name,
+          description: `Co se stalo v měsíci ${name}.`,
+        })),
+      },
+      style: { tone: "osobní, s humorem", person: "první osoba" },
+    });
+    const saved = (deps: ReturnType<typeof setup>) =>
+      JSON.parse(
+        (
+          deps.municipalityRepository.update.mock.calls.at(-1) as unknown as [
+            string,
+            { chronicleStyleText: string },
+          ]
+        )[1].chronicleStyleText,
+      );
+
+    it("takes only the style and keeps the municipality's chapters", async () => {
+      const deps = setup({ styleText: PROFILE_JSON, profile: OTHER });
+      const r = await createTemplateFromSource(deps as never, {
+        ...fromUpload("u1", true),
+        take: "style",
+      });
+      if (!r.ok) throw new Error(r.error);
+      expect(r.template.chapters.map((c) => c.name)).toEqual([
+        "Úvod",
+        "Samospráva",
+        "Školství",
+        "Různé",
+      ]);
+      expect(saved(deps).style).toEqual({
+        tone: "osobní, s humorem",
+        person: "první osoba",
+      });
+    });
+
+    it("takes only the chapters and keeps the municipality's style", async () => {
+      const deps = setup({ styleText: PROFILE_JSON, profile: OTHER });
+      const r = await createTemplateFromSource(deps as never, {
+        ...fromUpload("u1", true),
+        take: "chapters",
+      });
+      if (!r.ok) throw new Error(r.error);
+      expect(r.template.chapters.map((c) => c.name)).toEqual([
+        "Leden",
+        "Únor",
+        "Březen",
+        "Duben",
+      ]);
+      expect(saved(deps).style).toEqual({
+        tone: "věcný",
+        person: "třetí osoba",
+      });
+    });
+
+    it("gives a style taken without a template the default chapters", async () => {
+      const deps = setup({ profile: OTHER });
+      const r = await createTemplateFromSource(deps as never, {
+        ...fromUpload("u1"),
+        take: "style",
+      });
+      if (!r.ok) throw new Error(r.error);
+      expect(r.template.isDefault).toBe(false);
+      expect(r.template.chapters[0].name).toBe("Úvod");
+      expect(saved(deps).style.tone).toBe("osobní, s humorem");
+    });
+
+    it("takes the style of a chronicle without chapters", async () => {
+      const flat = JSON.stringify({
+        structure: { sectionTree: [{ name: "Kronika", description: "" }] },
+        style: { tone: "literární" },
+      });
+      const deps = setup({ styleText: PROFILE_JSON, profile: flat });
+      const r = await createTemplateFromSource(deps as never, {
+        ...fromUpload("u1", true),
+        take: "style",
+      });
+      expect(r.ok).toBe(true);
+      expect(saved(deps).style.tone).toBe("literární");
+    });
+
+    it("keeps the file's materials when the user wants its content too", async () => {
+      const deps = setup();
+      const r = await createTemplateFromSource(deps as never, {
+        ...fromUpload("u1"),
+        keepMaterials: true,
+      });
+      expect(r).toMatchObject({ ok: true, removedMaterials: 0, materials: 2 });
+      expect(deps.knowledgeItemRepository.delete).not.toHaveBeenCalled();
+      expect(deps.uploadRepository.update).toHaveBeenCalledWith("u1", {
+        documentType: "older_chronicle",
+        itemsCreated: 2,
+      });
+    });
+  });
 });

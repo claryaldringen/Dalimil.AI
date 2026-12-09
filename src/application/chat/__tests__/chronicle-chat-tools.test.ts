@@ -335,8 +335,29 @@ describe("useOlderChronicle tool", () => {
       }).success,
     ).toBe(false);
     expect(
-      schema.safeParse({ uploadId: "u1", replaceExisting: false }).success,
+      schema.safeParse({
+        uploadId: "u1",
+        replaceExisting: false,
+        take: "chapters-and-style",
+        keepMaterials: false,
+      }).success,
     ).toBe(true);
+  });
+
+  it("asks what to take from the chronicle and whether its content stays", () => {
+    const { tools } = setup();
+    const schema = tools.useOlderChronicle.inputSchema as unknown as {
+      safeParse: (v: unknown) => { success: boolean };
+    };
+    const base = { uploadId: "u1", replaceExisting: false };
+    expect(schema.safeParse(base).success).toBe(false);
+    expect(
+      schema.safeParse({ ...base, take: "style", keepMaterials: true }).success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({ ...base, take: "everything", keepMaterials: true })
+        .success,
+    ).toBe(false);
   });
 });
 

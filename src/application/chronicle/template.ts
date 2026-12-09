@@ -221,6 +221,44 @@ export function mergeTemplateChange(
   });
 }
 
+/** What the user takes from another chronicle for the template. */
+export type TemplateTake = "chapters-and-style" | "style" | "chapters";
+
+/** The default chapters as a stored chapter tree. */
+function defaultTree(): StoredNode[] {
+  return describeTemplate(null).chapters.map((ch) => ({
+    name: ch.name,
+    description: ch.description,
+    children: ch.children.map((c) => ({
+      name: c.name,
+      description: c.description,
+    })),
+  }));
+}
+
+/**
+ * The template after taking `take` from another chronicle's profile: its
+ * chapters, its style, or both. A style taken while the municipality has no
+ * chapters of its own comes with the default chapters, so the template is no
+ * longer the default one.
+ */
+export function combineTemplates(
+  current: string | null | undefined,
+  taken: string,
+  take: TemplateTake,
+): string {
+  if (take === "chapters-and-style") return taken;
+  const now = storedProfile(current).profile;
+  const other = storedProfile(taken).profile;
+  if (take === "chapters") {
+    return JSON.stringify({ ...other, style: now.style });
+  }
+  const structure = describeTemplate(current ?? null).isDefault
+    ? { sectionTree: defaultTree() }
+    : now.structure;
+  return JSON.stringify({ ...now, structure, style: other.style ?? {} });
+}
+
 /** Saves a change of the template made in the app's chat. */
 export async function saveTemplateChanges(
   deps: {

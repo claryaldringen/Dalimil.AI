@@ -419,7 +419,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     useOlderChronicle: tool({
       description:
-        "Turns an older chronicle of the municipality – a file the user attached (uploadId) or a link (url) – into the municipality's template: its chapters and its style. Removes what was extracted from that file as materials, because an older chronicle is not a material for this year. Takes a minute or two.",
+        "Takes the municipality's template from a chronicle – a file the user attached (uploadId) or a link (url), the municipality's older chronicle or another one whose style the user likes: its chapters, its style or both, as the user chose. A file's content stays among the materials only with keepMaterials (the user wants its facts too, e.g. a chronicle of this very year). Ask the user both before you call it. Takes a minute or two.",
       inputSchema: z
         .object({
           uploadId: z
@@ -432,16 +432,32 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             .describe(
               "true only after the user agreed to replace the existing template.",
             ),
+          take: z
+            .enum(["chapters-and-style", "style", "chapters"])
+            .describe("What the user wants from this chronicle."),
+          keepMaterials: z
+            .boolean()
+            .describe(
+              "true when the user wants the file's content among the materials too; false for a link.",
+            ),
         })
         .refine((v) => Boolean(v.uploadId) !== Boolean(v.url), {
           message: "Give either uploadId or url.",
         }),
-      execute: async ({ uploadId, url, replaceExisting }) => {
+      execute: async ({
+        uploadId,
+        url,
+        replaceExisting,
+        take,
+        keepMaterials,
+      }) => {
         try {
           const result = await createTemplateFromSource(c, {
             municipalityId: ctx.municipalityId,
             source: uploadId ? { uploadId } : { url: url! },
             replaceExisting,
+            take,
+            keepMaterials,
           });
           if (!result.ok) return result;
           return {
@@ -452,6 +468,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             })),
             style: result.style,
             removedMaterials: result.removedMaterials,
+            materials: result.materials,
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
