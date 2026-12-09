@@ -311,6 +311,52 @@ describe("getSources tool", () => {
   });
 });
 
+describe("searchMaterials tool", () => {
+  it("finds the year's materials that mention the words", async () => {
+    const item = (title: string, year = 2025) => ({
+      id: title,
+      title,
+      content: null,
+      type: "event",
+      category: null,
+      sourceType: "crawl",
+      sourceUrl: "https://obec.cz/dotace/",
+      metadata: {},
+      tags: [],
+      date: new Date(year, 5, 1),
+    });
+    const { tools, written } = setup(INITIAL, undefined, [
+      item("Dětské hřiště v tábořišti"),
+      item("Pouť na návsi"),
+      item("Hřiště z minulých let", 2019),
+    ]);
+    const result = await tools.searchMaterials.execute!(
+      { query: "hřiště" },
+      callOptions,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      total: 1,
+      hits: [
+        {
+          title: "Dětské hřiště v tábořišti",
+          date: "2025-06-01",
+          source: "web obce – obec.cz/dotace/",
+        },
+      ],
+    });
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-activity",
+        data: {
+          toolCallId: "t1",
+          item: { label: "„hřiště“", state: "done", note: "1 položka" },
+        },
+      }),
+    );
+  });
+});
+
 describe("tool set", () => {
   it("offers no generateChronicle tool", () => {
     const { tools } = setup();

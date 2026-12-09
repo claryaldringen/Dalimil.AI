@@ -92,6 +92,16 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).not.toContain("generateChronicle");
   });
 
+  it("searches the materials before asking the user", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain(
+      "Before asking the user about something, call searchMaterials",
+    );
+  });
+
   it("says the chronicle is empty when it has no text", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,

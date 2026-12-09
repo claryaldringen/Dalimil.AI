@@ -64,6 +64,10 @@ export const CHAT_TOOL_LABELS: Record<
     done: "Stránka zpracována",
   },
   readUpload: { running: "Čtu soubor…", done: "Soubor přečten" },
+  searchMaterials: {
+    running: "Hledám v podkladech…",
+    done: "Prohledáno v podkladech",
+  },
   readChronicle: { running: "Čtu kroniku…", done: "Kronika přečtena" },
   useOlderChronicle: {
     running: "Čtu starší kroniku…",

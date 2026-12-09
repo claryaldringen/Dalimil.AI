@@ -6,14 +6,16 @@
 const GAP = "\n\n…\n\n";
 const MIN_TERM_LENGTH = 3;
 
-function normalize(text: string): string {
+/** Lower case without accents, for matching Czech words. */
+export function normalize(text: string): string {
   return text
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "");
 }
 
-function termsOf(query: string): string[] {
+/** The distinct words of a query worth looking for, normalized. */
+export function termsOf(query: string): string[] {
   return [
     ...new Set(
       normalize(query)

@@ -27,6 +27,7 @@ import {
 } from "@/application/chronicle/materials";
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
+import { searchMaterials } from "@/application/chronicle/search-materials";
 import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
 import {
   saveTemplateChanges,
@@ -231,6 +232,36 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
         }
+      },
+    }),
+
+    searchMaterials: tool({
+      description:
+        "Searches this year's materials (podklady) for words – a name, a place, an event – and returns the matching items with their date and source. Search here before asking the user about something the materials may already say.",
+      inputSchema: z.object({
+        query: z
+          .string()
+          .describe('Words to look for, e.g. "hřiště tábořiště".'),
+      }),
+      execute: async ({ query }, { toolCallId }) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
+        const items = await loadYearMaterials(c, ctx.municipalityId, ctx.year);
+        const result = searchMaterials(items, query);
+        activity.report({
+          label: `„${query}“`,
+          state: "done",
+          note: result.total ? itemCount(result.total) : "nic nenalezeno",
+        });
+        return { ok: true as const, ...result, activity: activity.items() };
+      },
+      // The search trail is for the user; the model needs the items.
+      toModelOutput: ({ output }) => {
+        const { activity: _activity, ...rest } = output as Record<
+          string,
+          unknown
+        >;
+        void _activity;
+        return { type: "json", value: rest as never };
       },
     }),
 
