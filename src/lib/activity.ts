@@ -44,8 +44,38 @@ export function czechPlural(
   return `${n} ${many}`;
 }
 
-/** The activity a tool's output carries, if any. */
+type WebSearchResult = {
+  type: "web_search_result";
+  url: string;
+  title: string | null;
+};
+
+function isWebSearchResult(value: unknown): value is WebSearchResult {
+  const r = value as Partial<WebSearchResult> | null;
+  return r?.type === "web_search_result" && typeof r.url === "string";
+}
+
+/** The site of a link, for a short label: "cs.wikipedia.org". */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The activity a tool's output carries, if any: our tools list it as
+ * `activity`, the provider's web search returns the pages it found.
+ */
 export function activityOf(output: unknown): ActivityItem[] {
+  if (Array.isArray(output)) {
+    return output.filter(isWebSearchResult).map((r) => ({
+      label: r.title || hostOf(r.url),
+      href: r.url,
+      state: "done" as const,
+    }));
+  }
   const activity = (output as { activity?: unknown } | null | undefined)
     ?.activity;
   return Array.isArray(activity) ? (activity as ActivityItem[]) : [];

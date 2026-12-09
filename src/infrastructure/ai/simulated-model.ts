@@ -29,16 +29,32 @@ export interface SimulatedRequest {
   createdAt: string;
   /** The prompt as the API would get it; file data is replaced by `path`. */
   prompt: unknown;
-  tools: { name: string; description?: string; inputSchema: unknown }[];
+  /** The app's tools; a tool the provider runs (web search) has its id. */
+  tools: {
+    name: string;
+    description?: string;
+    provider?: string;
+    inputSchema: unknown;
+  }[];
   toolChoice: unknown;
   responseFormat: unknown;
   maxOutputTokens?: number;
 }
 
+/** A web search the model ran itself (the provider's web search tool). */
+export interface SimulatedWebSearch {
+  query: string;
+  results: { url: string; title: string; pageAge?: string | null }[];
+}
+
 export interface SimulatedResponse {
   text?: string;
   toolCalls?: { toolName: string; input: unknown }[];
+  /** Searches run before the text, as the provider runs them in one answer. */
+  webSearches?: SimulatedWebSearch[];
 }
+
+const WEB_SEARCH_TOOL_ID = "anthropic.web_search_20250305";
 
 export function shouldSimulateModels(env: {
   SIMULATE_MODELS?: string;
@@ -160,7 +176,7 @@ export function createSimulatedModel(
               description: t.description,
               inputSchema: t.inputSchema,
             }
-          : { name: t.name, inputSchema: null },
+          : { name: t.name, provider: t.id, inputSchema: null },
       ),
       toolChoice: call.toolChoice ?? null,
       responseFormat: call.responseFormat ?? null,
@@ -202,11 +218,39 @@ export function createSimulatedModel(
   function toContent(
     id: string,
     response: SimulatedResponse,
+    tools: LanguageModelV3CallOptions["tools"],
   ): {
     content: LanguageModelV3Content[];
     finishReason: LanguageModelV3FinishReason;
   } {
     const content: LanguageModelV3Content[] = [];
+    const webSearchTool =
+      tools?.find((t) => t.type === "provider" && t.id === WEB_SEARCH_TOOL_ID)
+        ?.name ?? "webSearch";
+    (response.webSearches ?? []).forEach((search, n) => {
+      const toolCallId = `srvtoolu_${id}_${n}`;
+      content.push(
+        {
+          type: "tool-call",
+          toolCallId,
+          toolName: webSearchTool,
+          input: JSON.stringify({ query: search.query }),
+          providerExecuted: true,
+        },
+        {
+          type: "tool-result",
+          toolCallId,
+          toolName: webSearchTool,
+          result: search.results.map((r) => ({
+            type: "web_search_result",
+            url: r.url,
+            title: r.title,
+            pageAge: r.pageAge ?? null,
+            encryptedContent: "",
+          })),
+        },
+      );
+    });
     if (response.text) content.push({ type: "text", text: response.text });
     (response.toolCalls ?? []).forEach((call, n) => {
       content.push({
@@ -233,11 +277,15 @@ export function createSimulatedModel(
     supportedUrls: {},
     async doGenerate(call) {
       const { id, response } = await ask(call);
-      return { ...toContent(id, response), usage: ZERO_USAGE, warnings: [] };
+      return {
+        ...toContent(id, response, call.tools),
+        usage: ZERO_USAGE,
+        warnings: [],
+      };
     },
     async doStream(call) {
       const { id, response } = await ask(call);
-      const { content, finishReason } = toContent(id, response);
+      const { content, finishReason } = toContent(id, response, call.tools);
       const parts: LanguageModelV3StreamPart[] = [
         { type: "stream-start", warnings: [] },
       ];

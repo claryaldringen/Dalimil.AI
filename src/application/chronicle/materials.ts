@@ -22,6 +22,7 @@ export const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
   manual: "od uživatele",
   question: "odpověď uživatele",
   external: "Claude Code",
+  web: "z internetu",
 };
 
 export async function loadYearMaterials(

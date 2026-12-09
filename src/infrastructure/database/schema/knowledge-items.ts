@@ -37,7 +37,7 @@ export const knowledgeItems = pgTable(
       .default("event"),
     category: text("category"),
     sourceType: text("source_type", {
-      enum: ["crawl", "upload", "api", "manual", "question", "external"],
+      enum: ["crawl", "upload", "api", "manual", "question", "external", "web"],
     })
       .notNull()
       .default("manual"),

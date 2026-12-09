@@ -14,6 +14,7 @@ export const KNOWLEDGE_SOURCE_TYPES = [
   "manual",
   "question",
   "external",
+  "web",
 ] as const;
 
 export const KNOWLEDGE_ITEM_TYPE_LABELS: Record<
@@ -38,4 +39,5 @@ export const KNOWLEDGE_SOURCE_TYPE_LABELS: Record<
   manual: "Ruční zadání",
   question: "Odpověď kronikáře",
   external: "Claude Code",
+  web: "Z internetu",
 };

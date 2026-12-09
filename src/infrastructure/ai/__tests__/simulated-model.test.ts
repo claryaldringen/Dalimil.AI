@@ -10,6 +10,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { generateText, Output, streamText, tool } from "ai";
 import { z } from "zod";
+import { anthropic } from "@ai-sdk/anthropic";
 import {
   createSimulatedModel,
   shouldSimulateModels,
@@ -97,6 +98,54 @@ describe("simulated model", () => {
       toolName: "saveFacts",
       input: { fact: "Nová škola" },
     });
+  });
+
+  it("answers with web searches the model ran itself", async () => {
+    const result = streamText({
+      model: model(),
+      tools: { webSearch: anthropic.tools.webSearch_20250305({ maxUses: 3 }) },
+      prompt: "Co se stalo v Česku v roce 2024?",
+    });
+    const request = await answer({
+      webSearches: [
+        {
+          query: "události Česko 2024",
+          results: [
+            { url: "https://cs.wikipedia.org/wiki/2024", title: "2024" },
+          ],
+        },
+      ],
+      text: "Česko vyhrálo mistrovství světa v hokeji.",
+    });
+    expect(request.tools).toEqual([
+      {
+        name: "webSearch",
+        provider: "anthropic.web_search_20250305",
+        inputSchema: null,
+      },
+    ]);
+    const content = await result.content;
+    expect(content.map((p) => p.type)).toEqual([
+      "tool-call",
+      "tool-result",
+      "text",
+    ]);
+    expect(content[0]).toMatchObject({
+      toolName: "webSearch",
+      input: { query: "události Česko 2024" },
+      providerExecuted: true,
+    });
+    expect(content[1]).toMatchObject({
+      toolName: "webSearch",
+      output: [
+        {
+          type: "web_search_result",
+          url: "https://cs.wikipedia.org/wiki/2024",
+          title: "2024",
+        },
+      ],
+    });
+    expect(await result.finishReason).toBe("stop");
   });
 
   it("streams the answer", async () => {

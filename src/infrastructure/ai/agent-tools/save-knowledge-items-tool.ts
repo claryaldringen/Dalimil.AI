@@ -39,6 +39,13 @@ export const saveKnowledgeItemsInputSchema = z.object({
             "Kategorie určuje sekci kroniky: zastupitelstvo/urad = Obecní záležitosti, hospodareni/finance = Hospodaření, podnikani = Průmysl a obchod, stavby/infrastruktura = Výstavba a doprava, kultura/sport/vzdelavani/socialni/zivotni_prostredi = Veřejný život, volby = Úvod-volby, demographics/population = Pohyb obyvatelstva, ostatni = Různé",
           ),
         date: z.string().optional().describe("Datum ve formátu YYYY-MM-DD"),
+        sourceUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe(
+            "Stránka, ze které fakt pochází, když jsi ho našel na internetu",
+          ),
       }),
     )
     .describe("Pole položek k uložení"),
@@ -47,7 +54,7 @@ export const saveKnowledgeItemsInputSchema = z.object({
 export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
   return tool({
     description:
-      "Uloží uživatelem zadaná data jako knowledge items. Použij, když uživatel poskytne informace ke zpracování.",
+      "Uloží fakta do podkladů kroniky: co řekl uživatel, nebo co jsi našel na internetu (pak vždy se stránkou v sourceUrl).",
     inputSchema: saveKnowledgeItemsInputSchema,
     execute: async ({ items }) => {
       try {
@@ -61,16 +68,16 @@ export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
             | "statistic"
             | "document_excerpt",
           category: item.category,
-          sourceType: "manual" as const,
+          sourceType: item.sourceUrl ? ("web" as const) : ("manual" as const),
           sourceId: null,
-          sourceUrl: null,
+          sourceUrl: item.sourceUrl ?? null,
           contentHash: null,
           date: item.date ? new Date(item.date) : null,
           dateEnd: null,
           confidence: 0.8,
           verified: false,
           relevance: 0.8,
-          tags: ["manual"],
+          tags: [item.sourceUrl ? "web" : "manual"],
           metadata: {},
           createdBy: ctx.userId,
         }));

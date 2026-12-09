@@ -234,6 +234,14 @@ describe("runChronicleChat", () => {
     // The conversation runs on Haiku; the text is written by the
     // municipality's writing model.
     expect(languageModel).toHaveBeenCalledWith("anthropic:claude-haiku-5-5");
+    // Dalimil can search the internet: Anthropic runs the search itself.
+    expect(model.doStreamCalls.at(-1)?.tools).toContainEqual(
+      expect.objectContaining({
+        type: "provider",
+        name: "webSearch",
+        id: "anthropic.web_search_20250305",
+      }),
+    );
     expect(
       (
         container as unknown as {

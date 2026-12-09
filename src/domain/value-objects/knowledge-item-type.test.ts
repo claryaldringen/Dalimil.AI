@@ -10,8 +10,9 @@ describe("KnowledgeItemType", () => {
     expect(KNOWLEDGE_ITEM_TYPES).toHaveLength(6);
   });
 
-  it("should have 5 source types", () => {
-    expect(KNOWLEDGE_SOURCE_TYPES).toHaveLength(6);
+  it("should have 7 source types", () => {
+    expect(KNOWLEDGE_SOURCE_TYPES).toHaveLength(7);
+    expect(KNOWLEDGE_SOURCE_TYPES).toContain("web");
   });
 
   it("should have Czech labels for all item types", () => {

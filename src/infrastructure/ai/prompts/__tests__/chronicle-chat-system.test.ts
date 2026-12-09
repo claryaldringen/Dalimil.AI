@@ -102,6 +102,15 @@ describe("buildChronicleChatSystemPrompt", () => {
     );
   });
 
+  it("searches the internet for what the materials cannot know", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain("webSearch");
+    expect(app).toContain("sourceUrl");
+  });
+
   it("says the chronicle is empty when it has no text", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,

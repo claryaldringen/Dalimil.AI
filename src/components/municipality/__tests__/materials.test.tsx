@@ -19,7 +19,7 @@ function respond(url: string, method: string, body: unknown): Response {
   if (path.endsWith("/knowledge-items") && method === "GET") {
     const types = new URL(url, "http://x").searchParams.get("sourceTypes");
     return Response.json({
-      items: types === "manual,question" ? facts : [],
+      items: types === "manual,question,web" ? facts : [],
     });
   }
   if (path.includes("/knowledge-items/") && method === "PATCH") {
@@ -214,6 +214,22 @@ describe("Materials", () => {
     expect(await within(row).findByText(/nic nového/i)).toBeInTheDocument();
   });
 
+  it("links a fact found on the internet to its page", async () => {
+    facts.push({
+      id: "k2",
+      title: "Česko vyhrálo MS v hokeji",
+      content: "Finále se hrálo 26. května v Praze.",
+      date: "2024-05-26T00:00:00.000Z",
+      sourceType: "web",
+      sourceUrl: "https://cs.wikipedia.org/wiki/2024",
+    });
+    renderMaterials();
+    fireEvent.click(screen.getByRole("tab", { name: "Fakta" }));
+    expect(
+      await screen.findByRole("link", { name: "cs.wikipedia.org" }),
+    ).toHaveAttribute("href", "https://cs.wikipedia.org/wiki/2024");
+  });
+
   it("filters materials by year and text", async () => {
     renderMaterials();
     fireEvent.click(screen.getByRole("tab", { name: "Fakta" }));
@@ -227,7 +243,7 @@ describe("Materials", () => {
     });
     await waitFor(() =>
       expect(calls.map((c) => c.url)).toContain(
-        "/api/municipalities/m1/knowledge-items?sourceTypes=manual%2Cquestion&year=2023&q=pou%C5%A5",
+        "/api/municipalities/m1/knowledge-items?sourceTypes=manual%2Cquestion%2Cweb&year=2023&q=pou%C5%A5",
       ),
     );
   });

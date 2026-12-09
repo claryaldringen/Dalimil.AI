@@ -17,6 +17,7 @@ import { CHAT_MODEL_ID } from "@/lib/constants";
 import { OFFER_CHOICES_TOOL, withoutEmptyReplies } from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
+import { webSearchTools } from "@/infrastructure/ai/web-search";
 import {
   describeTemplate,
   summarizeStyle,
@@ -143,20 +144,23 @@ async function startChronicleTurn(
     originalMessages: messages,
     generateId: generateMessageId,
     execute: async ({ writer }) => {
-      const tools = buildChronicleChatTools({
-        entryId: entry.id,
-        municipalityId,
-        userId: input.userId,
-        year: entry.year,
-        period: entry.period,
-        writingModelId: resolveWritingModelId(municipality.aiModelId),
-        municipalityName: municipality.name,
-        styleReference,
-        municipalityContext: municipality.context?.summary ?? null,
-        container,
-        writer,
-        scheduleBackground: input.scheduleBackground,
-      });
+      const tools = {
+        ...buildChronicleChatTools({
+          entryId: entry.id,
+          municipalityId,
+          userId: input.userId,
+          year: entry.year,
+          period: entry.period,
+          writingModelId: resolveWritingModelId(municipality.aiModelId),
+          municipalityName: municipality.name,
+          styleReference,
+          municipalityContext: municipality.context?.summary ?? null,
+          container,
+          writer,
+          scheduleBackground: input.scheduleBackground,
+        }),
+        ...webSearchTools(modelId),
+      };
       const result = streamText({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         model: registry.languageModel(modelId as any),

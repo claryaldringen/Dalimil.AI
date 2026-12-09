@@ -31,7 +31,10 @@ function Items({ items }: { items: ActivityItem[] }) {
   return (
     <ul className="border-border/70 ml-2 space-y-1 border-l pl-3 text-xs">
       {items.map((item) => (
-        <li key={item.label} className="flex items-baseline gap-1.5">
+        <li
+          key={`${item.label} ${item.href ?? ""}`}
+          className="flex items-baseline gap-1.5"
+        >
           <span className="relative top-0.5">
             <StateIcon state={item.state} />
           </span>

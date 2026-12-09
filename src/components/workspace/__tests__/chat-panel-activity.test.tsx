@@ -74,4 +74,58 @@ describe("ChatPanel activity", () => {
       "https://www.chmi.cz/",
     );
   });
+
+  it("shows what Dalimil searched on the internet and the pages it found", () => {
+    const messages: UIMessage[] = [
+      {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Co se stalo v Česku?" }],
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-webSearch",
+            toolCallId: "srvtoolu_1",
+            state: "output-available",
+            providerExecuted: true,
+            input: { query: "události Česko 2024" },
+            output: [
+              {
+                type: "web_search_result",
+                url: "https://cs.wikipedia.org/wiki/2024",
+                title: "2024 – Wikipedie",
+                pageAge: null,
+                encryptedContent: "x",
+              },
+            ],
+          } as unknown as UIMessage["parts"][number],
+          { type: "text", text: "Našel jsem události roku." },
+        ],
+      },
+    ];
+    render(
+      <ChatPanel
+        api="/api/chat-test"
+        initialMessages={messages}
+        uploadsEnabled={false}
+        toolLabels={{
+          webSearch: {
+            running: "Hledám na internetu…",
+            done: "Hledáno na internetu",
+          },
+        }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Hledáno na internetu: „události Česko 2024“/,
+      }),
+    );
+    expect(
+      screen.getByRole("link", { name: "2024 – Wikipedie" }),
+    ).toHaveAttribute("href", "https://cs.wikipedia.org/wiki/2024");
+  });
 });

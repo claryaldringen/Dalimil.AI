@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { tool, type UIMessage } from "ai";
 import { z } from "zod";
+import { anthropic } from "@ai-sdk/anthropic";
 import { toModelMessages } from "../to-model-messages";
+
+const webSearchTool = anthropic.tools.webSearch_20250305({ maxUses: 3 });
 
 const chronicleTools = {
   readChronicle: tool({
@@ -146,6 +149,53 @@ describe("toModelMessages", () => {
     expect(text).not.toContain("tool-call");
     expect(text).toContain("Obec je nastavená.");
     expect(result.some((m) => m.role === "tool")).toBe(false);
+  });
+
+  it("keeps a web search of an earlier turn for the model", async () => {
+    const messages = [
+      { id: "u", role: "user", parts: [{ type: "text", text: "Co v Česku?" }] },
+      {
+        id: "a",
+        role: "assistant",
+        parts: [
+          { type: "step-start" },
+          {
+            type: "tool-webSearch",
+            toolCallId: "srvtoolu_1",
+            state: "output-available",
+            providerExecuted: true,
+            input: { query: "události Česko 2024" },
+            output: [
+              {
+                type: "web_search_result",
+                url: "https://cs.wikipedia.org/wiki/2024",
+                title: "2024",
+                pageAge: null,
+                encryptedContent: "x",
+              },
+            ],
+          },
+          { type: "text", text: "Česko vyhrálo MS v hokeji." },
+        ],
+      },
+      { id: "u2", role: "user", parts: [{ type: "text", text: "Ulož to." }] },
+    ] as UIMessage[];
+
+    const result = await toModelMessages(messages, {
+      tools: { ...chronicleTools, webSearch: webSearchTool },
+      describeUploads,
+    });
+    const assistant = result.find((m) => m.role === "assistant");
+    expect(assistant?.content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "tool-call",
+          toolName: "webSearch",
+          providerExecuted: true,
+        }),
+        expect.objectContaining({ type: "tool-result", toolName: "webSearch" }),
+      ]),
+    );
   });
 
   it("drops an assistant message left without content", async () => {

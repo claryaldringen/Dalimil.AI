@@ -236,6 +236,18 @@ function replyShowsProgress(message: UIMessage | undefined): boolean {
   return false;
 }
 
+/** A search tool's labels with what it looks for, e.g. "Hledáno na internetu: „…“". */
+function withQuery(labels: ToolLabel, input: unknown): ToolLabel {
+  const query = (input as { query?: unknown } | null | undefined)?.query;
+  if (typeof query !== "string" || !query.trim()) return labels;
+  const quoted = `„${query.trim()}“`;
+  return {
+    ...labels,
+    running: `${labels.running.replace(/…$/, "")}: ${quoted}…`,
+    done: `${labels.done}: ${quoted}`,
+  };
+}
+
 function ToolStatus({
   part,
   labels: allLabels,
@@ -258,7 +270,10 @@ function ToolStatus({
   ) => void;
 }) {
   const name = getToolName(part);
-  const labels = allLabels[name] ?? { running: "Pracuji…", done: "Hotovo" };
+  const labels = withQuery(
+    allLabels[name] ?? { running: "Pracuji…", done: "Hotovo" },
+    part.input,
+  );
   const failedText = labels.failed ?? `${labels.done} – nepovedlo se`;
   // An unfinished call the conversation moved past will not finish.
   const abandoned = !inLastMessage && !FINISHED_STATES.has(part.state);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mergeActivity, type ActivityItem } from "../activity";
+import { activityOf, mergeActivity, type ActivityItem } from "../activity";
 
 describe("mergeActivity", () => {
   it("updates an item when the same source reports again", () => {
@@ -27,5 +27,39 @@ describe("mergeActivity", () => {
       href: "https://www.kaliste.cz/fotogalerie/2025",
     };
     expect(mergeActivity([first], second)).toEqual([first, second]);
+  });
+});
+
+describe("activityOf", () => {
+  it("lists the pages a web search found", () => {
+    expect(
+      activityOf([
+        {
+          type: "web_search_result",
+          url: "https://cs.wikipedia.org/wiki/2024",
+          title: "2024 – Wikipedie",
+          pageAge: null,
+          encryptedContent: "x",
+        },
+        {
+          type: "web_search_result",
+          url: "https://www.irozhlas.cz/zpravy/povodne",
+          title: null,
+          pageAge: null,
+          encryptedContent: "y",
+        },
+      ]),
+    ).toEqual([
+      {
+        label: "2024 – Wikipedie",
+        href: "https://cs.wikipedia.org/wiki/2024",
+        state: "done",
+      },
+      {
+        label: "www.irozhlas.cz",
+        href: "https://www.irozhlas.cz/zpravy/povodne",
+        state: "done",
+      },
+    ]);
   });
 });

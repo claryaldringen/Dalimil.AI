@@ -14,6 +14,7 @@ import {
   type MaterialFilters,
   type MaterialItem,
 } from "./materials-shared";
+import { hostOf } from "@/lib/activity";
 
 /** The row as fields "Název", "Text" and "Datum", saved in place. */
 function FactEditor({
@@ -117,7 +118,7 @@ function FactEditor({
   );
 }
 
-/** Facts the users told Dalimil, edited and deleted in place. */
+/** Facts the users told Dalimil or he found on the internet, edited and deleted in place. */
 export function MaterialsFacts({
   municipalityId,
   filters,
@@ -127,7 +128,7 @@ export function MaterialsFacts({
 }) {
   const { items, setItems, total, error } = useMaterials(
     municipalityId,
-    ["manual", "question"],
+    ["manual", "question", "web"],
     filters,
   );
   const [editing, setEditing] = useState<string | null>(null);
@@ -141,7 +142,7 @@ export function MaterialsFacts({
       <p className="text-muted-foreground text-sm">
         {filters.q || filters.year
           ? "Nic neodpovídá hledání."
-          : "Zatím žádná fakta. Přibývají v rozhovoru s Dalimilem – z odpovědí na jeho otázky a z toho, co mu napíšete."}
+          : "Zatím žádná fakta. Přibývají v rozhovoru s Dalimilem – z odpovědí na jeho otázky, z toho, co mu napíšete, a z toho, co najde na internetu."}
       </p>
     );
   }
@@ -177,6 +178,19 @@ export function MaterialsFacts({
                   {fact.content && (
                     <p className="text-muted-foreground line-clamp-3 whitespace-pre-line">
                       {fact.content}
+                    </p>
+                  )}
+                  {fact.sourceUrl && (
+                    <p className="text-muted-foreground text-xs">
+                      Z internetu:{" "}
+                      <a
+                        href={fact.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-foreground underline decoration-dotted underline-offset-2"
+                      >
+                        {hostOf(fact.sourceUrl)}
+                      </a>
                     </p>
                   )}
                 </div>

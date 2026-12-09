@@ -12,7 +12,9 @@ export type KnowledgeSourceType =
   | "api"
   | "manual"
   | "question"
-  | "external";
+  | "external"
+  /** Found on the internet by Dalimil (web search), with its page. */
+  | "web";
 
 export interface KnowledgeItem {
   id: string;
