@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { drizzle, type NodePgClient } from "drizzle-orm/node-postgres";
 import type { Database } from "../../client";
 import * as schema from "../../schema";
@@ -7,9 +7,11 @@ import { KnowledgeItemRepositoryImpl } from "../knowledge-item-repository-impl";
 
 function fakeDb() {
   const queries: string[] = [];
+  const values: unknown[][] = [];
   const client = {
-    query: async (config: { text: string }) => {
+    query: async (config: { text: string }, params?: unknown[]) => {
       queries.push(config.text);
+      values.push(params ?? []);
       return { rows: [], rowCount: 0, fields: [] };
     },
   };
@@ -17,8 +19,55 @@ function fakeDb() {
     client: client as unknown as NodePgClient,
     schema,
   }) as unknown as Database;
-  return { repo: new KnowledgeItemRepositoryImpl(db), queries };
+  return { repo: new KnowledgeItemRepositoryImpl(db), queries, values };
 }
+
+const ITEM = {
+  municipalityId: "m1",
+  title: "Událost",
+  content: "Obsah",
+  type: "fact",
+  category: null,
+  sourceType: "api",
+  sourceId: null,
+  sourceUrl: null,
+  contentHash: "abc",
+  date: null,
+  dateEnd: null,
+  confidence: 1,
+  verified: false,
+  relevance: 1,
+  tags: [],
+  metadata: null,
+  createdBy: "u1",
+};
+
+describe("KnowledgeItemRepositoryImpl dates", () => {
+  const tz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = tz;
+  });
+
+  it("saves the day an event happened, made at local or UTC midnight", async () => {
+    // East of UTC, local midnight is the evening before in UTC.
+    process.env.TZ = "Europe/Prague";
+    const { repo, values } = fakeDb();
+    await repo.createMany([
+      {
+        ...ITEM,
+        date: new Date(2024, 0, 19),
+        dateEnd: new Date("2024-01-20"),
+      },
+    ] as never);
+    await repo.create({ ...ITEM, date: new Date(2024, 8, 13) } as never);
+    await repo.update("k1", { date: new Date(2024, 6, 1) });
+    const sent = values.flat().filter((v) => typeof v === "string");
+    expect(sent).toContain("2024-01-19T00:00:00.000Z");
+    expect(sent).toContain("2024-01-20T00:00:00.000Z");
+    expect(sent).toContain("2024-09-13T00:00:00.000Z");
+    expect(sent).toContain("2024-07-01T00:00:00.000Z");
+  });
+});
 
 describe("KnowledgeItemRepositoryImpl.createMany", () => {
   it("skips duplicates through the partial unique index on the content hash", async () => {

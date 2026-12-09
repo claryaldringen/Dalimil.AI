@@ -19,6 +19,33 @@ import type { DateRange } from "@/domain/value-objects";
 import type { Database } from "../client";
 import { knowledgeItems } from "../schema";
 
+/**
+ * A date column holds a calendar day, and Drizzle sends it as the UTC day of
+ * the instant. A day made at local midnight (new Date(2024, 0, 19)) is the
+ * evening before in UTC east of Greenwich, so it is moved to UTC midnight of
+ * its local day first; a day made at UTC midnight keeps its day.
+ */
+function atCalendarDay(date: Date | null | undefined): Date | null | undefined {
+  if (!date) return date;
+  const local = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const utc = Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+  );
+  // Already UTC midnight: that is the day meant.
+  return new Date(date.getTime() === utc ? utc : local);
+}
+
+function withCalendarDays<
+  T extends { date?: Date | null; dateEnd?: Date | null },
+>(data: T): T {
+  const out = { ...data };
+  if ("date" in data) out.date = atCalendarDay(data.date);
+  if ("dateEnd" in data) out.dateEnd = atCalendarDay(data.dateEnd);
+  return out;
+}
+
 export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
   constructor(private db: Database) {}
 
@@ -109,7 +136,7 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
   ): Promise<KnowledgeItem> {
     const [item] = await this.db
       .insert(knowledgeItems)
-      .values(data)
+      .values(withCalendarDays(data))
       .returning();
     return item as KnowledgeItem;
   }
@@ -120,7 +147,7 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
     if (items.length === 0) return [];
     return this.db
       .insert(knowledgeItems)
-      .values(items)
+      .values(items.map(withCalendarDays))
       .onConflictDoNothing({
         target: [knowledgeItems.municipalityId, knowledgeItems.contentHash],
         // The unique index is partial; Postgres needs its predicate here.
@@ -135,7 +162,7 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
   ): Promise<KnowledgeItem> {
     const [item] = await this.db
       .update(knowledgeItems)
-      .set(data)
+      .set(withCalendarDays(data))
       .where(eq(knowledgeItems.id, id))
       .returning();
     return item as KnowledgeItem;
