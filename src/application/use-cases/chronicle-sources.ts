@@ -100,7 +100,14 @@ export function publicSourceOf(
 ): PublicSource | null {
   const tags = item.tags ?? [];
   if (tags.includes("munipolis")) return "munipolis";
-  if (tags.includes("wikipedie")) return "wikipedia";
+  // The year's events; the municipality's own article is tagged
+  // "wikipedie" too, but it is not this source.
+  if (
+    tags.includes("wikipedie") &&
+    (tags.includes("republika") || tags.includes("svet"))
+  ) {
+    return "wikipedia";
+  }
   if (item.category === "pocasi" || tags.includes("pocasi")) return "weather";
   if (item.category === "volby" || tags.includes("volby")) return "elections";
   if (item.category === "finance" || tags.includes("rozpocet")) return "budget";

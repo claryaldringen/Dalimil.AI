@@ -1,5 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchPublicSources } from "../chronicle-sources";
+import { fetchPublicSources, publicSourceOf } from "../chronicle-sources";
+
+describe("publicSourceOf", () => {
+  it("knows the year's events from Wikipedia", () => {
+    expect(
+      publicSourceOf({
+        category: "national",
+        tags: ["wikipedie", "republika"],
+      }),
+    ).toBe("wikipedia");
+    expect(
+      publicSourceOf({ category: "world", tags: ["wikipedie", "svet"] }),
+    ).toBe("wikipedia");
+  });
+
+  it("does not take the municipality's Wikipedia article for the year's events", () => {
+    expect(
+      publicSourceOf({ category: "geography", tags: ["poloha", "wikipedie"] }),
+    ).toBeNull();
+    expect(
+      publicSourceOf({ category: "other", tags: ["wikipedie"] }),
+    ).toBeNull();
+  });
+});
 
 describe("fetchPublicSources", () => {
   it("reports a technical failure briefly instead of the raw database error", async () => {

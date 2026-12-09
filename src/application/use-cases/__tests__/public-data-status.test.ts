@@ -41,7 +41,7 @@ describe("publicDataStatus", () => {
       item({ category: "volby", tags: ["volby"] }),
       // A Munipolis announcement about elections is Munipolis, not elections.
       item({ category: "volby", tags: ["munipolis"] }),
-      item({ category: "kultura", tags: ["wikipedie"] }),
+      item({ category: "national", tags: ["wikipedie", "republika"] }),
     ]);
     const status = await publicDataStatus(d, "m1", 2024);
 
