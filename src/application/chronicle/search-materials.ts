@@ -77,12 +77,32 @@ export function searchMaterials(
 
   return {
     total: scored.length,
-    hits: scored.slice(0, limit).map(({ item }) => ({
-      id: item.id,
-      title: item.title,
-      content: (item.content ?? "").slice(0, HIT_CONTENT_CHARS),
-      date: formatDate(item.date),
-      source: sourceOf(item),
-    })),
+    hits: scored.slice(0, limit).map(({ item }) => toHit(item)),
+  };
+}
+
+/** Most items one listing returns (a year has about twenty national events). */
+export const LIST_MATERIALS_LIMIT = 40;
+
+/** All the given items, by date, as a search returns them. */
+export function listMaterials(
+  items: KnowledgeItem[],
+  limit = LIST_MATERIALS_LIMIT,
+): { total: number; hits: MaterialHit[] } {
+  const byDate = [...items].sort(
+    (a, b) =>
+      (a.date?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+      (b.date?.getTime() ?? Number.MAX_SAFE_INTEGER),
+  );
+  return { total: items.length, hits: byDate.slice(0, limit).map(toHit) };
+}
+
+function toHit(item: KnowledgeItem): MaterialHit {
+  return {
+    id: item.id,
+    title: item.title,
+    content: (item.content ?? "").slice(0, HIT_CONTENT_CHARS),
+    date: formatDate(item.date),
+    source: sourceOf(item),
   };
 }

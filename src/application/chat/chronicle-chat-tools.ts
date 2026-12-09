@@ -27,7 +27,10 @@ import {
 } from "@/application/chronicle/materials";
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
-import { searchMaterials } from "@/application/chronicle/search-materials";
+import {
+  listMaterials,
+  searchMaterials,
+} from "@/application/chronicle/search-materials";
 import { removeFacts } from "@/application/chronicle/remove-facts";
 import { createTemplateFromSource } from "@/application/chronicle/template-from-source";
 import {
@@ -254,18 +257,42 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     searchMaterials: tool({
       description:
-        "Searches this year's materials (podklady) for words – a name, a place, an event – and returns the matching items with their date and source. Search here before asking the user about something the materials may already say.",
-      inputSchema: z.object({
-        query: z
-          .string()
-          .describe('Words to look for, e.g. "hřiště tábořiště".'),
-      }),
-      execute: async ({ query }, { toolCallId }) => {
+        "Searches this year's materials (podklady) for words – a name, a place, an event – and returns the matching items with their date and source. With `events` lists the year's events in the Czech Republic or in the world (from public data), words narrow them. Search here before asking the user about something the materials may already say.",
+      inputSchema: z
+        .object({
+          query: z
+            .string()
+            .optional()
+            .describe('Words to look for, e.g. "hřiště tábořiště".'),
+          events: z
+            .enum(["czech-republic", "world"])
+            .optional()
+            .describe(
+              "List the year's events in the Czech Republic or in the world.",
+            ),
+        })
+        .refine((v) => Boolean(v.query?.trim()) || Boolean(v.events), {
+          message: "Give query or events.",
+        }),
+      execute: async ({ query, events }, { toolCallId }) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
-        const items = await loadYearMaterials(c, ctx.municipalityId, ctx.year);
-        const result = searchMaterials(items, query);
+        let items = await loadYearMaterials(c, ctx.municipalityId, ctx.year);
+        if (events) {
+          const category = events === "czech-republic" ? "national" : "world";
+          items = items.filter(
+            (i) =>
+              i.category === category && i.date?.getFullYear() === ctx.year,
+          );
+        }
+        const result = query?.trim()
+          ? searchMaterials(items, query)
+          : listMaterials(items);
         activity.report({
-          label: `„${query}“`,
+          label: query?.trim()
+            ? `„${query.trim()}“`
+            : events === "czech-republic"
+              ? "Události roku v Česku"
+              : "Události roku ve světě",
           state: "done",
           note: result.total ? itemCount(result.total) : "nic nenalezeno",
         });

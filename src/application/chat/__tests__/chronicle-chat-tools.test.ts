@@ -312,6 +312,48 @@ describe("getSources tool", () => {
 });
 
 describe("searchMaterials tool", () => {
+  it("lists the year's events in the Czech Republic", async () => {
+    const event = (title: string, category: string, date: Date) => ({
+      id: title,
+      title,
+      content: null,
+      type: "fact",
+      category,
+      sourceType: "api",
+      sourceUrl: "https://cs.wikipedia.org/wiki/2025",
+      metadata: {},
+      tags: ["wikipedie"],
+      date,
+    });
+    const { tools, written } = setup(INITIAL, undefined, [
+      event("Otevření dálnice", "national", new Date(2025, 11, 17)),
+      event("Volby do sněmovny", "national", new Date(2025, 9, 3)),
+      event("Volby v Německu", "world", new Date(2025, 1, 23)),
+      event("Povodeň", "national", new Date(2024, 8, 13)),
+    ]);
+    const result = await tools.searchMaterials.execute!(
+      { events: "czech-republic" },
+      callOptions,
+    );
+    expect(result).toMatchObject({ ok: true, total: 2 });
+    expect(
+      (result as { hits: { title: string }[] }).hits.map((h) => h.title),
+    ).toEqual(["Volby do sněmovny", "Otevření dálnice"]);
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-activity",
+        data: {
+          toolCallId: "t1",
+          item: {
+            label: "Události roku v Česku",
+            state: "done",
+            note: "2 položky",
+          },
+        },
+      }),
+    );
+  });
+
   it("finds the year's materials that mention the words", async () => {
     const item = (title: string, year = 2025) => ({
       id: title,

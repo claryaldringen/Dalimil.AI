@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
-import { searchMaterials } from "../search-materials";
+import { listMaterials, searchMaterials } from "../search-materials";
 
 function item(overrides: Partial<KnowledgeItem>): KnowledgeItem {
   return {
@@ -109,5 +109,20 @@ describe("searchMaterials", () => {
   it("finds nothing for a query without real words", () => {
     const result = searchMaterials([item({ title: "Pouť" })], "a v");
     expect(result).toEqual({ total: 0, hits: [] });
+  });
+});
+
+describe("listMaterials", () => {
+  it("lists the items by date and says how many there are", () => {
+    const result = listMaterials(
+      [
+        item({ id: "b", title: "Povodeň", date: new Date(2024, 8, 13) }),
+        item({ id: "a", title: "eDoklady", date: new Date(2024, 0, 19) }),
+        item({ id: "c", title: "Dálnice D4", date: new Date(2024, 11, 17) }),
+      ],
+      2,
+    );
+    expect(result.total).toBe(3);
+    expect(result.hits.map((h) => h.title)).toEqual(["eDoklady", "Povodeň"]);
   });
 });

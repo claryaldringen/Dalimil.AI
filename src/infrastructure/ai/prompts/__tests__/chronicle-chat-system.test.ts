@@ -111,6 +111,14 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("sourceUrl");
   });
 
+  it("looks at the year's events among the materials before the internet", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain("call searchMaterials with events");
+  });
+
   it("downloads public data that is still missing, whenever it is", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,
