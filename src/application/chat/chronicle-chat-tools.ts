@@ -239,7 +239,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     removeFacts: tool({
       description:
-        "Removes facts that turned out wrong from the materials. A fact you found on the internet you may remove yourself (say so); a fact the user told you only when they ask or agree. Ids come from saveFacts and searchMaterials. Materials from files, the municipality's website or public data cannot be removed.",
+        "Removes facts that turned out wrong from the materials. A fact you found on the internet remove yourself, without asking; a fact the user told you only when they ask or agree. Ids come from saveFacts and searchMaterials. Materials from files, the municipality's website or public data cannot be removed.",
       inputSchema: z.object({
         ids: z.array(z.string()).min(1).describe("Ids of the facts."),
         userAsked: z

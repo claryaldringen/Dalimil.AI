@@ -111,13 +111,16 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("sourceUrl");
   });
 
-  it("removes a wrong fact and tells where the user can edit facts", () => {
+  it("looks after the materials itself and leaves the user out of it", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,
       template: describeTemplate(null),
     });
     expect(app).toContain("removeFacts");
-    expect(app).toContain("Podklady → Fakta");
+    expect(app).toContain(
+      "Never ask the user to check, approve, edit or delete materials",
+    );
+    expect(app).not.toContain("Podklady → Fakta");
   });
 
   it("says the chronicle is empty when it has no text", () => {
