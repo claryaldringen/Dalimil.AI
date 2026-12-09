@@ -8,6 +8,7 @@ vi.mock("../provider-registry", () => ({
   registry: { languageModel: () => ({}) },
 }));
 
+import type { Municipality } from "@/domain/entities";
 import { DocumentProcessorServiceImpl } from "../document-processor-service-impl";
 
 const item = (category: string) => ({
@@ -41,5 +42,26 @@ describe("DocumentProcessorServiceImpl", () => {
       "national",
       "spolecensky_zivot",
     ]);
+  });
+
+  it("tells the helper model which municipality the materials are for", async () => {
+    generateObject.mockResolvedValue({
+      object: { documentType: "přehled", items: [] },
+    });
+    const municipalities = {
+      findById: vi.fn(async () => ({ name: "Obec Račice" }) as Municipality),
+    };
+    await new DocumentProcessorServiceImpl(municipalities).processDocument(
+      "anthropic:test",
+      "Berounka 6,36 m³/s",
+      "Toky v ČR",
+      "m1",
+      "",
+      "user1",
+    );
+    expect(municipalities.findById).toHaveBeenCalledWith("m1");
+    expect(generateObject.mock.calls[0][0].prompt).toContain(
+      "Podklady jsou pro kroniku obce Obec Račice.",
+    );
   });
 });

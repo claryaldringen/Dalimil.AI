@@ -3,6 +3,7 @@ export function buildDocumentProcessingPrompt(
   fileName: string,
   chunkIndex?: number,
   totalChunks?: number,
+  municipalityName?: string | null,
 ): string {
   const chunkNote =
     totalChunks && totalChunks > 1
@@ -11,7 +12,7 @@ export function buildDocumentProcessingPrompt(
 
   return `Jsi archivář zpracovávající podklady pro obecní kroniku. Analyzuj dokument a extrahuj z něj VŠECHNY informace, které by kronikář mohl použít. Zachovej maximální detail — jména, čísla, data, částky, místa, programy jednání, účastníky.
 
-Název souboru: ${fileName}${chunkNote}
+${municipalityName ? `Podklady jsou pro kroniku obce ${municipalityName}. Když dokument popisuje celou zemi, kraj nebo mnoho obcí (přehled řek, stanic, obcí, škol…), vyber z něj jen to, co se týká obce ${municipalityName} a jejího okolí; celostátní události roku ber vždy.\n\n` : ""}Název souboru: ${fileName}${chunkNote}
 
 ## Pravidla extrakce
 

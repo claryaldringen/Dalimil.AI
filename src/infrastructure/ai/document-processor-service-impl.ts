@@ -6,6 +6,7 @@ import type {
   DocumentProcessorResult,
 } from "@/domain/services/document-processor-service";
 import type { KnowledgeItem } from "@/domain/entities";
+import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import { buildDocumentProcessingPrompt } from "./prompts/process-document";
 
 const CHUNK_SIZE = 12000;
@@ -72,6 +73,11 @@ function splitIntoChunks(text: string): string[] {
 }
 
 export class DocumentProcessorServiceImpl implements DocumentProcessorService {
+  /** Gives the helper model the municipality the materials are for. */
+  constructor(
+    private municipalities?: Pick<MunicipalityRepository, "findById">,
+  ) {}
+
   async processDocument(
     modelId: string,
     text: string,
@@ -82,6 +88,8 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
     onProgress?: (current: number, total: number) => void,
   ): Promise<DocumentProcessorResult> {
     const chunks = splitIntoChunks(text);
+    const municipalityName =
+      (await this.municipalities?.findById(municipalityId))?.name ?? null;
     const totalChunks = chunks.length;
 
     let documentType = "";
@@ -99,6 +107,7 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
           fileName,
           i + 1,
           totalChunks,
+          municipalityName,
         ),
         schema: documentProcessingSchema,
       });

@@ -144,7 +144,9 @@ export function getContainer(): Container {
       categorizerService: new CategorizerServiceImpl(),
       fileStorageService: new LocalFileStorageService(),
       documentExtractorService: new DocumentExtractorServiceImpl(),
-      documentProcessorService: new DocumentProcessorServiceImpl(),
+      documentProcessorService: new DocumentProcessorServiceImpl(
+        new MunicipalityRepositoryImpl(db),
+      ),
       styleProfileService: new StyleProfileServiceImpl(),
       councilExtractorService: new CouncilExtractorServiceImpl(),
       newsProvider: new RssProvider(),
