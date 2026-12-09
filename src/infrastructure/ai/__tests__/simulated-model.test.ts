@@ -38,9 +38,9 @@ function requestFiles(): string[] {
   }
 }
 
-async function waitForRequest(): Promise<SimulatedRequest> {
+async function waitForRequest(except?: string): Promise<SimulatedRequest> {
   for (let i = 0; i < 400; i++) {
-    const [file] = requestFiles();
+    const file = requestFiles().find((f) => f !== `${except}.json`);
     if (file) {
       return JSON.parse(
         readFileSync(join(dir, "requests", file), "utf8"),
@@ -52,8 +52,11 @@ async function waitForRequest(): Promise<SimulatedRequest> {
 }
 
 /** Waits for the first request and answers it, as the responder would. */
-async function answer(response: SimulatedResponse): Promise<SimulatedRequest> {
-  const request = await waitForRequest();
+async function answer(
+  response: SimulatedResponse,
+  after?: SimulatedRequest,
+): Promise<SimulatedRequest> {
+  const request = await waitForRequest(after?.id);
   writeFileSync(
     join(dir, "responses", `${request.id}.json`),
     JSON.stringify(response),
@@ -154,6 +157,96 @@ describe("simulated model", () => {
       ],
     });
     expect(await result.finishReason).toBe("stop");
+  });
+
+  it("reads a page the stand-in asks for and lets it go on with it", async () => {
+    const url = "https://www.irozhlas.cz/povodne";
+    const fetchPage = vi.fn(async () => ({
+      ok: true as const,
+      title: "Povodně 2024",
+      text: "V září 2024 zasáhly Česko povodně.",
+    }));
+    const result = streamText({
+      model: createSimulatedModel("anthropic:claude-haiku-x", {
+        dir,
+        pollMs: 5,
+        fetchPage,
+      }),
+      tools: { webFetch: anthropic.tools.webFetch_20250910({ maxUses: 3 }) },
+      prompt: "Co povodně?",
+    });
+    const first = await answer({ text: "Přečtu si to.", webFetch: { url } });
+    const second = await answer(
+      { text: "V září zasáhly Česko povodně." },
+      first,
+    );
+    expect(fetchPage).toHaveBeenCalledWith(url);
+    // The stand-in goes on with its own answer, the page in it.
+    expect(second.continues).toBe(first.id);
+    const prompt = second.prompt as { role: string; content: unknown }[];
+    expect(prompt.at(-1)?.role).toBe("assistant");
+    expect(JSON.stringify(prompt.at(-1)?.content)).toContain(
+      "V září 2024 zasáhly Česko povodně.",
+    );
+
+    const content = await result.content;
+    expect(content.map((p) => p.type)).toEqual([
+      "text",
+      "tool-call",
+      "tool-result",
+      "text",
+    ]);
+    expect(content[1]).toMatchObject({
+      toolName: "webFetch",
+      input: { url },
+      providerExecuted: true,
+    });
+    expect(content[2]).toMatchObject({
+      toolName: "webFetch",
+      output: {
+        type: "web_fetch_result",
+        url,
+        content: {
+          type: "document",
+          title: "Povodně 2024",
+          source: {
+            type: "text",
+            mediaType: "text/plain",
+            data: "V září 2024 zasáhly Česko povodně.",
+          },
+        },
+      },
+    });
+    expect(content[3]).toMatchObject({
+      type: "text",
+      text: "V září zasáhly Česko povodně.",
+    });
+  });
+
+  it("tells the stand-in when a page cannot be read", async () => {
+    const result = streamText({
+      model: createSimulatedModel("anthropic:claude-haiku-x", {
+        dir,
+        pollMs: 5,
+        fetchPage: async () => ({ ok: false, error: "url_not_accessible" }),
+      }),
+      tools: { webFetch: anthropic.tools.webFetch_20250910({ maxUses: 3 }) },
+      prompt: "Co povodně?",
+    });
+    const first = await answer({
+      webFetch: { url: "https://www.wikiwand.com/cs/2024" },
+    });
+    const second = await answer(
+      { text: "Stránku se nepodařilo přečíst." },
+      first,
+    );
+    expect(JSON.stringify(second.prompt)).toContain("url_not_accessible");
+    const content = await result.content;
+    expect(content.map((p) => p.type)).toEqual([
+      "tool-call",
+      "tool-error",
+      "text",
+    ]);
   });
 
   it("streams the answer", async () => {

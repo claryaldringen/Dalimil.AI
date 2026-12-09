@@ -229,6 +229,27 @@ describe("MCP writing tools", () => {
     expect(f.messages()[0].metadata).toEqual({ source: "mcp" });
   });
 
+  it("read_page returns what a page says and saves nothing", async () => {
+    const { f, tools } = setup();
+    const fetchPage = vi.fn(async () => ({
+      html: `<html><head><title>Pouť</title></head><body><nav>Kontakt</nav><main><p>${"Pouť se konala 26. července na návsi. ".repeat(6)}</p></main></body></html>`,
+      httpStatus: 200,
+    }));
+    Object.assign(f.container, { crawlerService: { fetchPage } });
+    const result = await call(tools, "read_page", {
+      chronicleId: "e1",
+      url: "https://farnost.cz/pout",
+    });
+    expect(result).toMatchObject({ ok: true, title: "Pouť" });
+    const text = (result as { text: string }).text;
+    expect(text).toContain("Pouť se konala 26. července na návsi.");
+    expect(text).not.toContain("Kontakt");
+    expect(f.items).toHaveLength(0);
+    expect(notes(f.messages())).toEqual([
+      "Přečtena stránka: https://farnost.cz/pout",
+    ]);
+  });
+
   it("fetch_public_data notes what was downloaded", async () => {
     const { f, tools } = setup();
     findMissingPublicSources.mockResolvedValue(["weather", "budget"]);

@@ -17,7 +17,7 @@ import {
   findMissingPublicSources,
   type PublicSource,
 } from "@/application/use-cases/chronicle-sources";
-import { createExtractFromUrlTool } from "@/infrastructure/ai/agent-tools/extract-from-url-tool";
+import { readPageText } from "@/application/chronicle/read-linked-page";
 import {
   KNOWLEDGE_CATEGORIES,
   createSaveKnowledgeItemsTool,
@@ -55,6 +55,9 @@ const version = z
   );
 
 const headingSchema = z.string().trim().min(1).max(120);
+
+/** A long page is cut here, so one page does not fill the client's context. */
+const PAGE_TEXT_LIMIT = 40_000;
 
 export function writingTools(ctx: McpContext): McpToolDef[] {
   const { container: c } = ctx;
@@ -232,20 +235,24 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
       },
     },
     {
-      name: "extract_from_url",
+      name: "read_page",
       description:
-        "Downloads a web page (e.g. a news item on the municipality's website) and saves what it finds as materials.",
+        "Reads a web page (e.g. a link the user gave) and returns what it says, without its menus; nothing is saved. Save what the chronicle should use with save_facts and the page as sourceUrl, or the page as one document with add_document. For a linked file (PDF, …) download and read it yourself.",
       inputSchema: { chronicleId, url: z.string().url() },
       handler: async (input: { chronicleId: string; url: string }) => {
         const entry = await loadOwnChronicle(ctx, input.chronicleId);
-        const result = await runAiSdkTool(
-          createExtractFromUrlTool(await legacyContext(entry)),
-          { url: input.url },
-        );
-        if (result.success) {
-          await note(entry.id, `Přečtena stránka: ${input.url}`);
+        const page = await readPageText(c, input.url);
+        if (!page) {
+          return {
+            ok: false as const,
+            error:
+              "Odkaz nevede na webovou stránku, nebo se ho nepodařilo stáhnout.",
+          };
         }
-        return result;
+        if (page.ok) await note(entry.id, `Přečtena stránka: ${input.url}`);
+        return page.ok
+          ? { ...page, text: page.text.slice(0, PAGE_TEXT_LIMIT) }
+          : page;
       },
     },
     {

@@ -71,9 +71,10 @@ export const CHAT_TOOL_LABELS: Record<
     running: "Hledám na internetu…",
     done: "Hledáno na internetu",
   },
+  webFetch: { running: "Čtu stránku…", done: "Přečtena stránka" },
   extractFromUrl: {
-    running: "Čtu webovou stránku…",
-    done: "Stránka zpracována",
+    running: "Čtu odkaz…",
+    done: "Odkaz přečten",
   },
   readUpload: { running: "Čtu soubor…", done: "Soubor přečten" },
   searchMaterials: {

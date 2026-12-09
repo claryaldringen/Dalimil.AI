@@ -29,7 +29,7 @@ function stem(term: string): string {
   return term;
 }
 
-function formatDate(date: Date | null): string | null {
+export function formatDate(date: Date | null): string | null {
   if (!date) return null;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

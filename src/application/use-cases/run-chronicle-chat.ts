@@ -17,7 +17,7 @@ import { CHAT_MODEL_ID } from "@/lib/constants";
 import { OFFER_CHOICES_TOOL, withoutEmptyReplies } from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
-import { webSearchTools } from "@/infrastructure/ai/web-search";
+import { webTools } from "@/infrastructure/ai/web-search";
 import {
   describeTemplate,
   summarizeStyle,
@@ -191,7 +191,7 @@ async function startChronicleTurn(
           writer,
           scheduleBackground: input.scheduleBackground,
         }),
-        ...webSearchTools(modelId),
+        ...webTools(modelId),
       };
       const result = streamText({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

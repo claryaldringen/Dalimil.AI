@@ -251,6 +251,14 @@ describe("runChronicleChat", () => {
         id: "anthropic.web_search_20250305",
       }),
     );
+    // …and read the pages it finds.
+    expect(model.doStreamCalls.at(-1)?.tools).toContainEqual(
+      expect.objectContaining({
+        type: "provider",
+        name: "webFetch",
+        id: "anthropic.web_fetch_20250910",
+      }),
+    );
     expect(
       (
         container as unknown as {

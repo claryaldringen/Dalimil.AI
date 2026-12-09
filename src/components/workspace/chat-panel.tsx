@@ -52,6 +52,7 @@ import { ChoiceCard } from "./choice-card";
 import { ActivityTrail } from "./activity-trail";
 import {
   activityOf,
+  hostOf,
   mergeActivity,
   type ActivityEvent,
   type ActivityItem,
@@ -237,14 +238,23 @@ function replyShowsProgress(message: UIMessage | undefined): boolean {
 }
 
 /** A search tool's labels with what it looks for, e.g. "Hledáno na internetu: „…“". */
-function withQuery(labels: ToolLabel, input: unknown): ToolLabel {
-  const query = (input as { query?: unknown } | null | undefined)?.query;
-  if (typeof query !== "string" || !query.trim()) return labels;
-  const quoted = `„${query.trim()}“`;
+/** Tools that read one page: their label names the page's site. */
+const PAGE_TOOLS = new Set(["webFetch", "extractFromUrl"]);
+
+/** A tool's label with what it looks for: the words, or the page's site. */
+function withQuery(name: string, labels: ToolLabel, input: unknown): ToolLabel {
+  const { query, url } = (input ?? {}) as { query?: unknown; url?: unknown };
+  const what =
+    typeof query === "string" && query.trim()
+      ? `„${query.trim()}“`
+      : PAGE_TOOLS.has(name) && typeof url === "string" && url.trim()
+        ? hostOf(url.trim())
+        : null;
+  if (!what) return labels;
   return {
     ...labels,
-    running: `${labels.running.replace(/…$/, "")}: ${quoted}…`,
-    done: `${labels.done}: ${quoted}`,
+    running: `${labels.running.replace(/…$/, "")}: ${what}…`,
+    done: `${labels.done}: ${what}`,
   };
 }
 
@@ -271,6 +281,7 @@ function ToolStatus({
 }) {
   const name = getToolName(part);
   const labels = withQuery(
+    name,
     allLabels[name] ?? { running: "Pracuji…", done: "Hotovo" },
     part.input,
   );

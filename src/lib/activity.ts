@@ -55,6 +55,17 @@ function isWebSearchResult(value: unknown): value is WebSearchResult {
   return r?.type === "web_search_result" && typeof r.url === "string";
 }
 
+type WebFetchResult = {
+  type: "web_fetch_result";
+  url: string;
+  content?: { title?: string | null } | null;
+};
+
+function isWebFetchResult(value: unknown): value is WebFetchResult {
+  const r = value as Partial<WebFetchResult> | null;
+  return r?.type === "web_fetch_result" && typeof r.url === "string";
+}
+
 /** The site of a link, for a short label: "cs.wikipedia.org". */
 export function hostOf(url: string): string {
   try {
@@ -66,7 +77,8 @@ export function hostOf(url: string): string {
 
 /**
  * The activity a tool's output carries, if any: our tools list it as
- * `activity`, the provider's web search returns the pages it found.
+ * `activity`, the provider's web search returns the pages it found and its
+ * page reading the page it read.
  */
 export function activityOf(output: unknown): ActivityItem[] {
   if (Array.isArray(output)) {
@@ -75,6 +87,15 @@ export function activityOf(output: unknown): ActivityItem[] {
       href: r.url,
       state: "done" as const,
     }));
+  }
+  if (isWebFetchResult(output)) {
+    return [
+      {
+        label: output.content?.title || hostOf(output.url),
+        href: output.url,
+        state: "done",
+      },
+    ];
   }
   const activity = (output as { activity?: unknown } | null | undefined)
     ?.activity;

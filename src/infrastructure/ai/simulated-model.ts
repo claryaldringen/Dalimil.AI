@@ -10,6 +10,8 @@ import type {
   LanguageModelV3StreamPart,
   LanguageModelV3Usage,
 } from "@ai-sdk/provider";
+import { pageText } from "@/lib/page-text";
+import { isPrivateUrl } from "@/lib/url-safety";
 
 /**
  * A stand-in for a real model during development: every call is written to
@@ -39,6 +41,11 @@ export interface SimulatedRequest {
   toolChoice: unknown;
   responseFormat: unknown;
   maxOutputTokens?: number;
+  /**
+   * Set when this request goes on with an earlier answer: the prompt ends
+   * with that answer so far, the page the model asked to read in it.
+   */
+  continues?: string;
 }
 
 /** A web search the model ran itself (the provider's web search tool). */
@@ -62,9 +69,46 @@ export interface SimulatedResponse {
   toolCalls?: { toolName: string; input: unknown }[];
   /** Searches run before the text, as the provider runs them in one answer. */
   webSearches?: SimulatedWebSearch[];
+  /**
+   * A page to read after the text (the provider's page reading): the app
+   * downloads it and asks the stand-in to go on with its answer.
+   */
+  webFetch?: { url: string };
 }
 
+/** What a page says, or why it could not be read (the API's error code). */
+export type SimulatedPage =
+  | { ok: true; title: string | null; text: string }
+  | { ok: false; error: string };
+
 const WEB_SEARCH_TOOL_ID = "anthropic.web_search_20250305";
+const WEB_FETCH_TOOL_ID = "anthropic.web_fetch_20250910";
+/** Pages one answer may read, as the app allows the real model. */
+const MAX_PAGES_PER_ANSWER = 5;
+const PAGE_TEXT_LIMIT = 40_000;
+
+/** Downloads a page for the stand-in the way the provider would read it. */
+async function downloadPage(url: string): Promise<SimulatedPage> {
+  try {
+    if (isPrivateUrl(url)) return { ok: false, error: "url_not_allowed" };
+    const response = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; Dalimil/1.0)" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) return { ok: false, error: "url_not_accessible" };
+    const type = response.headers.get("content-type") ?? "";
+    if (!type.startsWith("text/")) {
+      return { ok: false, error: "unsupported_content_type" };
+    }
+    const body = await response.text();
+    const page = type.includes("html")
+      ? pageText(body)
+      : { title: null, text: body };
+    return { ...page, ok: true, text: page.text.slice(0, PAGE_TEXT_LIMIT) };
+  } catch {
+    return { ok: false, error: "url_not_accessible" };
+  }
+}
 
 export function shouldSimulateModels(env: {
   SIMULATE_MODELS?: string;
@@ -152,7 +196,13 @@ async function writeAtomically(path: string, text: string) {
 
 export function createSimulatedModel(
   modelId: string,
-  options: { dir?: string; pollMs?: number; timeoutMs?: number } = {},
+  options: {
+    dir?: string;
+    pollMs?: number;
+    timeoutMs?: number;
+    /** Reads a page the stand-in asks for; downloads it by default. */
+    fetchPage?: (url: string) => Promise<SimulatedPage>;
+  } = {},
 ): LanguageModelV3 {
   // Statically scoped, so a production build does not trace the whole project.
   const dir = options.dir
@@ -160,10 +210,12 @@ export function createSimulatedModel(
     : join(process.cwd(), SIMULATED_MODEL_DIR);
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const fetchPage = options.fetchPage ?? downloadPage;
   const [provider] = modelId.split(":");
 
   async function ask(
     call: LanguageModelV3CallOptions,
+    continues?: string,
   ): Promise<{ id: string; response: SimulatedResponse }> {
     const id = randomUUID();
     const requestsDir = join(dir, "requests");
@@ -191,6 +243,7 @@ export function createSimulatedModel(
       toolChoice: call.toolChoice ?? null,
       responseFormat: call.responseFormat ?? null,
       maxOutputTokens: call.maxOutputTokens,
+      ...(continues ? { continues } : {}),
     };
     const requestPath = join(requestsDir, `${id}.json`);
     const responsePath = join(responsesDir, `${id}.json`);
@@ -225,18 +278,24 @@ export function createSimulatedModel(
     }
   }
 
-  function toContent(
+  function toolNameOf(
+    tools: LanguageModelV3CallOptions["tools"],
+    id: string,
+    fallback: string,
+  ): string {
+    return (
+      tools?.find((t) => t.type === "provider" && t.id === id)?.name ?? fallback
+    );
+  }
+
+  /** The searches and the text of one response, as the provider sends them. */
+  function searchesAndText(
     id: string,
     response: SimulatedResponse,
     tools: LanguageModelV3CallOptions["tools"],
-  ): {
-    content: LanguageModelV3Content[];
-    finishReason: LanguageModelV3FinishReason;
-  } {
+  ): LanguageModelV3Content[] {
     const content: LanguageModelV3Content[] = [];
-    const webSearchTool =
-      tools?.find((t) => t.type === "provider" && t.id === WEB_SEARCH_TOOL_ID)
-        ?.name ?? "webSearch";
+    const webSearchTool = toolNameOf(tools, WEB_SEARCH_TOOL_ID, "webSearch");
     (response.webSearches ?? []).forEach((search, n) => {
       const toolCallId = `srvtoolu_${id}_${n}`;
       content.push(
@@ -262,22 +321,129 @@ export function createSimulatedModel(
       );
     });
     if (response.text) content.push({ type: "text", text: response.text });
-    (response.toolCalls ?? []).forEach((call, n) => {
-      content.push({
+    return content;
+  }
+
+  /** The page reading as the provider sends it: the call and the page. */
+  async function readPage(
+    id: string,
+    url: string,
+    tools: LanguageModelV3CallOptions["tools"],
+  ): Promise<LanguageModelV3Content[]> {
+    const toolName = toolNameOf(tools, WEB_FETCH_TOOL_ID, "webFetch");
+    const toolCallId = `srvtoolu_${id}_fetch`;
+    const page = await fetchPage(url);
+    return [
+      {
         type: "tool-call",
-        toolCallId: `call_${id}_${n}`,
-        toolName: call.toolName,
-        input: JSON.stringify(call.input ?? {}),
-      });
-    });
-    const hasToolCalls = (response.toolCalls ?? []).length > 0;
-    return {
-      content,
-      finishReason: {
-        unified: hasToolCalls ? "tool-calls" : "stop",
-        raw: undefined,
+        toolCallId,
+        toolName,
+        input: JSON.stringify({ url }),
+        providerExecuted: true,
       },
-    };
+      page.ok
+        ? {
+            type: "tool-result",
+            toolCallId,
+            toolName,
+            result: {
+              type: "web_fetch_result",
+              url,
+              retrievedAt: new Date().toISOString(),
+              content: {
+                type: "document",
+                title: page.title,
+                source: {
+                  type: "text",
+                  mediaType: "text/plain",
+                  data: page.text,
+                },
+              },
+            },
+          }
+        : {
+            type: "tool-result",
+            toolCallId,
+            toolName,
+            isError: true,
+            result: {
+              type: "web_fetch_tool_result_error",
+              errorCode: page.error,
+            },
+          },
+    ];
+  }
+
+  /** The answer so far as the last message of the prompt, for going on. */
+  function asAssistantMessage(content: LanguageModelV3Content[]) {
+    return {
+      role: "assistant" as const,
+      content: content.map((part) => {
+        if (part.type === "tool-call") {
+          return {
+            type: "tool-call" as const,
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            input: JSON.parse(part.input),
+            providerExecuted: true,
+          };
+        }
+        if (part.type === "tool-result") {
+          return {
+            type: "tool-result" as const,
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            output: {
+              type: part.isError ? ("error-json" as const) : ("json" as const),
+              value: part.result,
+            },
+          };
+        }
+        return part;
+      }),
+    } as LanguageModelV3CallOptions["prompt"][number];
+  }
+
+  /**
+   * Asks the stand-in, and when it wants to read a page, reads it and asks
+   * it to go on – one answer, as the provider runs its tools within one.
+   */
+  async function answer(call: LanguageModelV3CallOptions): Promise<{
+    content: LanguageModelV3Content[];
+    finishReason: LanguageModelV3FinishReason;
+  }> {
+    const content: LanguageModelV3Content[] = [];
+    let first: string | undefined;
+    for (let pages = 0; ; pages++) {
+      const next = first
+        ? { ...call, prompt: [...call.prompt, asAssistantMessage(content)] }
+        : call;
+      const { id, response } = await ask(next, first);
+      first ??= id;
+      content.push(...searchesAndText(id, response, call.tools));
+      if (response.webFetch?.url && pages < MAX_PAGES_PER_ANSWER) {
+        content.push(
+          ...(await readPage(id, response.webFetch.url, call.tools)),
+        );
+        continue;
+      }
+      (response.toolCalls ?? []).forEach((toolCall, n) => {
+        content.push({
+          type: "tool-call",
+          toolCallId: `call_${id}_${n}`,
+          toolName: toolCall.toolName,
+          input: JSON.stringify(toolCall.input ?? {}),
+        });
+      });
+      const hasToolCalls = (response.toolCalls ?? []).length > 0;
+      return {
+        content,
+        finishReason: {
+          unified: hasToolCalls ? "tool-calls" : "stop",
+          raw: undefined,
+        },
+      };
+    }
   }
 
   return {
@@ -286,30 +452,29 @@ export function createSimulatedModel(
     modelId,
     supportedUrls: {},
     async doGenerate(call) {
-      const { id, response } = await ask(call);
       return {
-        ...toContent(id, response, call.tools),
+        ...(await answer(call)),
         usage: ZERO_USAGE,
         warnings: [],
       };
     },
     async doStream(call) {
-      const { id, response } = await ask(call);
-      const { content, finishReason } = toContent(id, response, call.tools);
+      const { content, finishReason } = await answer(call);
       const parts: LanguageModelV3StreamPart[] = [
         { type: "stream-start", warnings: [] },
       ];
-      for (const part of content) {
+      content.forEach((part, n) => {
         if (part.type === "text") {
+          const id = `text-${n}`;
           parts.push(
-            { type: "text-start", id: "text" },
-            { type: "text-delta", id: "text", delta: part.text },
-            { type: "text-end", id: "text" },
+            { type: "text-start", id },
+            { type: "text-delta", id, delta: part.text },
+            { type: "text-end", id },
           );
         } else {
           parts.push(part as LanguageModelV3StreamPart);
         }
-      }
+      });
       parts.push({ type: "finish", usage: ZERO_USAGE, finishReason });
       return {
         stream: new ReadableStream<LanguageModelV3StreamPart>({

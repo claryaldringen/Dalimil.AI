@@ -128,4 +128,57 @@ describe("ChatPanel activity", () => {
       screen.getByRole("link", { name: "2024 – Wikipedie" }),
     ).toHaveAttribute("href", "https://cs.wikipedia.org/wiki/2024");
   });
+
+  it("names the site of a page Dalimil read", () => {
+    const messages: UIMessage[] = [
+      {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Co povodně?" }],
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-webFetch",
+            toolCallId: "srvtoolu_2",
+            state: "output-available",
+            providerExecuted: true,
+            input: { url: "https://www.irozhlas.cz/zpravy/povodne" },
+            output: {
+              type: "web_fetch_result",
+              url: "https://www.irozhlas.cz/zpravy/povodne",
+              retrievedAt: null,
+              content: {
+                type: "document",
+                title: "Povodně 2024",
+                source: { type: "text", mediaType: "text/plain", data: "…" },
+              },
+            },
+          } as unknown as UIMessage["parts"][number],
+          { type: "text", text: "Podle iROZhlasu…" },
+        ],
+      },
+    ];
+    render(
+      <ChatPanel
+        api="/api/chat-test"
+        initialMessages={messages}
+        uploadsEnabled={false}
+        toolLabels={{
+          webFetch: { running: "Čtu stránku…", done: "Přečtena stránka" },
+        }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Přečtena stránka: www\.irozhlas\.cz/,
+      }),
+    );
+    expect(screen.getByRole("link", { name: "Povodně 2024" })).toHaveAttribute(
+      "href",
+      "https://www.irozhlas.cz/zpravy/povodne",
+    );
+  });
 });

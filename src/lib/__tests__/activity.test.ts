@@ -31,6 +31,27 @@ describe("mergeActivity", () => {
 });
 
 describe("activityOf", () => {
+  it("shows the page Dalimil read", () => {
+    expect(
+      activityOf({
+        type: "web_fetch_result",
+        url: "https://www.irozhlas.cz/zpravy/povodne",
+        retrievedAt: null,
+        content: {
+          type: "document",
+          title: "Povodně 2024",
+          source: { type: "text", mediaType: "text/plain", data: "…" },
+        },
+      }),
+    ).toEqual([
+      {
+        label: "Povodně 2024",
+        href: "https://www.irozhlas.cz/zpravy/povodne",
+        state: "done",
+      },
+    ]);
+  });
+
   it("lists the pages a web search found", () => {
     expect(
       activityOf([

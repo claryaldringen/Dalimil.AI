@@ -111,6 +111,15 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("sourceUrl");
   });
 
+  it("reads a page before it saves what the page says", () => {
+    const app = buildChronicleChatSystemPrompt({
+      ...base,
+      template: describeTemplate(null),
+    });
+    expect(app).toContain("read it with webFetch");
+    expect(app).toContain("a search result alone is not enough");
+  });
+
   it("looks at the year's events among the materials before the internet", () => {
     const app = buildChronicleChatSystemPrompt({
       ...base,

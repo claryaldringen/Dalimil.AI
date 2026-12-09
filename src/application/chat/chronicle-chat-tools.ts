@@ -138,9 +138,11 @@ function withPageActivity(
       activity.report({
         ...page,
         state: result.success ? "done" : "failed",
-        note: result.success
-          ? itemCount(result.itemsCreated ?? 0)
-          : result.error,
+        note: !result.success
+          ? result.error
+          : result.itemsCreated
+            ? itemCount(result.itemsCreated)
+            : "nic pro kroniku",
       });
       return { ...result, activity: activity.items() };
     },

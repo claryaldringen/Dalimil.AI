@@ -12,7 +12,7 @@ export const WORKFLOW_RULES = {
   fillEmptyChapters:
     '"Write the chronicle" means: fill the chapters that have no text yet. Rewrite a chapter that already has text only when the user names it or confirms.',
   searchTheWeb:
-    "Look up on the internet what the materials cannot know – events in the Czech Republic and the region in that year, public facts such as dates and results – and save what the chronicle should use as facts with the page it comes from; never save what no page confirms.",
+    "Look up on the internet what the materials cannot know – events in the Czech Republic and the region in that year, public facts such as dates and results – and save what the chronicle should use as facts with the page it comes from. Read the page itself before you save what it says – a search result alone is not enough – and never save what no page confirms.",
   onlyTrueFacts:
     "Use only facts from the materials or from the user, only about that year; never invent names, numbers, dates or places, and leave out what has no material.",
   talkAboutTheYear:

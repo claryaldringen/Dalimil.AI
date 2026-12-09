@@ -60,7 +60,7 @@ const DOCUMENT_WEIGHTS: [string, number][] = [
 
 const YEAR = /\b(?:19|20)\d{2}\b/g;
 
-const MIME_BY_EXTENSION: Record<string, string> = {
+export const MIME_BY_EXTENSION: Record<string, string> = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   odt: "application/vnd.oasis.opendocument.text",
