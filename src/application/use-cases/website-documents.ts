@@ -48,6 +48,14 @@ const DOCUMENT_WEIGHTS: [string, number][] = [
   ["zpravodaj", 2],
   ["vyrocni", 2],
   ["zprava", 1],
+  ["vyhlask", 1],
+  ["ozv", 1],
+  // A notice that a decree was published says little the decree does not,
+  // an invitation little the minutes will not.
+  ["oznameni o vyhlaseni", -2],
+  ["pozvank", -2],
+  // Attachments are mostly maps and lists of plots.
+  ["priloh", -3],
 ];
 
 const YEAR = /\b(?:19|20)\d{2}\b/g;
@@ -76,9 +84,19 @@ function countWords(text: string, words: string[]): number {
   return words.filter((w) => text.includes(w)).length;
 }
 
+/** Whether a word starts at a word boundary in the text ("ozv", not "pozvánka"). */
+function hasWord(text: string, word: string): boolean {
+  let at = text.indexOf(word);
+  while (at !== -1) {
+    if (at === 0 || !/[a-z0-9]/.test(text[at - 1])) return true;
+    at = text.indexOf(word, at + 1);
+  }
+  return false;
+}
+
 function weight(text: string): number {
   return DOCUMENT_WEIGHTS.reduce(
-    (sum, [word, w]) => sum + (text.includes(word) ? w : 0),
+    (sum, [word, w]) => sum + (hasWord(text, word) ? w : 0),
     0,
   );
 }

@@ -107,6 +107,50 @@ describe("findYearDocuments", () => {
     ]);
   });
 
+  it("leaves attachments and notices of publication for last", async () => {
+    const { deps } = finder(
+      [page("https://obec.cz/deska/ozv-1-2024.html", "OZV č. 1/2024")],
+      {
+        "https://obec.cz/deska/ozv-1-2024.html": [
+          doc("https://obec.cz/f/p1.pdf", "Příloha č. 1 k 1_2024.pdf"),
+          doc(
+            "https://obec.cz/f/ozn.pdf",
+            "Oznámení o vyhlášení právního předpisu 2024_1.pdf",
+          ),
+          doc(
+            "https://obec.cz/f/ozv.pdf",
+            "OZV – o místním poplatku za užívání veřejného prostranství.pdf",
+          ),
+          doc("https://obec.cz/f/smernice.pdf", "Směrnice 1-2024.pdf"),
+        ],
+      },
+    );
+    const { documents } = await findYearDocuments(deps, "m1", 2024);
+    expect(documents.map((d) => d.label)).toEqual([
+      "OZV – o místním poplatku za užívání veřejného prostranství.pdf",
+      "Směrnice 1-2024.pdf",
+      "Oznámení o vyhlášení právního předpisu 2024_1.pdf",
+      "Příloha č. 1 k 1_2024.pdf",
+    ]);
+  });
+
+  it("puts an invitation to a meeting after the documents of the year", async () => {
+    const { deps } = finder(
+      [page("https://obec.cz/deska-2024/", "Úřední deska 2024")],
+      {
+        "https://obec.cz/deska-2024/": [
+          doc("https://obec.cz/f/pozvanka.pdf", "Pozvánka.pdf"),
+          doc("https://obec.cz/f/smernice.pdf", "Směrnice o zakázkách.pdf"),
+        ],
+      },
+    );
+    const { documents } = await findYearDocuments(deps, "m1", 2024);
+    expect(documents.map((d) => d.label)).toEqual([
+      "Směrnice o zakázkách.pdf",
+      "Pozvánka.pdf",
+    ]);
+  });
+
   it("finds nothing before the website has been read", async () => {
     const deps = {
       crawlJobRepository: { findLatestByMunicipality: async () => null },
