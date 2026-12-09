@@ -92,3 +92,40 @@ describe("ChatPanel opened while Dalimil is still answering", () => {
     expect(screen.queryByText("Dalimil ještě dokončuje odpověď…")).toBeNull();
   });
 });
+
+describe("ChatPanel with a reply that stopped after a step", () => {
+  const stopped: UIMessage = {
+    id: "a1",
+    role: "assistant",
+    parts: [
+      { type: "step-start" },
+      { type: "text", text: "Prohledám podklady.", state: "done" },
+      {
+        type: "tool-searchMaterials",
+        toolCallId: "s1",
+        state: "output-available",
+        input: { query: "revitalizace" },
+        output: { ok: true, total: 0, hits: [] },
+      } as UIMessage["parts"][number],
+    ],
+  };
+
+  it("offers to let Dalimil finish it", async () => {
+    render(
+      <ChatPanel
+        api={API}
+        initialMessages={[question, stopped]}
+        uploadsEnabled={false}
+        toolLabels={CHAT_TOOL_LABELS}
+      />,
+    );
+    expect(screen.getByText("Dalimil odpověď nedokončil.")).toBeTruthy();
+    expect(chatPosts()).toHaveLength(0);
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Pokračovat" }).click();
+    });
+    expect(chatPosts()).toHaveLength(1);
+    expect(String(chatPosts()[0][1]?.body)).toContain("Pokračuj.");
+  });
+});

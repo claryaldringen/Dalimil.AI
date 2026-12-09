@@ -43,7 +43,10 @@ import {
 import { AttachmentTile, type TileState } from "./attachment-tile";
 import { attachmentsOf, uploadsReadyTrigger } from "./attachments";
 import { useUploadStatuses, type UploadInfo } from "./use-upload-statuses";
-import { shouldSendAutomatically } from "@/lib/chat-continuation";
+import {
+  replyStoppedAfterStep,
+  shouldSendAutomatically,
+} from "@/lib/chat-continuation";
 import { chatErrorText } from "./chat-error";
 import { ChoiceCard } from "./choice-card";
 import { ActivityTrail } from "./activity-trail";
@@ -982,6 +985,19 @@ export function ChatPanel({
                 Přemýšlím…
               </div>
             )
+          )}
+
+          {!busy && !error && replyStoppedAfterStep(messages, clientTools) && (
+            <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-sm">
+              <span>Dalimil odpověď nedokončil.</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => send("Pokračuj.")}
+              >
+                Pokračovat
+              </Button>
+            </div>
           )}
 
           {error && !busy && (
