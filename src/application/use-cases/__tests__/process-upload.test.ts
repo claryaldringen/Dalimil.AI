@@ -48,4 +48,20 @@ describe("processUpload", () => {
       expect.objectContaining({ status: "completed", itemsCreated: 1 }),
     );
   });
+
+  it("reads a file for the chronicle year", async () => {
+    const d = deps("Zápis ze zastupitelstva");
+    await processUpload(d as never, "up1", 2024);
+    const options = d.documentProcessorService.processDocument.mock
+      .calls[0] as unknown[];
+    expect(options[6]).toMatchObject({ year: 2024 });
+  });
+
+  it("reads a file without a year before the chronicle has one", async () => {
+    const d = deps("Zápis ze zastupitelstva");
+    await processUpload(d as never, "up1");
+    const options = d.documentProcessorService.processDocument.mock
+      .calls[0] as unknown[];
+    expect((options[6] as { year?: number | null }).year ?? null).toBeNull();
+  });
 });

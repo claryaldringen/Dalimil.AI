@@ -27,6 +27,12 @@ export async function POST(request: Request) {
   }
   const member = await sessionMember(municipalityId);
   if (!member.ok) return member.response;
+  // The chronicle year the file was attached for, when there is one.
+  const yearField = Number(formData.get("year"));
+  const year =
+    Number.isInteger(yearField) && yearField >= 1000 && yearField <= 2999
+      ? yearField
+      : null;
 
   const mimeType = resolveMimeType(file.name, file.type);
   const parsed = uploadFileSchema.safeParse({
@@ -67,6 +73,7 @@ export async function POST(request: Request) {
         fileStorageService: container.fileStorageService,
       },
       upload.id,
+      year,
     );
   });
 

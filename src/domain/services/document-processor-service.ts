@@ -5,6 +5,16 @@ export interface DocumentProcessorResult {
   items: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[];
 }
 
+export interface DocumentProcessingOptions {
+  /**
+   * The chronicle year the document is read for: the helper notes only
+   * that year, and the items get `metadata.year`. Null before a chronicle
+   * has a year.
+   */
+  year?: number | null;
+  onProgress?: (current: number, total: number) => void;
+}
+
 export interface DocumentProcessorService {
   processDocument(
     modelId: string,
@@ -13,6 +23,6 @@ export interface DocumentProcessorService {
     municipalityId: string,
     uploadId: string,
     uploadedBy: string,
-    onProgress?: (current: number, total: number) => void,
+    options?: DocumentProcessingOptions,
   ): Promise<DocumentProcessorResult>;
 }

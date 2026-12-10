@@ -85,6 +85,8 @@ export interface ChatPanelProps {
   uploadsEnabled: boolean;
   /** The municipality the attached files belong to. */
   uploadMunicipalityId?: string | null;
+  /** The chronicle year the attached files are read for. */
+  uploadYear?: number | null;
   toolLabels: Record<string, ToolLabel>;
   /** Shown while the conversation has no visible message (without kickoff). */
   emptyState?: ReactNode;
@@ -511,6 +513,7 @@ export function ChatPanel({
   initialMessages,
   uploadsEnabled,
   uploadMunicipalityId = null,
+  uploadYear = null,
   toolLabels,
   emptyState,
   suggestions = [],
@@ -821,6 +824,7 @@ export function ChatPanel({
       if (uploadMunicipalityId) {
         body.append("municipalityId", uploadMunicipalityId);
       }
+      if (uploadYear) body.append("year", String(uploadYear));
       void fetch("/api/uploads", { method: "POST", body })
         .then(async (res) => {
           const json = await res.json().catch(() => ({}));

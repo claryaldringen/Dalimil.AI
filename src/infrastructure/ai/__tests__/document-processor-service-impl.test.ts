@@ -64,4 +64,53 @@ describe("DocumentProcessorServiceImpl", () => {
       "Podklady jsou pro kroniku obce Obec Račice.",
     );
   });
+
+  it("tells the helper model the year", async () => {
+    generateObject.mockResolvedValue({
+      object: { documentType: "vyhláška", items: [] },
+    });
+    await new DocumentProcessorServiceImpl().processDocument(
+      "anthropic:test",
+      "Text.",
+      "x.pdf",
+      "m1",
+      "",
+      "user1",
+      { year: 2024 },
+    );
+    expect(generateObject.mock.calls[0][0].prompt).toContain("roku 2024");
+  });
+
+  it("marks the items with the year", async () => {
+    generateObject.mockResolvedValue({
+      object: { documentType: "vyhláška", items: [item("zastupitelstvo")] },
+    });
+    const { items } = await new DocumentProcessorServiceImpl().processDocument(
+      "anthropic:test",
+      "Text.",
+      "x.pdf",
+      "m1",
+      "",
+      "user1",
+      { year: 2024 },
+    );
+    expect(items[0].metadata).toEqual({ fileName: "x.pdf", year: 2024 });
+  });
+
+  it("reports progress through the options", async () => {
+    generateObject.mockResolvedValue({
+      object: { documentType: "vyhláška", items: [] },
+    });
+    const onProgress = vi.fn();
+    await new DocumentProcessorServiceImpl().processDocument(
+      "anthropic:test",
+      "Text.",
+      "x.pdf",
+      "m1",
+      "",
+      "user1",
+      { onProgress },
+    );
+    expect(onProgress).toHaveBeenCalledWith(1, 1);
+  });
 });

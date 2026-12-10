@@ -15,9 +15,14 @@ interface ProcessUploadDeps {
   fileStorageService: FileStorageService;
 }
 
+/**
+ * Reads an attached file into materials. `year` is the chronicle year it was
+ * attached for (null before the chronicle has one).
+ */
 export async function processUpload(
   deps: ProcessUploadDeps,
   uploadId: string,
+  year: number | null = null,
 ): Promise<void> {
   const upload = await deps.uploadRepository.findById(uploadId);
   if (!upload) throw new Error("Upload not found");
@@ -61,10 +66,13 @@ export async function processUpload(
         upload.municipalityId,
         uploadId,
         upload.uploadedBy,
-        (current, total) => {
-          deps.uploadRepository.update(uploadId, {
-            processingDetail: `${current}/${total}`,
-          });
+        {
+          year,
+          onProgress: (current, total) => {
+            deps.uploadRepository.update(uploadId, {
+              processingDetail: `${current}/${total}`,
+            });
+          },
         },
       );
 

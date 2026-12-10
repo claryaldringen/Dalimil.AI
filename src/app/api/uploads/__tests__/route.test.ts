@@ -9,10 +9,12 @@ const initiateUpload = vi.fn(
     status: "pending",
   }),
 );
+const processUpload = vi.fn(async () => {});
 vi.mock("next/server", async (original) => ({
   ...(await original<object>()),
-  after: () => {},
+  after: (task: () => unknown) => task(),
 }));
+vi.mock("@/application/use-cases/process-upload", () => ({ processUpload }));
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => ({ user: { id: "u1" } }),
 }));
@@ -27,13 +29,14 @@ vi.mock("@/container", () => ({
 
 const { POST } = await import("../route");
 
-function upload(municipalityId?: string) {
+function upload(municipalityId?: string, year?: string) {
   const body = new FormData();
   body.append(
     "file",
     new File(["Zápis ze zastupitelstva"], "zapis.txt", { type: "text/plain" }),
   );
   if (municipalityId) body.append("municipalityId", municipalityId);
+  if (year) body.append("year", year);
   return POST(
     new Request("http://localhost/api/uploads", { method: "POST", body }),
   );
@@ -43,6 +46,7 @@ describe("POST /api/uploads", () => {
   beforeEach(() => {
     memberOf = ["m1"];
     initiateUpload.mockClear();
+    processUpload.mockClear();
   });
 
   it("refuses an upload to a municipality the user does not belong to", async () => {
@@ -60,5 +64,15 @@ describe("POST /api/uploads", () => {
     const res = await upload("m1");
     expect(res.status).toBe(200);
     expect(initiateUpload.mock.calls[0][1]).toBe("m1");
+  });
+
+  it("passes the chronicle year to the processing", async () => {
+    await upload("m1", "2024");
+    expect((processUpload.mock.calls[0] as unknown[])[2]).toBe(2024);
+  });
+
+  it("ignores a year that is not one", async () => {
+    await upload("m1", "abc");
+    expect((processUpload.mock.calls[0] as unknown[])[2]).toBeNull();
   });
 });

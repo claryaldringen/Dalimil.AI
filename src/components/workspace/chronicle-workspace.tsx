@@ -181,6 +181,7 @@ export function ChronicleWorkspace({
               turnRunning={turnRunning}
               uploadsEnabled
               uploadMunicipalityId={entry.municipalityId ?? null}
+              uploadYear={entry.year}
               toolLabels={TOOL_LABELS}
               startWith={startWith}
               watch={websiteWatch}

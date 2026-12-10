@@ -2,6 +2,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import { registry } from "./provider-registry";
 import type {
+  DocumentProcessingOptions,
   DocumentProcessorService,
   DocumentProcessorResult,
 } from "@/domain/services/document-processor-service";
@@ -85,7 +86,7 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
     municipalityId: string,
     uploadId: string,
     uploadedBy: string,
-    onProgress?: (current: number, total: number) => void,
+    { year = null, onProgress }: DocumentProcessingOptions = {},
   ): Promise<DocumentProcessorResult> {
     const chunks = splitIntoChunks(text);
     const municipalityName =
@@ -108,6 +109,7 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
           i + 1,
           totalChunks,
           municipalityName,
+          year,
         ),
         schema: documentProcessingSchema,
       });
@@ -132,7 +134,7 @@ export class DocumentProcessorServiceImpl implements DocumentProcessorService {
         verified: false,
         relevance: 0.5,
         tags: [],
-        metadata: { fileName },
+        metadata: year ? { fileName, year } : { fileName },
         createdBy: uploadedBy,
       }));
 

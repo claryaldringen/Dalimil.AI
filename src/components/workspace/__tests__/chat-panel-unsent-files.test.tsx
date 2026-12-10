@@ -105,4 +105,36 @@ describe("ChatPanel with a file not sent yet", () => {
     });
     await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
   });
+
+  it("sends the chronicle year with an attached file", async () => {
+    const { container } = render(
+      <ChatPanel
+        api={API}
+        initialMessages={answered}
+        uploadsEnabled
+        uploadMunicipalityId="m1"
+        uploadYear={2024}
+        toolLabels={{}}
+      />,
+    );
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [new File(["x"], "zapis.pdf", { type: "application/pdf" })],
+      },
+    });
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => url === "/api/uploads")).toBe(
+        true,
+      ),
+    );
+    const [, init] = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/uploads",
+    )!;
+    const body = (init as RequestInit).body as FormData;
+    expect(body.get("year")).toBe("2024");
+    expect(body.get("municipalityId")).toBe("m1");
+  });
 });
