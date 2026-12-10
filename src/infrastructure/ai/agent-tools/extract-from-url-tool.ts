@@ -16,6 +16,7 @@ export function createExtractFromUrlTool(ctx: ToolContext) {
           municipalityId: ctx.municipalityId,
           userId: ctx.userId,
           url,
+          year: ctx.year,
         });
         if (!result.ok) {
           return { success: false as const, error: result.error };

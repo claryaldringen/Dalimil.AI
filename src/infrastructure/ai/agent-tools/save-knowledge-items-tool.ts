@@ -78,7 +78,8 @@ export function createSaveKnowledgeItemsTool(ctx: ToolContext) {
           verified: false,
           relevance: 0.8,
           tags: [item.sourceUrl ? "web" : "manual"],
-          metadata: {},
+          // Undated facts still count for the chronicle year they were saved for.
+          metadata: { year: ctx.year },
           createdBy: ctx.userId,
         }));
 

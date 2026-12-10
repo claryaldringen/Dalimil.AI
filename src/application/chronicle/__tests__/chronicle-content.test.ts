@@ -53,6 +53,7 @@ const input = (use: boolean, uploadId = "u1") => ({
   userId: "user1",
   uploadId,
   use,
+  year: 2024,
 });
 
 describe("chronicleContentAsMaterials", () => {
@@ -67,6 +68,7 @@ describe("chronicleContentAsMaterials", () => {
       "m1",
       "u1",
       "user1",
+      { year: 2024 },
     );
     expect(deps.knowledgeItemRepository.createMany).toHaveBeenCalled();
     // It stays the template's chronicle, now with materials.

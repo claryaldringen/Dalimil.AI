@@ -331,7 +331,7 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
           verified: false,
           relevance: 0.8,
           tags: ["claude-code"],
-          metadata: {},
+          metadata: { year: entry.year },
           createdBy: ctx.userId,
         });
         await note(entry.id, `Přidán podklad: ${input.title}`);

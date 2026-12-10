@@ -34,6 +34,8 @@ export async function chronicleContentAsMaterials(
     uploadId: string;
     /** true: among the materials; false: out of them. */
     use: boolean;
+    /** The chronicle year the content is read for. */
+    year: number;
   },
 ): Promise<ChronicleContentResult> {
   const upload = await deps.uploadRepository.findById(input.uploadId);
@@ -76,6 +78,7 @@ export async function chronicleContentAsMaterials(
     input.municipalityId,
     upload.id,
     input.userId,
+    { year: input.year },
   );
   const created = await deps.knowledgeItemRepository.createMany(result.items);
   await deps.uploadRepository.update(upload.id, {

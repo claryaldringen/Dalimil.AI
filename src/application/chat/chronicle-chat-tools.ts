@@ -494,6 +494,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             userId: ctx.userId,
             uploadId,
             use,
+            year: ctx.year,
           });
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };

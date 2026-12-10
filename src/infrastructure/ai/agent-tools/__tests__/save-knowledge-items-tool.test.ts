@@ -9,6 +9,7 @@ function setup() {
   );
   const ctx = {
     municipalityId: "m1",
+    year: 2024,
     userId: "u1",
     knowledgeItemRepository: { createMany },
   } as unknown as ToolContext;
@@ -39,6 +40,27 @@ describe("saveFacts", () => {
       sourceType: "web",
       sourceUrl: "https://cs.wikipedia.org/wiki/2024",
       tags: ["web"],
+    });
+  });
+
+  it("marks saved facts with the chronicle year", async () => {
+    const { tool, createMany } = setup();
+    await tool.execute!(
+      {
+        items: [
+          {
+            title: "Kronikářem je Jan Novák",
+            content: "Kroniku vede od roku 2019.",
+            type: "fact",
+            category: "ostatni",
+          },
+        ],
+      },
+      options,
+    );
+    expect(createMany.mock.calls[0][0][0]).toMatchObject({
+      date: null,
+      metadata: { year: 2024 },
     });
   });
 

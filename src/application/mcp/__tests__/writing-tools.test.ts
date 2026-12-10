@@ -205,6 +205,8 @@ describe("MCP writing tools", () => {
       createdBy: "u1",
     });
     expect(item.date?.getFullYear()).toBe(2025);
+    // Marked with the chronicle's year, so an undated one counts for it too.
+    expect(item.metadata).toEqual({ year: 2025 });
     expect(notes(f.messages())).toEqual([
       "Přidán podklad: Zápis ze zastupitelstva 3/2025",
     ]);

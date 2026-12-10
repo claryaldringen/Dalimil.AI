@@ -84,6 +84,7 @@ export function createReadWebsiteDocumentsTool(
             userId: ctx.userId,
             url: d.url,
             label: d.label,
+            year: ctx.year,
           }).finally(() =>
             reading.delete(readingKey(ctx.municipalityId, d.url)),
           );

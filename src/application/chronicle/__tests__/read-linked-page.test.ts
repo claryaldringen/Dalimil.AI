@@ -27,7 +27,7 @@ function extracted(title: string, date: string | null = "2024-07-26") {
     verified: false,
     relevance: 0.5,
     tags: [],
-    metadata: { fileName: "Pouť | Farnost" },
+    metadata: { fileName: "Pouť | Farnost", year: 2024 },
     createdBy: "u1",
   } as Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">;
 }
@@ -83,7 +83,12 @@ function setup(
     },
   };
   const read = () =>
-    readLinkedPage(deps, { municipalityId: "m1", userId: "u1", url: URL_ });
+    readLinkedPage(deps, {
+      municipalityId: "m1",
+      userId: "u1",
+      url: URL_,
+      year: 2024,
+    });
   return { read, deps, processDocument, createMany, deleteMany };
 }
 
@@ -113,7 +118,11 @@ describe("readLinkedPage", () => {
         sourceId: null,
         sourceUrl: URL_,
         tags: ["web-extract"],
-        metadata: { extractedFrom: URL_, pageTitle: "Pouť | Farnost" },
+        metadata: {
+          year: 2024,
+          extractedFrom: URL_,
+          pageTitle: "Pouť | Farnost",
+        },
       }),
     ]);
     expect(result).toEqual({
@@ -139,6 +148,14 @@ describe("readLinkedPage", () => {
     });
     await read();
     expect(deleteMany).toHaveBeenCalledWith("m1", ["old"]);
+  });
+
+  it("reads the page for the chronicle year", async () => {
+    const { read, processDocument } = setup();
+    await read();
+    expect((processDocument.mock.calls[0] as unknown[])[6]).toEqual({
+      year: 2024,
+    });
   });
 
   it("refuses a page that shows a bot check instead of its content", async () => {

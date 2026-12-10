@@ -104,7 +104,13 @@ async function linkedText(deps: Deps, url: string): Promise<PageText> {
  */
 export async function readLinkedPage(
   deps: Deps,
-  input: { municipalityId: string; userId: string; url: string },
+  input: {
+    municipalityId: string;
+    userId: string;
+    url: string;
+    /** The chronicle year the link is read for. */
+    year: number;
+  },
 ): Promise<LinkedPageResult> {
   let page;
   try {
@@ -121,6 +127,7 @@ export async function readLinkedPage(
     input.municipalityId,
     "",
     input.userId,
+    { year: input.year },
   );
 
   const earlier = await deps.knowledgeItemRepository.findByMunicipality(
@@ -150,7 +157,11 @@ export async function readLinkedPage(
         item.title + (item.content ?? ""),
       ),
       tags: ["web-extract"],
-      metadata: { extractedFrom: input.url, pageTitle: page.title },
+      metadata: {
+        year: input.year,
+        extractedFrom: input.url,
+        pageTitle: page.title,
+      },
     }));
   await deps.knowledgeItemRepository.createMany(toSave);
 

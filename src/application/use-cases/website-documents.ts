@@ -179,7 +179,14 @@ export async function readWebsiteDocument(
     documentProcessorService: DocumentProcessorService;
     knowledgeItemRepository: Pick<KnowledgeItemRepository, "createMany">;
   },
-  input: { municipalityId: string; userId: string; url: string; label: string },
+  input: {
+    municipalityId: string;
+    userId: string;
+    url: string;
+    label: string;
+    /** The chronicle year the document is read for. */
+    year: number;
+  },
 ): Promise<{ ok: true; items: number } | { ok: false; error: string }> {
   const file = await deps.crawlerService.fetchFile(input.url);
   if (!file) return { ok: false, error: "Dokument se nepodařilo stáhnout." };
@@ -208,6 +215,7 @@ export async function readWebsiteDocument(
       input.municipalityId,
       "",
       input.userId,
+      { year: input.year },
     );
     await deps.knowledgeItemRepository.createMany(
       items.map((item) => ({
@@ -215,7 +223,7 @@ export async function readWebsiteDocument(
         sourceType: "crawl" as const,
         sourceId: null,
         sourceUrl: input.url,
-        metadata: { fileName: input.label },
+        metadata: { ...item.metadata, fileName: input.label },
       })),
     );
     return { ok: true, items: items.length };

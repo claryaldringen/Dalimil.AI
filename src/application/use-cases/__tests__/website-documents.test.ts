@@ -184,7 +184,7 @@ describe("readWebsiteDocument", () => {
           verified: false,
           relevance: 0.5,
           tags: [],
-          metadata: { fileName: "Zápis č. 3" },
+          metadata: { fileName: "Zápis č. 3", year: 2024 },
           createdBy: "u1",
         },
       ],
@@ -213,6 +213,7 @@ describe("readWebsiteDocument", () => {
     userId: "u1",
     url: "https://obec.cz/f/zapis-3.pdf",
     label: "Zápis ze zasedání č. 3",
+    year: 2024,
   };
 
   it("saves what the document says as materials from the website", async () => {
@@ -230,9 +231,23 @@ describe("readWebsiteDocument", () => {
         sourceType: "crawl",
         sourceId: null,
         sourceUrl: "https://obec.cz/f/zapis-3.pdf",
-        metadata: { fileName: "Zápis ze zasedání č. 3" },
+        metadata: { fileName: "Zápis ze zasedání č. 3", year: 2024 },
       }),
     ]);
+  });
+
+  it("reads the document for the chronicle year", async () => {
+    const { deps } = reader({
+      buffer: Buffer.from("%PDF"),
+      mimeType: "application/pdf",
+    });
+    await readWebsiteDocument(deps, input);
+    const processDocument = (
+      deps as unknown as {
+        documentProcessorService: { processDocument: ReturnType<typeof vi.fn> };
+      }
+    ).documentProcessorService.processDocument;
+    expect(processDocument.mock.calls[0][6]).toEqual({ year: 2024 });
   });
 
   it("tells the type by the file name when the server does not", async () => {
