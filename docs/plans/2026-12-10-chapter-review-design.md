@@ -1,7 +1,8 @@
 # A second reader for every chapter
 
 Design, 2026-12-10. Martin chose approach C in the conversation, and a
-Claude Opus reviewer over one from OpenAI.
+Claude Sonnet reviewer in a fresh context, over Opus and over OpenAI
+(Design 2).
 
 ## Why
 
@@ -84,33 +85,45 @@ retells it.
    - The user's wishes and facts for this writing (`instructions`, `facts`
      of `writeSection`). They are true by definition.
 
-2. **Which model.** A different and stronger model than the writer, and
-   always from Anthropic. Martin chose this over a reviewer from OpenAI (as
-   he uses Gemini outside the app):
-   - the materials, with names from council minutes, do not go to a second
-     provider when the municipality chose Claude;
-   - no second account's limits, and no context too small for the
-     materials;
-   - the OpenAI models in the app (GPT-4o) are older and weaker than the
-     writer.
+2. **Which model.** Always Claude Sonnet (`anthropic:claude-sonnet-5-5`),
+   in a fresh call with the reviewer's role. Claude Code's reviewer subagents
+   use the same model as the writer, too: the independence comes from the
+   fresh context and the role. Reviewing is easier than writing, so Sonnet
+   is enough.
 
-   The rule:
-   - the writer is Claude Sonnet or Haiku → `anthropic:claude-opus-5-5`;
-   - the writer is Claude Opus → Opus, in a fresh call with the reviewer's
-     role (like Claude Code's reviewer subagents);
-   - the writer is an OpenAI model → `anthropic:claude-sonnet-5-5`.
+   Martin chose this over:
+   - a reviewer from OpenAI, as he uses Gemini outside the app:
+     - the materials, with names from council minutes, would go to a second
+       provider;
+     - GPT-4o is older and weaker than the writer, and its context is small
+       for the materials;
+   - Claude Opus. A review reads the same ~30k tokens of materials as the
+     writer, and at list prices it would cost about as much as writing with
+     Opus. Per chronicle of ~15 chapters, without thinking tokens:
 
-   Opus costs more than Sonnet; Martin accepted that.
+     | Writing and review     | Cost   |
+     | ---------------------- | ------ |
+     | Sonnet, no review      | ~$0.70 |
+     | Sonnet + Sonnet review | ~$1.15 |
+     | Opus, no review        | ~$1.45 |
+     | Sonnet + Opus review   | ~$1.75 |
 
-   _My call:_ the rule lives in one function next to
-   `resolveWritingModelId` (`src/lib/ai-models.ts`), so it is easy to
-   change. The reviewer does not share the writer's prompt cache (the cache
-   is per model). The materials of one chronicle are the same for every
-   chapter, so the reviewer's own cache helps from the second chapter on.
+   **Shared cache.** The reviewer's messages start exactly like the writer's:
+   - the same system message with the guide;
+   - the same materials part, marked for caching.
 
-   _My call:_ when the review fails (overload, error), it runs once more on
-   the writer's own model in a fresh call. Only when that fails too does the
-   chapter stay unreviewed.
+   Its role and rules come in the task part, after the materials. When the
+   municipality writes with Sonnet (the default), the review reads the
+   materials from the writer's cache. The reviewer keeps the writer's
+   thinking and effort settings (the defaults), which would otherwise
+   invalidate the cache.
+
+   _To check on the real API:_ `cache_read_input_tokens` of a review. The
+   structured output might keep the cache from being hit.
+
+   _My call:_ a failed review is not repeated on another model. The AI SDK
+   already retries transient errors (`maxRetries` 2); after that, the
+   chapter stays as the writer wrote it.
 
 3. **What the reviewer returns.** A structured output (`Output.object`, as
    `planChronicle`), at most 10 findings per chapter:
@@ -186,5 +199,5 @@ retells it.
     abort;
   - the reviewer prompt carries the user's facts and wishes.
 - Running it with `SIMULATE_MODELS=1` (`docs/dev/simulated-models.md`):
-  the Opus reviewer is answered by an Opus subagent.
+  the reviewer is answered by a Sonnet subagent.
 - Update `CLAUDE.md` where it describes writing.
