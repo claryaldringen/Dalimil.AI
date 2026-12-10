@@ -571,10 +571,35 @@ describe("guidance in the tools", () => {
     expect(text).toContain("Napište to s tím, co je");
   });
 
+  it("does not teach the chat the word for materials", () => {
+    const { tools } = setup();
+    for (const t of Object.values(tools)) {
+      expect((t as { description?: string }).description ?? "").not.toContain(
+        "(podklady)",
+      );
+    }
+  });
+
+  it("offers answers it can name as buttons, not as text", () => {
+    const text = description("offerChoices");
+    expect(text).toContain(
+      "Whenever you offer the user a choice between answers you can name",
+    );
+    expect(text).toContain("instead of writing the options in your reply");
+    expect(text).toContain(
+      "Ask in the text only what the user has to tell you in their own words",
+    );
+  });
+
   it("tells about the second reader alike after a chapter or a section", () => {
     for (const name of ["writeChronicle", "writeSection"]) {
       expect(description(name)).toContain(
         "Say in one sentence what was corrected, in the user's terms, then ask the questions one at a time, the most important first – also when one is about something a source states implausibly",
+      );
+    }
+    for (const name of ["writeChronicle", "writeSection"]) {
+      expect(description(name)).toContain(
+        "ask one whose answers you can name, such as which of two years, with offerChoices",
       );
     }
     expect(description("writeChronicle")).toContain(

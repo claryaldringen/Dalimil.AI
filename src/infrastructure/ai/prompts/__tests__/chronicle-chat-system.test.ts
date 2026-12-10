@@ -130,6 +130,20 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("sourceUrl");
   });
 
+  it("names a source by what it is, never as materials", () => {
+    const app = prompt();
+    expect(app).toContain(
+      'name a source by what it is, such as "zápis ze zastupitelstva" – never "podklady" or "materiály"',
+    );
+    expect(app).not.toMatch(/say "podklady"/);
+  });
+
+  it("offers answers it can name as buttons", () => {
+    expect(prompt()).toContain(
+      "When the user picks from answers you can name, offer them as buttons with offerChoices.",
+    );
+  });
+
   it("leaves the chronicle text to the writer", () => {
     const app = prompt();
     expect(app).toContain("writeChronicle");

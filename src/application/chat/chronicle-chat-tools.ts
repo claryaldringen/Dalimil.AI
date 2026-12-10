@@ -86,7 +86,7 @@ const DISCOVERY_LABEL = "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)";
 
 /** What Dalimil says after the second reader, for a chapter or a section. */
 const AFTER_REVIEW =
-  "Say in one sentence what was corrected, in the user's terms, then ask the questions one at a time, the most important first – also when one is about something a source states implausibly";
+  "Say in one sentence what was corrected, in the user's terms, then ask the questions one at a time, the most important first – also when one is about something a source states implausibly – and ask one whose answers you can name, such as which of two years, with offerChoices";
 
 /**
  * Waits while the municipality's context discovery runs: it sets the codes
@@ -222,7 +222,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
   return {
     getSources: tool({
       description:
-        "Returns how many source materials (podklady) this chronicle year has, by origin, and which public data sources have not been downloaded yet. Call this before saying what is available.",
+        "Returns how many source materials this chronicle year has, by origin, and which public data sources have not been downloaded yet. Call this before saying what is available.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
@@ -266,7 +266,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     searchMaterials: tool({
       description:
-        "Searches this year's materials (podklady) for words – a name, a place, an event – and returns the matching items with their date and source. Search here before asking the user about something the materials may already say. The year's events in the Czech Republic and in the world are among the materials: list them all with `events` (words narrow them) before you write about them or look for them on the internet.",
+        "Searches this year's materials for words – a name, a place, an event – and returns the matching items with their date and source. Search here before asking the user about something the materials may already say. The year's events in the Czech Republic and in the world are among the materials: list them all with `events` (words narrow them) before you write about them or look for them on the internet.",
       inputSchema: z
         .object({
           query: z
@@ -653,7 +653,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     offerChoices: tool({
       description:
-        "Shows a question with up to six buttons; the user's click comes back as { chosen: <option id> }. Use it for a few fixed answers, e.g. whether to ask first or write with what there is.",
+        "Shows a question with up to six buttons; the user's click comes back as { chosen: <option id> }. Whenever you offer the user a choice between answers you can name – ways to go on, variants of a fix, which of two numbers to use, whether to ask first or write with what there is – ask with it instead of writing the options in your reply: the question in `question`, each option as a short label in the user's words. Ask in the text only what the user has to tell you in their own words, such as a name or a date.",
       inputSchema: offerChoicesInputSchema,
     }),
 
