@@ -553,6 +553,31 @@ describe("writeChronicle review", () => {
     expect(entry.content).toBe("# A\n\nNapsáno.\n\n# B\n\nBB");
   });
 
+  it("starts no review when the writing is aborted while a chapter is saved", async () => {
+    const controller = new AbortController();
+    const { deps, entry, reviewChapter, update } = setup("# A\n\n# B\n", {
+      A: "# A\n\nAA",
+      B: "# B\n\nBB",
+    });
+    const save = update.getMockImplementation()!;
+    update.mockImplementation(async (id, data) => {
+      const saved = await save(id, data);
+      controller.abort();
+      return saved;
+    });
+    const report = vi.fn();
+    const r = await writeChronicle(
+      deps,
+      input({ abortSignal: controller.signal, report }),
+      noop,
+    );
+    expect(entry.content).toBe("# A\n\nAA\n\n# B");
+    expect(r).toMatchObject({ written: ["A"], aborted: true, reviews: [] });
+    expect(reviewChapter).not.toHaveBeenCalled();
+    // No "Kontrola: A" left running in the chat.
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("keeps writing when a review fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { deps, entry, reviewChapter } = setup("# A\n", {

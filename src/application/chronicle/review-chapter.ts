@@ -10,7 +10,8 @@ import { reviewTimeoutMs } from "@/lib/ai-models";
 /**
  * Applies the reviewer's fixes in order, each on the text left by the
  * previous ones. A fix is skipped when its passage is empty, does not change,
- * is not found exactly once, or touches the heading (the first line).
+ * is not found exactly once, or touches the heading (the first line and its
+ * line break).
  */
 export function applyReviewFixes(
   chapterText: string,
@@ -24,7 +25,7 @@ export function applyReviewFixes(
     const at = text.indexOf(quote);
     if (at === -1 || text.indexOf(quote, at + 1) !== -1) continue;
     const headingEnd = text.indexOf("\n");
-    if (headingEnd === -1 || at < headingEnd) continue;
+    if (headingEnd === -1 || at <= headingEnd) continue;
     text = text.slice(0, at) + replacement + text.slice(at + quote.length);
     applied.push(fix);
   }

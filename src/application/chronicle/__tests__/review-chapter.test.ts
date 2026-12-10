@@ -71,6 +71,14 @@ describe("applyReviewFixes", () => {
     expect(out.applied).toEqual([]);
   });
 
+  it("skips a fix that starts at the heading's line break", () => {
+    const out = applyReviewFixes(chapterText, [
+      { quote: "\n\nRozpočet 2024", replacement: "Rozpočet 2025", reason: "r" },
+    ]);
+    expect(out.text).toBe(chapterText);
+    expect(out.applied).toEqual([]);
+  });
+
   it("applies the fixes in order on the text left by the previous ones", () => {
     const out = applyReviewFixes(chapterText, [
       { quote: "2024", replacement: "2025", reason: "a" },

@@ -291,6 +291,8 @@ export async function writeChronicle(
       return content;
     });
     result.written.push(heading);
+    // Aborted during the save: a review would show its progress forever.
+    if (input.abortSignal.aborted) break;
     startReview(heading, chapter, saved);
   }
 
