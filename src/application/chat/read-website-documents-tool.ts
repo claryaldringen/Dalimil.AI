@@ -22,6 +22,59 @@ const reading = new Set<string>();
 const readingKey = (municipalityId: string, url: string) =>
   `${municipalityId} ${url}`;
 
+/**
+ * The municipality's source that remembers the website documents read so
+ * far: a document often gives no materials (a form, a map, another year),
+ * and it must not be read again on every call.
+ */
+const READ_DOCUMENTS_ADAPTER = "website_documents";
+
+async function findReadDocuments(
+  c: Container,
+  municipalityId: string,
+): Promise<string[]> {
+  const source =
+    await c.municipalitySourceRepository.findByMunicipalityAndAdapter(
+      municipalityId,
+      READ_DOCUMENTS_ADAPTER,
+    );
+  const read = (source?.config as { read?: unknown } | null)?.read;
+  return Array.isArray(read)
+    ? read.filter((url): url is string => typeof url === "string")
+    : [];
+}
+
+async function rememberReadDocuments(
+  c: Container,
+  municipalityId: string,
+  urls: string[],
+): Promise<void> {
+  if (!urls.length) return;
+  const source =
+    await c.municipalitySourceRepository.findByMunicipalityAndAdapter(
+      municipalityId,
+      READ_DOCUMENTS_ADAPTER,
+    );
+  const config = (source?.config ?? {}) as Record<string, unknown>;
+  const earlier = Array.isArray(config.read) ? (config.read as string[]) : [];
+  const read = [...new Set([...earlier, ...urls])];
+  if (source) {
+    await c.municipalitySourceRepository.update(source.id, {
+      config: { ...config, read },
+    });
+  } else {
+    await c.municipalitySourceRepository.create({
+      municipalityId,
+      adapterId: READ_DOCUMENTS_ADAPTER,
+      enabled: false,
+      config: { read },
+      schedule: null,
+      lastFetchAt: null,
+      lastError: null,
+    });
+  }
+}
+
 export interface ReadWebsiteDocumentsContext {
   container: Container;
   municipalityId: string;
@@ -55,14 +108,16 @@ export function createReadWebsiteDocumentsTool(
         };
       }
 
-      const known = new Set(
-        (
+      const known = new Set([
+        ...(await findReadDocuments(c, ctx.municipalityId)),
+        // Documents read before they were remembered: by their materials.
+        ...(
           await c.knowledgeItemRepository.findByMunicipality(
             ctx.municipalityId,
             { sourceType: "crawl" },
           )
         ).map((item) => item.sourceUrl),
-      );
+      ]);
       const unread = documents.filter((d) => !known.has(d.url));
       const busy = (d: { url: string }) =>
         reading.has(readingKey(ctx.municipalityId, d.url));
@@ -99,6 +154,13 @@ export function createReadWebsiteDocumentsTool(
             : { document: d.label, error: r.error };
         },
         CONCURRENCY,
+      );
+      // A failed document is remembered too: it would fail again and keep
+      // the documents after it unread.
+      await rememberReadDocuments(
+        c,
+        ctx.municipalityId,
+        batch.map((d) => d.url),
       );
 
       const remaining = unread.length - inProgress - batch.length;

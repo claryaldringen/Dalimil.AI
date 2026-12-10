@@ -150,6 +150,18 @@ describe("readLinkedPage", () => {
     expect(deleteMany).toHaveBeenCalledWith("m1", ["old"]);
   });
 
+  it("keeps what the link gave for another year", async () => {
+    const { read, deleteMany } = setup({
+      earlier: [
+        { id: "2024", sourceUrl: URL_, metadata: { year: 2024 } },
+        { id: "2023", sourceUrl: URL_, metadata: { year: 2023 } },
+        { id: "old", sourceUrl: URL_, metadata: {} },
+      ],
+    });
+    await read();
+    expect(deleteMany).toHaveBeenCalledWith("m1", ["2024", "old"]);
+  });
+
   it("reads the page for the chronicle year", async () => {
     const { read, processDocument } = setup();
     await read();

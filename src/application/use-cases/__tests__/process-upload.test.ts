@@ -64,4 +64,18 @@ describe("processUpload", () => {
       .calls[0] as unknown[];
     expect((options[6] as { year?: number | null }).year ?? null).toBeNull();
   });
+
+  it("keeps the text of a file the helper model failed on for the chronicle year", async () => {
+    const d = deps("Zápis ze zastupitelstva");
+    d.documentProcessorService.processDocument.mockRejectedValueOnce(
+      new Error("overloaded"),
+    );
+    await processUpload(d as never, "up1", 2024);
+    expect(d.knowledgeItemRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: "Zápis ze zastupitelstva",
+        metadata: expect.objectContaining({ year: 2024 }),
+      }),
+    );
+  });
 });

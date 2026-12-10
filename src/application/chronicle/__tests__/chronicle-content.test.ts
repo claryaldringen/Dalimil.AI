@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import { chronicleContentAsMaterials } from "../chronicle-content";
 
-function setup(items: { id: string; sourceId: string }[] = []) {
+function setup(
+  items: { id: string; sourceId: string; metadata?: object }[] = [],
+) {
   const uploads: Record<string, object> = {
     u1: {
       id: "u1",
@@ -79,14 +81,26 @@ describe("chronicleContentAsMaterials", () => {
 
   it("does not read the chronicle again when its content is among the materials", async () => {
     const deps = setup([
-      { id: "k1", sourceId: "u1" },
-      { id: "k2", sourceId: "u2" },
+      { id: "k1", sourceId: "u1", metadata: { year: 2024 } },
+      { id: "k2", sourceId: "u2", metadata: { year: 2024 } },
     ]);
     const r = await chronicleContentAsMaterials(deps as never, input(true));
     expect(r).toEqual({ ok: true, materials: 1, removed: 0 });
     expect(
       deps.documentProcessorService.processDocument,
     ).not.toHaveBeenCalled();
+  });
+
+  it("reads the chronicle again for the year when its content was read without one", async () => {
+    const deps = setup([
+      { id: "k1", sourceId: "u1", metadata: { fileName: "Kronika2024.pdf" } },
+      { id: "k3", sourceId: "u1", metadata: { year: 2023 } },
+    ]);
+    const r = await chronicleContentAsMaterials(deps as never, input(true));
+    expect(r).toEqual({ ok: true, materials: 2, removed: 0 });
+    expect(deps.documentProcessorService.processDocument).toHaveBeenCalled();
+    expect(deps.knowledgeItemRepository.delete).toHaveBeenCalledWith("k1");
+    expect(deps.knowledgeItemRepository.delete).not.toHaveBeenCalledWith("k3");
   });
 
   it("takes the chronicle's content out of the materials", async () => {

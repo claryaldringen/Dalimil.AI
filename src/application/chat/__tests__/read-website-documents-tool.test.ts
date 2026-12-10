@@ -18,11 +18,31 @@ const doc = (n: number) => ({
 
 function setup(readUrls: string[] = []) {
   const written: { type: string; data: unknown }[] = [];
+  const sources: { id: string; municipalityId: string; adapterId: string }[] =
+    [];
   const tool = createReadWebsiteDocumentsTool({
     container: {
       knowledgeItemRepository: {
         findByMunicipality: vi.fn(async () =>
           readUrls.map((sourceUrl) => ({ sourceUrl })),
+        ),
+      },
+      municipalitySourceRepository: {
+        findByMunicipalityAndAdapter: vi.fn(
+          async (municipalityId: string, adapterId: string) =>
+            sources.find(
+              (s) =>
+                s.municipalityId === municipalityId &&
+                s.adapterId === adapterId,
+            ) ?? null,
+        ),
+        create: vi.fn(async (data: Omit<(typeof sources)[0], "id">) => {
+          const source = { ...data, id: `s${sources.length + 1}` };
+          sources.push(source);
+          return source;
+        }),
+        update: vi.fn(async (id: string, data: object) =>
+          Object.assign(sources.find((s) => s.id === id)!, data),
         ),
       },
     } as unknown as Container,
@@ -119,6 +139,19 @@ describe("readWebsiteDocuments", () => {
     expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
     expect(second).toMatchObject({ read: [], inProgress: 1, remaining: 0 });
     expect((second as { note: string }).note).toMatch(/already being read/);
+  });
+
+  it("does not read again a document that gave nothing", async () => {
+    readWebsiteDocument.mockReset();
+    readWebsiteDocument.mockResolvedValue({ ok: true, items: 0 });
+    findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+    const { tool } = setup();
+
+    await tool.execute!({}, call);
+    const again = await tool.execute!({}, call);
+
+    expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+    expect(again).toMatchObject({ alreadyRead: 1, read: [], remaining: 0 });
   });
 
   it("asks for the website to be read first", async () => {

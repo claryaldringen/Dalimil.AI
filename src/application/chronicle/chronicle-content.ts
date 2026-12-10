@@ -65,11 +65,18 @@ export async function chronicleContentAsMaterials(
     return { ok: true, materials: 0, removed: items.length };
   }
 
-  if (items.length > 0) {
-    return { ok: true, materials: items.length, removed: 0 };
+  const ofYear = items.filter((item) => item.metadata?.year === input.year);
+  if (ofYear.length > 0) {
+    return { ok: true, materials: ofYear.length, removed: 0 };
   }
   const text = upload.extractedText?.trim();
   if (!text) return { ok: false, error: "V souboru není čitelný text." };
+
+  // Read without a year (attached before the chronicle had one): read again
+  // for the year. What was read for another year stays that year's.
+  for (const item of items.filter((i) => i.metadata?.year === undefined)) {
+    await deps.knowledgeItemRepository.delete(item.id);
+  }
 
   const result = await deps.documentProcessorService.processDocument(
     HELPER_MODEL_ID,

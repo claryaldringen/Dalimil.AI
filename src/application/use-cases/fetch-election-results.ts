@@ -92,6 +92,11 @@ function formatElectionContent(
 // Use case
 // ---------------------------------------------------------------------------
 
+/** Whether Czech voters went to the polls in the year. */
+export function hasElectionsIn(year: number): boolean {
+  return ELECTION_TYPES.some((et) => et.years.includes(year));
+}
+
 export async function fetchElectionResults(
   deps: FetchElectionResultsDeps,
   municipalityId: string,

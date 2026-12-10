@@ -118,7 +118,13 @@ export async function processUpload(
         verified: false,
         relevance: 0.5,
         tags: [],
-        metadata: { fileName: upload.fileName, aiProcessingFailed: true },
+        // The file was attached for the chronicle year: its text stays
+        // among that year's materials.
+        metadata: {
+          fileName: upload.fileName,
+          aiProcessingFailed: true,
+          ...(year ? { year } : {}),
+        },
         createdBy: upload.uploadedBy,
       });
 

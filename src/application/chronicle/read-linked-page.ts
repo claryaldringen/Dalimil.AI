@@ -134,8 +134,13 @@ export async function readLinkedPage(
     input.municipalityId,
     { sourceType: "external" },
   );
+  // What the link gave for another year stays that year's material.
   const replaced = earlier
-    .filter((i) => i.sourceUrl === input.url)
+    .filter(
+      (i) =>
+        i.sourceUrl === input.url &&
+        (i.metadata?.year === undefined || i.metadata.year === input.year),
+    )
     .map((i) => i.id);
   if (replaced.length) {
     await deps.knowledgeItemRepository.deleteMany(

@@ -59,6 +59,84 @@ describe("findMissingPublicSources", () => {
   });
 });
 
+describe("findMissingPublicSources across years", () => {
+  const lastYear = [
+    {
+      id: "w1",
+      title: "Počasí v lednu 2024",
+      content: "Průměrná teplota 2,1 °C, úhrn srážek 40 mm, sníh 3 dny.",
+      category: "pocasi",
+      tags: ["pocasi"],
+      date: new Date(2024, 0, 1),
+      metadata: {},
+    },
+    {
+      id: "p1",
+      title: "Počet obyvatel 2024",
+      content: "K 31. 12. 2024 měla obec 171 obyvatel, narodili se 2.",
+      category: "population",
+      tags: [],
+      date: new Date(2024, 11, 31),
+      metadata: {},
+    },
+    {
+      id: "b1",
+      title: "Rozpočet obce 2024 — souhrn",
+      content: "Příjmy 6 210 000 Kč, výdaje 6 113 406 Kč.",
+      category: "finance",
+      tags: ["rozpocet"],
+      date: new Date(2024, 11, 31),
+      metadata: { totalRevenue: 6210000 },
+    },
+    {
+      id: "e1",
+      title: "Volby do Evropského parlamentu 2024 — Račice",
+      content: "Volební účast 52 %, nejvíce hlasů získalo hnutí ANO.",
+      category: "volby",
+      tags: ["volby"],
+      date: new Date(2024, 6, 1),
+      metadata: {},
+    },
+  ];
+  const deps = (items: object[]) => ({
+    municipalityRepository: {
+      findById: vi.fn(async () => ({ id: "m1", ico: "123", cisObce: "531" })),
+    },
+    knowledgeItemRepository: {
+      findByMunicipality: vi.fn(async () => items),
+      delete: vi.fn(),
+    },
+  });
+
+  it("misses the next year's weather, population, budget and elections", async () => {
+    const missing = await findMissingPublicSources(
+      deps(lastYear) as never,
+      "m1",
+      2025,
+    );
+    expect(missing).toEqual(
+      expect.arrayContaining(["weather", "population", "budget", "elections"]),
+    );
+  });
+
+  it("has the year's own public data", async () => {
+    const missing = await findMissingPublicSources(
+      deps(lastYear) as never,
+      "m1",
+      2024,
+    );
+    for (const source of ["weather", "population", "budget", "elections"]) {
+      expect(missing).not.toContain(source);
+    }
+  });
+
+  it("does not miss elections in a year without any", async () => {
+    expect(
+      await findMissingPublicSources(deps([]) as never, "m1", 2015),
+    ).not.toContain("elections");
+  });
+});
+
 describe("publicSourceOf", () => {
   it("knows the year's events from Wikipedia", () => {
     expect(
@@ -105,6 +183,58 @@ describe("fetchPublicSources", () => {
     expect(result.error!.length).toBeLessThanOrEqual(200);
     expect(log).toHaveBeenCalled();
     log.mockRestore();
+  });
+
+  it("downloads the year's budget though last year's is there", async () => {
+    const createMany = vi.fn(async (items: object[]) => items);
+    const deps = {
+      municipalityRepository: {
+        findById: vi.fn(async () => ({ id: "m1", ico: "00248363" })),
+        findAll: vi.fn(async () => [{ id: "m1", ico: "00248363" }]),
+      },
+      budgetService: {
+        fetchBudgetsForIcos: vi.fn(
+          async () =>
+            new Map([
+              [
+                "00248363",
+                {
+                  totalRevenue: 7_000_000,
+                  totalExpenditure: 6_500_000,
+                  balance: 500_000,
+                  revenue: [],
+                  expenditure: [],
+                },
+              ],
+            ]),
+        ),
+      },
+      knowledgeItemRepository: {
+        findByMunicipality: vi.fn(async () => [
+          {
+            id: "b1",
+            title: "Rozpočet obce 2024 — souhrn",
+            content: "Celkové příjmy: 6 210 000 Kč",
+            category: "finance",
+            type: "statistic",
+            date: new Date("2024-12-31"),
+            metadata: { totalRevenue: 6210000 },
+          },
+        ]),
+        createMany,
+      },
+      userRepository: { findByMunicipality: vi.fn(async () => []) },
+    };
+    const [result] = await fetchPublicSources(deps as never, {
+      municipalityId: "m1",
+      year: 2025,
+      userId: "u1",
+      sources: ["budget"],
+    });
+    expect(result).toMatchObject({ ok: true, created: 1 });
+    expect(createMany).toHaveBeenCalledWith([
+      expect.objectContaining({ title: "Rozpočet obce 2025 — souhrn" }),
+    ]);
   });
 
   it("keeps a short error as it is", async () => {

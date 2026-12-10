@@ -20,7 +20,8 @@ import type {
 } from "@/domain/services";
 import { fetchWikipediaEvents } from "./fetch-wikipedia-events";
 import { fetchWeather } from "./fetch-weather";
-import { fetchElectionResults } from "./fetch-election-results";
+import { fetchElectionResults, hasElectionsIn } from "./fetch-election-results";
+import { isMaterialOfYear } from "../chronicle/materials";
 import { fetchPopulationBulk } from "./fetch-population";
 import { fetchMunipolis } from "./fetch-munipolis";
 
@@ -151,21 +152,21 @@ export async function findMissingPublicSources(
     await deps.municipalityRepository.findById(municipalityId);
   if (!municipality) throw new Error("Obec nenalezena");
 
-  const items = filterItemsForYear(
-    await deps.knowledgeItemRepository.findByMunicipality(municipalityId),
-    year,
-  );
+  const all =
+    await deps.knowledgeItemRepository.findByMunicipality(municipalityId);
+  // Only the year's own data is in the year's materials, so only that
+  // counts as there: last year's weather does not stand in for this year's.
+  const items = all.filter((i) => isMaterialOfYear(i, year));
 
-  const budgetItems = items.filter(
-    (i) => i.category === "finance" || i.tags?.includes("rozpocet"),
-  );
-  for (const stale of budgetItems.filter((i) => !isUsableBudget(i))) {
+  const isBudget = (i: KnowledgeItem) =>
+    i.category === "finance" || i.tags?.includes("rozpocet");
+  for (const stale of filterItemsForYear(all, year).filter(
+    (i) => isBudget(i) && !isUsableBudget(i),
+  )) {
     await deps.knowledgeItemRepository.delete(stale.id);
   }
 
   const has = {
-    // The year's own events: the window above also holds the neighbouring
-    // years' ones.
     wikipedia: items.some(
       (i) =>
         publicSourceOf(i) === "wikipedia" &&
@@ -177,16 +178,21 @@ export async function findMissingPublicSources(
         (i.category === "pocasi" || i.tags?.includes("pocasi")) &&
         hasContent(i, 20),
     ),
-    elections: items.some(
-      (i) =>
-        (i.category === "volby" || i.tags?.includes("volby")) &&
-        hasContent(i, 20),
-    ),
-    budget: budgetItems.some(isUsableBudget),
+    // A year without elections has nothing to download.
+    elections:
+      !hasElectionsIn(year) ||
+      items.some(
+        (i) =>
+          (i.category === "volby" || i.tags?.includes("volby")) &&
+          hasContent(i, 20),
+      ),
+    budget: items.some((i) => isBudget(i) && isUsableBudget(i)),
     population: items.some(
       (i) => i.category === "population" && hasContent(i, 20),
     ),
-    munipolis: items.some(
+    // Munipolis gives the latest posts only, whatever the year: posts of
+    // the years around count, as downloading again brings no older ones.
+    munipolis: filterItemsForYear(all, year).some(
       (i) => i.tags?.includes("munipolis") && hasContent(i, 10),
     ),
   };
@@ -235,7 +241,10 @@ async function fetchBudget(
       m.id,
       { category: "finance", type: "statistic" },
     );
-    if (existing.some(isUsableBudget)) continue;
+    if (
+      existing.some((i) => i.date?.getFullYear() === year && isUsableBudget(i))
+    )
+      continue;
 
     const users = await deps.userRepository.findByMunicipality(m.id);
     await deps.knowledgeItemRepository.createMany([
