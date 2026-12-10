@@ -1,20 +1,39 @@
+/**
+ * The helper model's instructions for reading a document into materials: a
+ * chronicler's notes about the municipality's year, not a copy of the
+ * document (docs/plans/2026-12-10-materials-as-chronicler-notes-design.md).
+ */
 export function buildDocumentProcessingPrompt(
   text: string,
   fileName: string,
   chunkIndex?: number,
   totalChunks?: number,
   municipalityName?: string | null,
+  year?: number | null,
 ): string {
   const chunkNote =
     totalChunks && totalChunks > 1
-      ? `\nToto je část ${chunkIndex} z ${totalChunks} dokumentu. Extrahuj položky pouze z této části. Typ dokumentu (documentType) popiš za celý soubor, ne za tuto část – číslo části do něj nepiš.\n`
+      ? `\nToto je část ${chunkIndex} z ${totalChunks} dokumentu. Výpisky dělej pouze z této části. Typ dokumentu (documentType) popiš za celý soubor, ne za tuto část – číslo části do něj nepiš.\n`
       : "";
+  const chronicler = municipalityName
+    ? `kronikář obce ${municipalityName}`
+    : "kronikář";
+  const task = year
+    ? `Z dokumentu vypiš, co by si ${chronicler} poznamenal o roce ${year}: co se v obci během roku ${year} stalo, co se rozhodlo a čísla toho roku.`
+    : `Z dokumentu vypiš, co by si ${chronicler} poznamenal do kroniky: co se v obci stalo, co se rozhodlo a čísla.`;
+  const otherYears = year ? `jiných let než ${year}` : "jiných let";
 
-  return `Jsi archivář zpracovávající podklady pro obecní kroniku. Analyzuj dokument a extrahuj z něj VŠECHNY informace, které by kronikář mohl použít. Zachovej maximální detail — jména, čísla, data, částky, místa, programy jednání, účastníky.
+  return `Jsi kronikář a děláš si z dokumentu výpisky pro obecní kroniku. ${task} Nekopíruj dokument – zapiš jen to, co by v kronice opravdu stálo.
 
-${municipalityName ? `Podklady jsou pro kroniku obce ${municipalityName}. Když dokument popisuje celou zemi, kraj nebo mnoho obcí (přehled řek, stanic, obcí, škol…), vyber z něj jen to, co se týká obce ${municipalityName} a jejího okolí; celostátní události roku ber vždy.\n\n` : ""}Název souboru: ${fileName}${chunkNote}
+${municipalityName ? `Podklady jsou pro kroniku obce ${municipalityName}. Když dokument popisuje celou zemi, kraj nebo mnoho obcí (přehled řek, stanic, obcí, škol…), vyber z něj jen to, co se týká obce ${municipalityName} a jejího okolí; celostátní události ber vždy.\n\n` : ""}Název souboru: ${fileName}${chunkNote}
 
-## Pravidla extrakce
+## Pravidla výpisků
+
+1. **Jedna věc, která se stala, je jedna položka** (zasedání, akce, stavba, havárie, návštěva, nehoda) a zachovává jména, čísla, data a místa z dokumentu. Zasedání zastupitelstva: co se projednalo a schválilo. Akce: kdy, kde, kdo ji pořádal a co se dělo. Volby: strany, hlasy a procenta. Hospodaření: hlavní příjmy a výdaje s částkami. Měsíc počasí nebo pohybu obyvatel je jedna položka.
+2. **Předpis je jedna položka**: vyhláška, směrnice, rozpočtové opatření nebo smlouva – co to je, kdo to schválil a kdy, a jednou dvěma větami, co mění. Jednotlivé články a odstavce nevypisuj.
+3. **Co do kroniky nepatří, vynech**: seznamy a přehledy (řek, firem, spojů, dokumentů…), kontakty, úřední hodiny a otevírací doby, obecné popisy obce, návody a formuláře a věci ${otherYears}.
+4. **Přesně**: čísla, jména a data piš tak, jak jsou v dokumentu; nic nedomýšlej.
+5. **Když v dokumentu pro kroniku nic není, nevracej žádnou položku.**
 
 ### Typy položek (type)
 - "event" — konkrétní událost s datem (zasedání, akce, havárie, návštěva, nehoda)
@@ -38,23 +57,10 @@ ${municipalityName ? `Podklady jsou pro kroniku obce ${municipalityName}. Když 
 - "demografie" — narození, úmrtí, stěhování, počet obyvatel
 - "ruzne" — ostatní, co nezapadá do jiné kategorie
 
-### Jak extrahovat
+### Datum a jistota
 
-1. **Zachovej detail**: Každá položka musí obsahovat VŠECHNY informace z původního textu.
-   - Zasedání zastupitelstva: celý program jednání bod po bodu, přítomní zastupitelé jmenovitě, počet hostů, čas a místo.
-   - Společenské akce: čas, místo, organizátor, program, účinkující, ceny, popis průběhu.
-   - Volební výsledky: tabulku převeď na přehledný text se všemi stranami, hlasy a procenty.
-   - Počasí: všechny metriky (min/max teplota, průměr, srážky, extrémní dny) — jeden měsíc = jedna položka.
-   - Hospodaření: všechny příjmové a výdajové položky s částkami.
-   - Demografie: přesné počty za každý měsíc.
-
-2. **Neslučuj**: Každou samostatnou událost, každý měsíc počasí, každé zasedání, každou akci extrahuj jako SAMOSTATNOU položku.
-
-3. **Přesné citace**: V content používej přesná čísla, jména a data z dokumentu. Nepafrázuj, nevynechávej.
-
-4. **Datum**: formát YYYY-MM-DD. Pokud je znám jen měsíc, použij YYYY-MM-01. Pokud datum není známo, null.
-
-5. **Confidence**: 1.0 pro přesně uvedené údaje, 0.8 pro odvozené, 0.5 pro nejisté.
+- **Datum**: formát YYYY-MM-DD. Pokud je znám jen měsíc, použij YYYY-MM-01. Pokud den ani měsíc znám není, dej null.
+- **Confidence**: 1.0 pro přesně uvedené údaje, 0.8 pro odvozené, 0.5 pro nejisté.
 
 Dokument:
 ---
