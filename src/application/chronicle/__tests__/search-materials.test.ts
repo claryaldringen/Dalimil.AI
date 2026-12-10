@@ -106,6 +106,33 @@ describe("searchMaterials", () => {
     expect(result.hits).toHaveLength(12);
   });
 
+  it("does not let one file crowd the other sources out of a full result", () => {
+    // Twelve monthly records from an older chronicle and the year's summary
+    // from public data, all with the word in the title.
+    const months = Array.from({ length: 12 }, (_, i) =>
+      item({
+        id: `m${i}`,
+        title: `Pohyb obyvatelstva – měsíc ${i + 1}`,
+        sourceType: "upload",
+        sourceId: "kronika",
+        date: new Date(2024, i, 1),
+      }),
+    );
+    const summary = item({
+      id: "csu",
+      title: "Pohyb obyvatelstva 2024",
+      content: "Počet obyvatel k 31. 12. 2024: 170",
+      sourceType: "api",
+      date: new Date(2024, 11, 31),
+    });
+    const result = searchMaterials([...months, summary], "obyvatel", 12);
+    expect(result.total).toBe(13);
+    expect(result.hits.map((h) => h.id)).toContain("csu");
+    // Still shown by date.
+    const dates = result.hits.map((h) => h.date!);
+    expect(dates).toEqual([...dates].sort());
+  });
+
   it("finds nothing for a query without real words", () => {
     const result = searchMaterials([item({ title: "Pouť" })], "a v");
     expect(result).toEqual({ total: 0, hits: [] });

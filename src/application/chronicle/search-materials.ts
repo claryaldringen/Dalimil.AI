@@ -44,10 +44,43 @@ function sourceOf(item: KnowledgeItem): string {
   return origin;
 }
 
+function byDate(a: KnowledgeItem, b: KnowledgeItem): number {
+  return (
+    (a.date?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+    (b.date?.getTime() ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+
+/**
+ * Up to `limit` of equally good matches, taken in turn from each source, so
+ * that a file with many items (an older chronicle's monthly records) does not
+ * push the public data or the website out of the result.
+ */
+function takeFromEachSource(
+  items: KnowledgeItem[],
+  limit: number,
+): KnowledgeItem[] {
+  const bySource = new Map<string, KnowledgeItem[]>();
+  for (const item of [...items].sort(byDate)) {
+    const key = `${item.sourceType}:${item.sourceId ?? item.sourceUrl ?? ""}`;
+    bySource.set(key, [...(bySource.get(key) ?? []), item]);
+  }
+  const queues = [...bySource.values()];
+  const taken: KnowledgeItem[] = [];
+  while (taken.length < limit && queues.some((q) => q.length > 0)) {
+    for (const queue of queues) {
+      const next = queue.shift();
+      if (next && taken.length < limit) taken.push(next);
+    }
+  }
+  return taken.sort(byDate);
+}
+
 /**
  * Finds the materials that mention the words of a query (case, accents and
  * Czech endings aside). A word in the title counts twice as much as one in
  * the text; the best matches come first, earlier dates before later ones.
+ * When equally good matches do not all fit, each source gets its turn.
  */
 export function searchMaterials(
   items: KnowledgeItem[],
@@ -57,28 +90,25 @@ export function searchMaterials(
   const stems = termsOf(query).map(stem);
   if (stems.length === 0) return { total: 0, hits: [] };
 
-  const scored = items
-    .map((item) => {
-      const title = normalize(item.title);
-      const content = normalize(item.content ?? "");
-      const score = stems.reduce(
-        (sum, s) => sum + (title.includes(s) ? 2 : content.includes(s) ? 1 : 0),
-        0,
-      );
-      return { item, score };
-    })
-    .filter((s) => s.score > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        (a.item.date?.getTime() ?? Number.MAX_SAFE_INTEGER) -
-          (b.item.date?.getTime() ?? Number.MAX_SAFE_INTEGER),
+  const byScore = new Map<number, KnowledgeItem[]>();
+  for (const item of items) {
+    const title = normalize(item.title);
+    const content = normalize(item.content ?? "");
+    const score = stems.reduce(
+      (sum, s) => sum + (title.includes(s) ? 2 : content.includes(s) ? 1 : 0),
+      0,
     );
+    if (score > 0) byScore.set(score, [...(byScore.get(score) ?? []), item]);
+  }
 
-  return {
-    total: scored.length,
-    hits: scored.slice(0, limit).map(({ item }) => toHit(item)),
-  };
+  const hits: KnowledgeItem[] = [];
+  let total = 0;
+  for (const score of [...byScore.keys()].sort((a, b) => b - a)) {
+    const matches = byScore.get(score)!;
+    total += matches.length;
+    hits.push(...takeFromEachSource(matches, limit - hits.length));
+  }
+  return { total, hits: hits.map(toHit) };
 }
 
 /** Most items one listing returns (a year has about twenty national events). */
@@ -89,12 +119,8 @@ export function listMaterials(
   items: KnowledgeItem[],
   limit = LIST_MATERIALS_LIMIT,
 ): { total: number; hits: MaterialHit[] } {
-  const byDate = [...items].sort(
-    (a, b) =>
-      (a.date?.getTime() ?? Number.MAX_SAFE_INTEGER) -
-      (b.date?.getTime() ?? Number.MAX_SAFE_INTEGER),
-  );
-  return { total: items.length, hits: byDate.slice(0, limit).map(toHit) };
+  const sorted = [...items].sort(byDate);
+  return { total: items.length, hits: sorted.slice(0, limit).map(toHit) };
 }
 
 function toHit(item: KnowledgeItem): MaterialHit {
