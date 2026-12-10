@@ -128,6 +128,7 @@ function fakeContainer() {
           durationMs: 0,
         }),
       })),
+      reviewChapter: vi.fn(async () => ({ fixes: [], questions: [] })),
     },
     chronicleMessageRepository: {
       findByEntry: vi.fn(async () =>
