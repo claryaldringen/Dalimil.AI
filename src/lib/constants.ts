@@ -24,3 +24,6 @@ export const AI_MODEL_OPTIONS = [
   { value: "openai:gpt-4o", label: "GPT-4o" },
   { value: "openai:gpt-4o-mini", label: "GPT-4o Mini (ekonomický)" },
 ] as const;
+
+/** The second reader of a written chapter, whatever model writes. */
+export const REVIEW_MODEL_ID = "anthropic:claude-sonnet-5-5";

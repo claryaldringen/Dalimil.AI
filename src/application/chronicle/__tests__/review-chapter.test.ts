@@ -1,0 +1,202 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { applyReviewFixes, reviewChapter } from "../review-chapter";
+import type { ChapterReview } from "@/domain/services/ai-service";
+import type { ActivityItem } from "@/lib/activity";
+
+const prefix = {
+  guide: "guide",
+  materials: "materials",
+  municipalityContext: "ctx",
+};
+const chapterText = "# K\n\nRozpočet 2024 schválen.";
+
+function input(extra: Record<string, unknown> = {}) {
+  return {
+    prefix,
+    chapter: "K",
+    chapterText,
+    chronicleText: `# Kronika\n\n${chapterText}`,
+    instructions: "stručně",
+    facts: ["fakt"],
+    ...extra,
+  };
+}
+
+function deps(result: ChapterReview | Error) {
+  const fn = vi.fn(async () => {
+    if (result instanceof Error) throw result;
+    return result;
+  });
+  return { aiService: { reviewChapter: fn }, fn };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("applyReviewFixes", () => {
+  it("replaces a passage found once", () => {
+    const fix = {
+      quote: "Rozpočet 2024",
+      replacement: "Rozpočet 2025",
+      reason: "r",
+    };
+    const out = applyReviewFixes(chapterText, [fix]);
+    expect(out.text).toBe("# K\n\nRozpočet 2025 schválen.");
+    expect(out.applied).toEqual([fix]);
+  });
+
+  it("skips a passage that is missing or found twice", () => {
+    const text = "# K\n\nA a A.";
+    const out = applyReviewFixes(text, [
+      { quote: "A", replacement: "B", reason: "r" },
+      { quote: "nic", replacement: "B", reason: "r" },
+    ]);
+    expect(out.text).toBe(text);
+    expect(out.applied).toEqual([]);
+  });
+
+  it("skips an empty passage and one that does not change", () => {
+    const out = applyReviewFixes(chapterText, [
+      { quote: "", replacement: "x", reason: "r" },
+      { quote: "schválen", replacement: "schválen", reason: "r" },
+    ]);
+    expect(out.text).toBe(chapterText);
+    expect(out.applied).toEqual([]);
+  });
+
+  it("skips a fix that changes the heading line", () => {
+    const out = applyReviewFixes(chapterText, [
+      { quote: "# K\n\nRozpočet", replacement: "# L\n\nRozpočet", reason: "r" },
+    ]);
+    expect(out.text).toBe(chapterText);
+    expect(out.applied).toEqual([]);
+  });
+
+  it("applies the fixes in order on the text left by the previous ones", () => {
+    const out = applyReviewFixes(chapterText, [
+      { quote: "2024", replacement: "2025", reason: "a" },
+      { quote: "2025 schválen", replacement: "2025 přijat", reason: "b" },
+    ]);
+    expect(out.text).toBe("# K\n\nRozpočet 2025 přijat.");
+    expect(out.applied).toHaveLength(2);
+  });
+});
+
+describe("reviewChapter", () => {
+  it("has Sonnet review the chapter", async () => {
+    const d = deps({ fixes: [], questions: [] });
+    await reviewChapter(d, input());
+    expect(d.fn).toHaveBeenCalledTimes(1);
+    const [model, arg] = d.fn.mock.calls[0] as unknown as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(model).toBe("anthropic:claude-sonnet-5-5");
+    expect(arg).toMatchObject({
+      ...prefix,
+      chapter: "K",
+      chapterText,
+      chronicleText: `# Kronika\n\n${chapterText}`,
+      instructions: "stručně",
+      facts: ["fakt"],
+    });
+  });
+
+  it("returns the corrected chapter, the reasons and the questions", async () => {
+    const d = deps({
+      fixes: [
+        { quote: "2024", replacement: "2025", reason: "Špatný rok" },
+        { quote: "nenalezeno", replacement: "x", reason: "Přeskočeno" },
+      ],
+      questions: [{ quote: "schválen", question: "Kdy?" }],
+    });
+    const out = await reviewChapter(d, input());
+    expect(out).toEqual({
+      chapter: "K",
+      reviewed: true,
+      text: "# K\n\nRozpočet 2025 schválen.",
+      applied: [{ quote: "2024", replacement: "2025", reason: "Špatný rok" }],
+      fixes: ["Špatný rok"],
+      questions: ["Kdy?"],
+    });
+  });
+
+  it("keeps the chapter when the review fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const d = deps(new Error("boom"));
+    const out = await reviewChapter(d, input());
+    expect(d.fn).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({
+      reviewed: false,
+      text: chapterText,
+      applied: [],
+      fixes: [],
+      questions: [],
+    });
+  });
+
+  it("gives up after the time limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const aiService = {
+      reviewChapter: vi.fn(
+        (_m: string, _i: unknown, signal?: AbortSignal) =>
+          new Promise<ChapterReview>((_, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      ),
+    };
+    const out = await reviewChapter({ aiService }, input({ timeoutMs: 10 }));
+    expect(out.reviewed).toBe(false);
+    expect(out.text).toBe(chapterText);
+  });
+
+  it("throws when the writing was aborted", async () => {
+    const controller = new AbortController();
+    const aiService = {
+      reviewChapter: vi.fn(
+        (_m: string, _i: unknown, signal?: AbortSignal) =>
+          new Promise<ChapterReview>((_, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      ),
+    };
+    const promise = reviewChapter(
+      { aiService },
+      input({ abortSignal: controller.signal }),
+    );
+    controller.abort(new Error("stop"));
+    await expect(promise).rejects.toThrow("stop");
+  });
+
+  it("reports the review", async () => {
+    const items: ActivityItem[] = [];
+    const report = (i: ActivityItem) => items.push(i);
+    await reviewChapter(
+      deps({
+        fixes: [{ quote: "2024", replacement: "2025", reason: "r" }],
+        questions: [{ quote: "a", question: "q" }],
+      }),
+      input({ report }),
+    );
+    expect(items).toEqual([
+      { label: "Kontrola: K", state: "running" },
+      { label: "Kontrola: K", state: "done", note: "1 oprava, 1 otázka" },
+    ]);
+
+    items.length = 0;
+    await reviewChapter(deps({ fixes: [], questions: [] }), input({ report }));
+    expect(items[1]).toEqual({
+      label: "Kontrola: K",
+      state: "done",
+      note: "bez připomínek",
+    });
+
+    items.length = 0;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await reviewChapter(deps(new Error("x")), input({ report }));
+    expect(items[1]).toEqual({
+      label: "Kontrola: K",
+      state: "failed",
+      note: "nepodařilo se",
+    });
+  });
+});

@@ -27,3 +27,17 @@ export function isAiConfigured(
   }
   return Boolean(vars.ANTHROPIC_API_KEY?.trim());
 }
+
+/**
+ * How long the review of one chapter may take. Simulated answers take
+ * minutes (the simulated model waits up to 15), so it waits longer then.
+ * Server-only (reads the environment).
+ */
+export function reviewTimeoutMs(
+  vars: Record<string, string | undefined> = process.env,
+): number {
+  if (vars.SIMULATE_MODELS === "1" && vars.NODE_ENV !== "production") {
+    return 960_000;
+  }
+  return 180_000;
+}
