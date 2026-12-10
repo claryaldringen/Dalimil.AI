@@ -1,11 +1,12 @@
 import type { KnowledgeItem, KnowledgeSourceType } from "@/domain/entities";
 import type { KnowledgeItemRepository } from "@/domain/repositories";
-import { filterItemsForYear } from "@/application/use-cases/chronicle-sources";
 
 /**
  * All materials of a chronicle year, formatted for a model: nothing is
  * sorted into chapters or dropped – the model gets everything and is told
  * what to write (see docs/plans/2026-12-08-chronicle-workflow-design.md).
+ * The year's materials are only the items of that year
+ * (docs/plans/2026-12-10-materials-as-chronicler-notes-design.md).
  */
 
 export const MATERIAL_ITEM_MAX_CHARS = 6_000;
@@ -25,6 +26,25 @@ export const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
   web: "z internetu",
 };
 
+/** Origins of the user's own facts: they count for every year. */
+const USER_ORIGINS: KnowledgeSourceType[] = ["manual", "question"];
+
+/**
+ * Whether an item belongs to a chronicle year: dated within it (a range
+ * reaching into it counts), read for it (`metadata.year`), or one of the
+ * user's own undated facts.
+ */
+export function isMaterialOfYear(
+  item: Pick<KnowledgeItem, "date" | "dateEnd" | "sourceType" | "metadata">,
+  year: number,
+): boolean {
+  if (item.date) {
+    const end = item.dateEnd ?? item.date;
+    return item.date.getFullYear() <= year && end.getFullYear() >= year;
+  }
+  return item.metadata?.year === year || USER_ORIGINS.includes(item.sourceType);
+}
+
 export async function loadYearMaterials(
   deps: {
     knowledgeItemRepository: Pick<
@@ -35,10 +55,9 @@ export async function loadYearMaterials(
   municipalityId: string,
   year: number,
 ): Promise<KnowledgeItem[]> {
-  const items = filterItemsForYear(
-    await deps.knowledgeItemRepository.findByMunicipality(municipalityId),
-    year,
-  );
+  const items = (
+    await deps.knowledgeItemRepository.findByMunicipality(municipalityId)
+  ).filter((item) => isMaterialOfYear(item, year));
   return [...items].sort((a, b) => {
     if (!a.date) return b.date ? 1 : 0;
     if (!b.date) return -1;

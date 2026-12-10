@@ -4,6 +4,7 @@ import {
   MATERIAL_ITEM_MAX_CHARS,
   MIN_ITEM_CHARS,
   formatMaterialItem,
+  isMaterialOfYear,
   loadYearMaterials,
   materialsForModel,
   paginateMaterials,
@@ -46,25 +47,91 @@ function repo(items: KnowledgeItem[]) {
   } as unknown as Parameters<typeof loadYearMaterials>[0];
 }
 
+describe("isMaterialOfYear", () => {
+  it("keeps an item dated within the year", () => {
+    expect(isMaterialOfYear(item({ date: new Date(2024, 5, 4) }), 2024)).toBe(
+      true,
+    );
+  });
+
+  it("leaves out other years", () => {
+    expect(isMaterialOfYear(item({ date: new Date(2026, 8, 29) }), 2024)).toBe(
+      false,
+    );
+    expect(isMaterialOfYear(item({ date: new Date(2023, 11, 31) }), 2024)).toBe(
+      false,
+    );
+  });
+
+  it("keeps the year's first and last day only in that year", () => {
+    expect(isMaterialOfYear(item({ date: new Date(2024, 0, 1) }), 2024)).toBe(
+      true,
+    );
+    expect(isMaterialOfYear(item({ date: new Date(2024, 11, 31) }), 2024)).toBe(
+      true,
+    );
+    expect(isMaterialOfYear(item({ date: new Date(2024, 11, 31) }), 2025)).toBe(
+      false,
+    );
+  });
+
+  it("keeps a range that reaches into the year", () => {
+    const range = item({
+      date: new Date(2023, 11, 20),
+      dateEnd: new Date(2024, 0, 6),
+    });
+    expect(isMaterialOfYear(range, 2023)).toBe(true);
+    expect(isMaterialOfYear(range, 2024)).toBe(true);
+    expect(isMaterialOfYear(range, 2025)).toBe(false);
+  });
+
+  it("keeps an undated item read for the year", () => {
+    const read = item({ date: null, metadata: { year: 2024 } });
+    expect(isMaterialOfYear(read, 2024)).toBe(true);
+    expect(isMaterialOfYear(read, 2025)).toBe(false);
+  });
+
+  it("leaves out undated items of no year", () => {
+    expect(
+      isMaterialOfYear(
+        item({ sourceType: "crawl", date: null, metadata: {} }),
+        2024,
+      ),
+    ).toBe(false);
+    expect(
+      isMaterialOfYear(
+        item({ sourceType: "api", date: null, metadata: {} }),
+        2024,
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps the user's own undated facts", () => {
+    for (const sourceType of ["manual", "question"] as const) {
+      expect(
+        isMaterialOfYear(item({ sourceType, date: null, metadata: {} }), 2024),
+      ).toBe(true);
+    }
+  });
+});
+
 describe("loadYearMaterials", () => {
-  it("keeps items within two years of the chronicle year and undated ones", async () => {
+  it("loads only the year's materials", async () => {
     const items = [
-      item({ id: "y2022", date: new Date("2022-06-01") }),
-      item({ id: "y2023", date: new Date("2023-06-01") }),
-      item({ id: "y2025", date: new Date("2025-06-01") }),
-      item({ id: "y2027", date: new Date("2027-06-01") }),
-      item({ id: "undated" }),
-      item({ id: "other", municipalityId: "m2", date: new Date("2025-01-01") }),
+      item({ id: "y2024", date: new Date(2024, 5, 1) }),
+      item({ id: "y2026", date: new Date(2026, 8, 29) }),
+      item({ id: "undated", sourceType: "crawl" }),
+      item({ id: "other", municipalityId: "m2", date: new Date(2024, 0, 1) }),
     ];
-    const ids = (await loadYearMaterials(repo(items), "m1", 2025)).map(
+    const ids = (await loadYearMaterials(repo(items), "m1", 2024)).map(
       (i) => i.id,
     );
-    expect(ids).toEqual(["y2023", "y2025", "y2027", "undated"]);
+    expect(ids).toEqual(["y2024"]);
   });
 
   it("orders by date with undated items last", async () => {
     const items = [
-      item({ id: "undated" }),
+      item({ id: "undated", metadata: { year: 2025 } }),
       item({ id: "march", date: new Date("2025-03-01") }),
       item({ id: "january", date: new Date("2025-01-15") }),
     ];
