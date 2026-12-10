@@ -84,6 +84,10 @@ const DISCOVERY_POLL_MS = 2000;
 const DISCOVERY_MAX_WAIT_MS = 90_000;
 const DISCOVERY_LABEL = "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)";
 
+/** What Dalimil says after the second reader, for a chapter or a section. */
+const AFTER_REVIEW =
+  "Say in one sentence what was corrected, in the user's terms, then ask the questions one at a time, the most important first – also when one is about something a source states implausibly";
+
 /**
  * Waits while the municipality's context discovery runs: it sets the codes
  * that elections, population and weather need, so fetching before it ends
@@ -569,7 +573,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeChronicle: tool({
-      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. Say in one sentence what was corrected, then ask the most important question – also when it is about something a source states implausibly – one at a time, at most three after writing the whole chronicle, and offer the rest.`,
+      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. ${AFTER_REVIEW}. After writing the whole chronicle ask at most three and offer the rest. Say nothing about the reader for a chapter whose \`reviewed\` is false.`,
       inputSchema: z.object({
         chapters: z
           .array(z.string().max(120))
@@ -654,8 +658,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeSection: tool({
-      description:
-        "Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: `fixes` lists what it corrected, `questions` what only the user can answer. Say in one sentence what was corrected, in the user's terms, then ask the first question – also when it is about something a source states implausibly. Say nothing about the reader when `reviewed` is false.",
+      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false.`,
       inputSchema: z.object({
         heading: z
           .string()

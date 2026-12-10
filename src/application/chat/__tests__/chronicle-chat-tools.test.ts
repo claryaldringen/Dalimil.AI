@@ -571,6 +571,20 @@ describe("guidance in the tools", () => {
     expect(text).toContain("Napište to s tím, co je");
   });
 
+  it("tells about the second reader alike after a chapter or a section", () => {
+    for (const name of ["writeChronicle", "writeSection"]) {
+      expect(description(name)).toContain(
+        "Say in one sentence what was corrected, in the user's terms, then ask the questions one at a time, the most important first – also when one is about something a source states implausibly",
+      );
+    }
+    expect(description("writeChronicle")).toContain(
+      "After writing the whole chronicle ask at most three and offer the rest. Say nothing about the reader for a chapter whose `reviewed` is false.",
+    );
+    expect(description("writeSection")).toContain(
+      "Say nothing about the reader when `reviewed` is false.",
+    );
+  });
+
   it("presents the plan and asks one question at a time", () => {
     const text = description("planChronicle");
     expect(text).toContain(WORKFLOW_RULES.extraChaptersThisYearOnly);
