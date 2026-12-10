@@ -1,13 +1,36 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
-import type { WriteChapterInput } from "@/domain/services/ai-service";
+import type {
+  ChapterReview,
+  ReviewChapterInput,
+  WriteChapterInput,
+} from "@/domain/services/ai-service";
 import { NotFoundError } from "@/domain/errors";
 import type { ChronicleEvent } from "@/lib/chronicle-chat";
 import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { writeChronicle, type WriteChronicleInput } from "../write-chronicle";
 
 /** What the fake model does for a chapter: text, an error, or a function. */
-type Step = string | Error | (() => string);
+type Step = string | Error | Promise<string> | (() => string);
+
+const EMPTY_REVIEW: ChapterReview = { fixes: [], questions: [] };
+
+/** The second reader's fix of "Napsáno." in chapter text. */
+const FIX: ChapterReview = {
+  fixes: [
+    { quote: "Napsáno.", replacement: "Napsáno správně.", reason: "Upřesnění" },
+  ],
+  questions: [],
+};
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+/** Lets every pending promise callback run. */
+const nextTurn = () => new Promise<void>((r) => setTimeout(r, 0));
 
 function material(id: string, year: number, chars = 20): KnowledgeItem {
   return {
@@ -102,9 +125,22 @@ function setup(
           })),
         };
       }),
+      reviewChapter: vi.fn(
+        async (
+          _modelId: string,
+          _input: ReviewChapterInput,
+          _signal?: AbortSignal,
+        ): Promise<ChapterReview> => EMPTY_REVIEW,
+      ),
     },
   };
-  return { deps: deps as never, entry, calls };
+  return {
+    deps: deps as never,
+    entry,
+    calls,
+    reviewChapter: deps.aiService.reviewChapter,
+    update: deps.chronicleEntryRepository.update,
+  };
 }
 
 const input = (
@@ -300,5 +336,236 @@ describe("writeChronicle", () => {
     await expect(
       writeChronicle(deps, input({ municipalityId: "other" }), noop),
     ).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("writeChronicle review", () => {
+  it("reviews every written chapter", async () => {
+    const { deps, calls, reviewChapter } = setup("# A\n\n# B\n", {
+      A: "# A\n\nAA",
+      B: "# B\n\nBB",
+    });
+    const r = await writeChronicle(
+      deps,
+      input({ instructions: "Stručně" }),
+      noop,
+    );
+    expect(reviewChapter).toHaveBeenCalledTimes(2);
+    const [, first] = reviewChapter.mock.calls[0];
+    expect(first).toMatchObject({
+      chapter: "A",
+      chapterText: "# A\n\nAA",
+      instructions: "Stručně",
+      // The writer's prefix: the review reads the materials from its cache.
+      guide: calls[0].guide,
+      materials: calls[0].materials,
+    });
+    expect(first.chronicleText).toContain("# A\n\nAA");
+    expect(r.reviews).toEqual([
+      { chapter: "A", reviewed: true, fixes: [], questions: [] },
+      { chapter: "B", reviewed: true, fixes: [], questions: [] },
+    ]);
+  });
+
+  it("applies a chapter's fixes and emits content-revised", async () => {
+    const { deps, entry, reviewChapter } = setup("# A\n", {
+      A: "# A\n\nNapsáno.",
+    });
+    reviewChapter.mockResolvedValue({
+      ...FIX,
+      questions: [{ quote: "Napsáno.", question: "Kdy to bylo?" }],
+    });
+    const events: ChronicleEvent[] = [];
+    const r = await writeChronicle(deps, input(), (e) => events.push(e));
+    expect(entry.content).toBe("# A\n\nNapsáno správně.");
+    expect(events.slice(-2)).toEqual([
+      { kind: "content-revised", content: "# A\n\nNapsáno správně." },
+      { kind: "generation-finished", ok: true },
+    ]);
+    expect(r.reviews).toEqual([
+      {
+        chapter: "A",
+        reviewed: true,
+        fixes: ["Upřesnění"],
+        questions: ["Kdy to bylo?"],
+      },
+    ]);
+  });
+
+  it("writes the next chapter while the previous one is reviewed", async () => {
+    const reviewA = deferred<ChapterReview>();
+    const { deps, entry, reviewChapter } = setup("# A\n\n# B\n", {
+      A: "# A\n\nNapsáno.",
+      B: () => {
+        reviewA.resolve(FIX);
+        return "# B\n\nBB";
+      },
+    });
+    reviewChapter.mockImplementation(async (_m, review) =>
+      review.chapter === "A" ? reviewA.promise : EMPTY_REVIEW,
+    );
+    await writeChronicle(deps, input(), noop);
+    expect(entry.content).toBe("# A\n\nNapsáno správně.\n\n# B\n\nBB");
+  });
+
+  it("saves a chapter's fixes and the next chapter one at a time", async () => {
+    const textB = deferred<string>();
+    const { deps, entry, reviewChapter, update } = setup("# A\n\n# B\n", {
+      A: "# A\n\nNapsáno.",
+      B: textB.promise,
+    });
+    reviewChapter.mockImplementation(async (_m, review) =>
+      review.chapter === "A" ? FIX : EMPTY_REVIEW,
+    );
+    // The save of A's fixes hangs until the test lets it go.
+    const fixSaving = deferred();
+    const gate = deferred();
+    const save = update.getMockImplementation()!;
+    update.mockImplementation(async (id, data) => {
+      if (data.content?.includes("správně")) {
+        fixSaving.resolve();
+        await gate.promise;
+      }
+      return save(id, data);
+    });
+
+    const run = writeChronicle(deps, input(), noop);
+    await fixSaving.promise;
+    textB.resolve("# B\n\nBB");
+    await nextTurn();
+    expect(update.mock.calls.map(([, d]) => d.content)).not.toContainEqual(
+      expect.stringContaining("BB"),
+    );
+    gate.resolve();
+    await run;
+    expect(entry.content).toBe("# A\n\nNapsáno správně.\n\n# B\n\nBB");
+  });
+
+  it("keeps saving after a chapter's fixes fail to save", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fixFailed = deferred();
+    const { deps, entry, reviewChapter, update } = setup("# A\n\n# B\n", {
+      A: "# A\n\nNapsáno.",
+      B: fixFailed.promise.then(() => "# B\n\nBB"),
+    });
+    reviewChapter.mockImplementation(async (_m, review) =>
+      review.chapter === "A" ? FIX : EMPTY_REVIEW,
+    );
+    const save = update.getMockImplementation()!;
+    update.mockImplementation(async (id, data) => {
+      if (data.content?.includes("správně")) {
+        fixFailed.resolve();
+        throw new Error("database down");
+      }
+      return save(id, data);
+    });
+    const events: ChronicleEvent[] = [];
+    const r = await writeChronicle(deps, input(), (e) => events.push(e));
+    warn.mockRestore();
+    expect(entry.content).toBe("# A\n\nNapsáno.\n\n# B\n\nBB");
+    expect(r.written).toEqual(["A", "B"]);
+    expect(r.reviews[0]).toMatchObject({ chapter: "A", fixes: [] });
+    expect(events.at(-1)).toEqual({ kind: "generation-finished", ok: true });
+  });
+
+  it("keeps the user's edit made during the review", async () => {
+    const { deps, entry, reviewChapter } = setup("# A\n", {
+      A: "# A\n\nNapsáno.",
+    });
+    reviewChapter.mockImplementation(async () => {
+      entry.content = "# A\n\nNapsáno. Doplněno uživatelem.";
+      return FIX;
+    });
+    await writeChronicle(deps, input(), noop);
+    expect(entry.content).toBe("# A\n\nNapsáno správně. Doplněno uživatelem.");
+  });
+
+  it("drops the fixes of a chapter removed during the review", async () => {
+    const { deps, entry, reviewChapter } = setup("# A\n\n# B\n\nBB", {
+      A: "# A\n\nNapsáno.",
+    });
+    reviewChapter.mockImplementation(async () => {
+      entry.content = "# B\n\nBB";
+      return FIX;
+    });
+    const events: ChronicleEvent[] = [];
+    const r = await writeChronicle(deps, input(), (e) => events.push(e));
+    expect(entry.content).toBe("# B\n\nBB");
+    expect(events.map((e) => e.kind)).not.toContain("content-revised");
+    expect(r.reviews).toEqual([
+      { chapter: "A", reviewed: true, fixes: [], questions: [] },
+    ]);
+  });
+
+  it("fixes the chapter, not a subchapter of the same name", async () => {
+    const { deps, entry, reviewChapter } = setup(
+      "# Úvod\n\n## Volby\n\nNapsáno.\n\n# Volby\n",
+      { Volby: "# Volby\n\nNapsáno." },
+    );
+    reviewChapter.mockResolvedValue(FIX);
+    await writeChronicle(deps, input(), noop);
+    expect(entry.content).toBe(
+      "# Úvod\n\n## Volby\n\nNapsáno.\n\n# Volby\n\nNapsáno správně.",
+    );
+  });
+
+  it("does not wait for reviews after an abort", async () => {
+    const controller = new AbortController();
+    const reviewA = deferred<ChapterReview>();
+    const reviewBStarted = deferred();
+    const releaseB = deferred();
+    const { deps, entry, reviewChapter } = setup("# A\n\n# B\n", {
+      A: "# A\n\nNapsáno.",
+      B: "# B\n\nBB",
+    });
+    reviewChapter.mockImplementation((_m, review, signal) => {
+      if (review.chapter === "A") return reviewA.promise;
+      // The last review never ends; it rejects on the abort, but late.
+      reviewBStarted.resolve();
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => {
+          void releaseB.promise.then(() => reject(signal.reason));
+        });
+      });
+    });
+    const events: ChronicleEvent[] = [];
+    const run = writeChronicle(
+      deps,
+      input({ abortSignal: controller.signal }),
+      (e) => events.push(e),
+    );
+    await reviewBStarted.promise;
+    controller.abort();
+    const r = await run;
+
+    expect(r.aborted).toBe(true);
+    expect(events.filter((e) => e.kind === "generation-finished")).toEqual([
+      {
+        kind: "generation-finished",
+        ok: false,
+        error: "Psaní bylo přerušeno.",
+      },
+    ]);
+    reviewA.resolve(FIX);
+    releaseB.resolve();
+    await nextTurn();
+    expect(events.at(-1)?.kind).toBe("generation-finished");
+    expect(entry.content).toBe("# A\n\nNapsáno.\n\n# B\n\nBB");
+  });
+
+  it("keeps writing when a review fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { deps, entry, reviewChapter } = setup("# A\n", {
+      A: "# A\n\nNapsáno.",
+    });
+    reviewChapter.mockRejectedValue(new Error("overloaded"));
+    const events: ChronicleEvent[] = [];
+    const r = await writeChronicle(deps, input(), (e) => events.push(e));
+    warn.mockRestore();
+    expect(entry.content).toBe("# A\n\nNapsáno.");
+    expect(r.reviews).toEqual([
+      { chapter: "A", reviewed: false, fixes: [], questions: [] },
+    ]);
+    expect(events.at(-1)).toEqual({ kind: "generation-finished", ok: true });
   });
 });

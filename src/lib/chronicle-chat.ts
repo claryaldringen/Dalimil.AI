@@ -17,7 +17,9 @@ export type ChronicleEvent =
   /** Generation ended (successfully or not). */
   | { kind: "generation-finished"; ok: boolean; error?: string }
   /** Chronicle text changed on the server; the document should reload. */
-  | { kind: "content-updated"; content: string };
+  | { kind: "content-updated"; content: string }
+  /** Chronicle text corrected by the review while writing goes on; the live chapter stays. */
+  | { kind: "content-revised"; content: string };
 
 /** Tool outside the app that wrote a message (absent: written in the app). */
 export type ExternalSource = "claude-code" | "mcp";

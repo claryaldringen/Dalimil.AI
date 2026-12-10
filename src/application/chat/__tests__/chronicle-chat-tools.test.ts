@@ -445,6 +445,29 @@ describe("writeChronicle tool", () => {
       expect.objectContaining({ kind: "generation-finished", ok: true }),
     );
   });
+
+  it("writeChronicle shows the reviews in the chat and keeps them from the model", async () => {
+    const { tools, written } = setup("# Úvod\n");
+    const result = await tools.writeChronicle.execute!({}, callOptions);
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-activity",
+        data: {
+          toolCallId: "t1",
+          item: expect.objectContaining({ label: "Kontrola: Úvod" }),
+        },
+      }),
+    );
+    const modelOutput = tools.writeChronicle.toModelOutput!({
+      toolCallId: "t1",
+      input: {},
+      output: result,
+    } as never) as { value: Record<string, unknown> };
+    expect(modelOutput.value).not.toHaveProperty("activity");
+    expect(modelOutput.value).toHaveProperty("reviews", [
+      { chapter: "Úvod", reviewed: true, fixes: [], questions: [] },
+    ]);
+  });
 });
 
 describe("setChapters tool", () => {

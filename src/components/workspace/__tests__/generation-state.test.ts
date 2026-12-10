@@ -42,6 +42,22 @@ describe("nextGeneration", () => {
     ).toEqual({ chapters: ["Úvod"], totalSteps: 3, chapter: null, text: "" });
   });
 
+  it("keeps the live chapter when the review corrects the text", () => {
+    expect(
+      run([
+        { kind: "generation-started", sectionIds: null },
+        { kind: "generation-step", chapter: "Školství", totalSteps: 2 },
+        { kind: "generation-text", text: "# Školství\n\nŠkola " },
+        { kind: "content-revised", content: "# Úvod\n\nOpraveno." },
+      ]),
+    ).toEqual({
+      chapters: ["Školství"],
+      totalSteps: 2,
+      chapter: "Školství",
+      text: "# Školství\n\nŠkola ",
+    });
+  });
+
   it("starts the text afresh when a chapter is tried once more", () => {
     expect(
       run([

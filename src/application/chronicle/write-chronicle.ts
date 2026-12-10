@@ -1,8 +1,14 @@
-import type { AiService } from "@/domain/services/ai-service";
+import type { AiService, ReviewFix } from "@/domain/services/ai-service";
+import type { ActivityItem } from "@/lib/activity";
 import type { ChronicleEvent } from "@/lib/chronicle-chat";
 import { applyOutline, listChapters } from "@/lib/chronicle-outline";
 import { normalizeChapter } from "@/lib/chapter-text";
-import { normalizeHeading, replaceSection } from "@/lib/markdown-sections";
+import {
+  getSection,
+  normalizeHeading,
+  replaceSection,
+} from "@/lib/markdown-sections";
+import { applyReviewFixes, reviewChapter } from "./review-chapter";
 import { templateChapters } from "./template";
 import {
   loadWritingContext,
@@ -17,6 +23,11 @@ import {
  * "Write the chronicle" fills the chapters without text; a chapter with text
  * is rewritten only when named. Every save re-reads the text and replaces only
  * its own chapter, so changes made elsewhere meanwhile stay.
+ *
+ * A second reader reviews each saved chapter while the next one is written
+ * (docs/plans/2026-12-10-chapter-review-design.md); its fixes are applied to
+ * the chapter as it is then. Saves run one at a time, so a chapter's fixes and
+ * the next chapter never overwrite each other.
  */
 
 export interface WriteChronicleInput {
@@ -27,6 +38,18 @@ export interface WriteChronicleInput {
   /** The user's wishes, in Czech. */
   instructions?: string;
   abortSignal: AbortSignal;
+  /** Shows the reviews of the chapters in the chat. */
+  report?: (item: ActivityItem) => void;
+}
+
+export interface ChapterReviewResult {
+  chapter: string;
+  /** False: the review failed or timed out; the chapter stays as written. */
+  reviewed: boolean;
+  /** Reasons of the fixes saved in the chapter, in Czech. */
+  fixes: string[];
+  /** Questions for the user, in Czech. */
+  questions: string[];
 }
 
 export interface WriteChronicleResult {
@@ -38,14 +61,36 @@ export interface WriteChronicleResult {
   failed: { chapter: string; error: string }[];
   aborted: boolean;
   materialsNote: string | null;
+  /** The reviews of the written chapters, in their order. */
+  reviews: ChapterReviewResult[];
 }
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** Waits until all `promises` settle, or the signal aborts. */
+async function settledOrAborted(
+  promises: Promise<unknown>[],
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) return;
+  let onAbort = () => {};
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = resolve;
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([Promise.allSettled(promises), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 export async function writeChronicle(
-  deps: WritingContextDeps & { aiService: Pick<AiService, "streamChapter"> },
+  deps: WritingContextDeps & {
+    aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
+  },
   input: WriteChronicleInput,
   emit: (event: ChronicleEvent) => void,
 ): Promise<WriteChronicleResult> {
@@ -61,14 +106,27 @@ export async function writeChronicle(
     failed: [],
     aborted: false,
     materialsNote: ctx.materialsNote,
+    reviews: [],
   };
 
   const currentText = async () =>
     (await deps.chronicleEntryRepository.findById(input.entryId))?.content ??
     "";
-  const save = async (content: string) => {
+  const save = async (
+    content: string,
+    kind: "content-updated" | "content-revised" = "content-updated",
+  ) => {
     await deps.chronicleEntryRepository.update(input.entryId, { content });
-    emit({ kind: "content-updated", content });
+    emit({ kind, content });
+  };
+
+  // Every save runs after the previous one; a failed save does not stop the
+  // later ones.
+  let saving: Promise<unknown> = Promise.resolve();
+  const locked = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = saving.then(task);
+    saving = run.catch(() => {});
+    return run;
   };
 
   let text = ctx.entry.content ?? "";
@@ -77,7 +135,7 @@ export async function writeChronicle(
       text,
       templateChapters(ctx.municipality.chronicleStyleText),
     ).content;
-    await save(text);
+    await locked(() => save(text));
   }
 
   const chapters = listChapters(text);
@@ -133,6 +191,68 @@ export async function writeChronicle(
     return (await finalResult).content;
   };
 
+  /** Applies a review's fixes to the chapter as it is now; their reasons. */
+  const saveFixes = async (
+    heading: string,
+    fixes: ReviewFix[],
+  ): Promise<string[]> => {
+    if (fixes.length === 0) return [];
+    try {
+      return await locked(async () => {
+        const fresh = await currentText();
+        // Dropped with the writing.
+        if (input.abortSignal.aborted) return [];
+        const chapter = getSection(fresh, heading, { level: 1 });
+        // The user removed the chapter meanwhile.
+        if (chapter === null) return [];
+        // The user may have edited the chapter: only fixes still in place.
+        const { text: revised, applied } = applyReviewFixes(chapter, fixes);
+        if (applied.length === 0) return [];
+        await save(
+          replaceSection(fresh, heading, revised, { level: 1 }) ?? fresh,
+          "content-revised",
+        );
+        return applied.map((f) => f.reason);
+      });
+    } catch (e) {
+      console.warn(`Saving the review of chapter "${heading}" failed`, e);
+      return [];
+    }
+  };
+
+  // Each settles once its fixes are saved; never rejects.
+  const reviews: Promise<void>[] = [];
+  const reviewResults: (ChapterReviewResult | undefined)[] = [];
+  const startReview = (
+    heading: string,
+    chapterText: string,
+    chronicleText: string,
+  ) => {
+    const index = reviews.length;
+    const review = reviewChapter(deps, {
+      prefix: ctx.prefix,
+      chapter: heading,
+      chapterText,
+      chronicleText,
+      instructions: input.instructions,
+      abortSignal: input.abortSignal,
+      report: input.report,
+    })
+      // Only the abort is thrown: the review is dropped with the writing.
+      .catch(() => null);
+    reviews.push(
+      review.then(async (outcome) => {
+        if (!outcome) return;
+        reviewResults[index] = {
+          chapter: heading,
+          reviewed: outcome.reviewed,
+          fixes: await saveFixes(heading, outcome.applied),
+          questions: outcome.questions,
+        };
+      }),
+    );
+  };
+
   emit({
     kind: "generation-started",
     sectionIds: input.chapters?.length ? input.chapters : null,
@@ -162,14 +282,22 @@ export async function writeChronicle(
       result.empty.push(heading);
       continue;
     }
-    const fresh = await currentText();
-    await save(
-      replaceSection(fresh, heading, chapter, { level: 1 }) ??
-        (fresh.trim() ? `${fresh.trim()}\n\n${chapter}` : chapter),
-    );
+    const saved = await locked(async () => {
+      const fresh = await currentText();
+      const content =
+        replaceSection(fresh, heading, chapter, { level: 1 }) ??
+        (fresh.trim() ? `${fresh.trim()}\n\n${chapter}` : chapter);
+      await save(content);
+      return content;
+    });
     result.written.push(heading);
+    startReview(heading, chapter, saved);
   }
 
+  // The fixes of the last chapters are saved before the writing ends; an
+  // abort drops the reviews still running.
+  await settledOrAborted(reviews, input.abortSignal);
+  result.reviews = reviewResults.filter((r) => r !== undefined);
   result.aborted = input.abortSignal.aborted;
   const ok = result.failed.length === 0 && !result.aborted;
   emit({

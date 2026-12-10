@@ -569,7 +569,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeChronicle: tool({
-      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were.`,
+      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. Say in one sentence what was corrected, then ask the most important question – also when it is about something a source states implausibly – one at a time, at most three after writing the whole chronicle, and offer the rest.`,
       inputSchema: z.object({
         chapters: z
           .array(z.string().max(120))
@@ -582,9 +582,13 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           .optional()
           .describe("Extra wishes of the user for the writing, in Czech."),
       }),
-      execute: async ({ chapters, instructions }, { abortSignal }) => {
+      execute: async (
+        { chapters, instructions },
+        { abortSignal, toolCallId },
+      ) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          return await writeChronicle(
+          const result = await writeChronicle(
             c,
             {
               entryId: ctx.entryId,
@@ -592,14 +596,25 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
               chapters,
               instructions,
               abortSignal: abortSignal ?? new AbortController().signal,
+              report: activity.report,
             },
             (event) => emit(ctx, event),
           );
+          return { ...result, activity: activity.items() };
         } catch (e) {
           const error = errorMessage(e);
           emit(ctx, { kind: "generation-finished", ok: false, error });
           return { ok: false as const, error };
         }
+      },
+      // The review trail is for the user; the model needs the result.
+      toModelOutput: ({ output }) => {
+        const { activity: _activity, ...rest } = output as Record<
+          string,
+          unknown
+        >;
+        void _activity;
+        return { type: "json", value: rest as never };
       },
     }),
 

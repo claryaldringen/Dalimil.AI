@@ -91,9 +91,16 @@ export function listSections(markdown: string): SectionHeading[] {
   }));
 }
 
-/** Section text including its heading, or null when not found. */
-export function getSection(markdown: string, heading: string): string | null {
-  const found = locate(markdown, heading);
+/**
+ * Section text including its heading, or null when not found. `level`
+ * matches only headings of that level.
+ */
+export function getSection(
+  markdown: string,
+  heading: string,
+  options: { level?: number } = {},
+): string | null {
+  const found = locate(markdown, heading, options.level);
   if (!found) return null;
   return trimBlankEdges(found.lines.slice(found.start, found.end)).join("\n");
 }

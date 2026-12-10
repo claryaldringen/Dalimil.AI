@@ -70,6 +70,11 @@ describe("getSection", () => {
   it("returns null when the heading does not exist", () => {
     expect(getSection(DOC, "Neexistuje")).toBeNull();
   });
+
+  it("matches only headings of the given level", () => {
+    expect(getSection(DOC, "Volby", { level: 1 })).toBeNull();
+    expect(getSection(DOC, "Volby", { level: 2 })).toContain("## Volby");
+  });
 });
 
 describe("replaceSection", () => {

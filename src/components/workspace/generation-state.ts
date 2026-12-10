@@ -37,6 +37,9 @@ export function nextGeneration(
     case "content-updated":
       if (!state) return state;
       return { ...state, chapter: null, text: "" };
+    case "content-revised":
+      // A reviewed chapter is corrected while the next one is written.
+      return state;
     case "generation-finished":
       return null;
   }

@@ -75,6 +75,7 @@ export function ChronicleWorkspace({
           void refresh();
           break;
         case "content-updated":
+        case "content-revised":
           setEntry((e) => ({ ...e, content: event.content }));
           void refresh();
           break;
