@@ -4,14 +4,18 @@ import { buildSectionDraftPrompt } from "./prompts/chronicle-draft";
 import {
   buildChapterMessages,
   buildPlanMessages,
+  buildReviewMessages,
+  chapterReviewSchema,
   chroniclePlanSchema,
 } from "./prompts/chronicle-writer";
 import type {
   AiService,
+  ChapterReview,
   ChroniclePlan,
   GenerateSectionInput,
   GenerateDraftResult,
   PlanChronicleInput,
+  ReviewChapterInput,
   WriteChapterInput,
 } from "@/domain/services/ai-service";
 
@@ -136,6 +140,21 @@ export class AiServiceImpl implements AiService {
       model: registry.languageModel(modelId as any),
       messages: buildPlanMessages(input),
       output: Output.object({ schema: chroniclePlanSchema }),
+      abortSignal,
+    });
+    return output;
+  }
+
+  async reviewChapter(
+    modelId: string,
+    input: ReviewChapterInput,
+    abortSignal?: AbortSignal,
+  ): Promise<ChapterReview> {
+    const { output } = await generateText({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      model: registry.languageModel(modelId as any),
+      messages: buildReviewMessages(input),
+      output: Output.object({ schema: chapterReviewSchema }),
       abortSignal,
     });
     return output;

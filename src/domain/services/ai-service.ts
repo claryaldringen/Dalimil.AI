@@ -62,6 +62,35 @@ export interface ChroniclePlan {
   missing: { chapter: string; questions: string[] }[];
 }
 
+export interface ReviewChapterInput extends WritingPrefix {
+  /** Heading of the chapter or section, without "#". */
+  chapter: string;
+  /** Its text as written, Markdown with its heading. */
+  chapterText: string;
+  /** The whole chronicle with the new text in place. */
+  chronicleText: string;
+  /** The user's wishes for this writing, in Czech. */
+  instructions?: string;
+  /** Facts the user told: true by definition. */
+  facts?: string[];
+}
+
+export interface ReviewFix {
+  quote: string;
+  replacement: string;
+  reason: string;
+}
+
+export interface ReviewQuestion {
+  quote: string;
+  question: string;
+}
+
+export interface ChapterReview {
+  fixes: ReviewFix[];
+  questions: ReviewQuestion[];
+}
+
 export interface AiService {
   streamSectionDraft(
     modelId: string,
@@ -87,4 +116,11 @@ export interface AiService {
     input: PlanChronicleInput,
     abortSignal?: AbortSignal,
   ): Promise<ChroniclePlan>;
+
+  /** A second reader finds fixable mistakes and questions in a new chapter. */
+  reviewChapter(
+    modelId: string,
+    input: ReviewChapterInput,
+    abortSignal?: AbortSignal,
+  ): Promise<ChapterReview>;
 }

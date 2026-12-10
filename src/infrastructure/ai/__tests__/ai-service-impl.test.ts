@@ -40,6 +40,21 @@ const generateModel = new MockLanguageModelV3({
   }),
 });
 
+const review = {
+  fixes: [
+    { quote: "sešlo 5x", replacement: "sešlo pětkrát", reason: "Pravopis." },
+  ],
+  questions: [{ quote: "5x", question: "Kolikrát jste se opravdu sešli?" }],
+};
+const reviewModel = new MockLanguageModelV3({
+  doGenerate: async () => ({
+    content: [{ type: "text" as const, text: JSON.stringify(review) }],
+    finishReason: { unified: "stop" as const, raw: undefined },
+    usage,
+    warnings: [],
+  }),
+});
+
 const delta = (text: string) => [
   { type: "stream-start" as const, warnings: [] },
   { type: "text-start" as const, id: "t" },
@@ -93,6 +108,7 @@ const lengthModel = new MockLanguageModelV3({
 
 const models: Record<string, MockLanguageModelV3> = {
   "mock:plan": generateModel,
+  "mock:review": reviewModel,
   "mock:error-part": errorPartModel,
   "mock:broken": brokenModel,
   "mock:length": lengthModel,
@@ -166,6 +182,19 @@ describe("AiServiceImpl", () => {
     });
     expect(result).toEqual(plan);
     expect(generateModel.doGenerateCalls[0].responseFormat).toMatchObject({
+      type: "json",
+    });
+  });
+
+  it("reviewChapter returns the model's review", async () => {
+    const result = await new AiServiceImpl().reviewChapter("mock:review", {
+      ...prefix,
+      chapter: "Úvod",
+      chapterText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
+      chronicleText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
+    });
+    expect(result).toEqual(review);
+    expect(reviewModel.doGenerateCalls[0].responseFormat).toMatchObject({
       type: "json",
     });
   });

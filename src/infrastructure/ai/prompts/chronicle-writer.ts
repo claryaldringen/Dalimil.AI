@@ -1,8 +1,10 @@
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import type {
+  ChapterReview,
   ChroniclePlan,
   PlanChronicleInput,
+  ReviewChapterInput,
   WriteChapterInput,
   WritingPrefix,
 } from "@/domain/services/ai-service";
@@ -74,6 +76,42 @@ Plan this year's chronicle before it is written:
   return prefixMessages(input, task);
 }
 
+export function buildReviewMessages(input: ReviewChapterInput): ModelMessage[] {
+  const facts = input.facts?.length
+    ? `\n\nFACTS THE USER TOLD (true by definition):\n${input.facts.map((fact) => `- ${fact}`).join("\n")}`
+    : "";
+  const wishes = input.instructions?.trim()
+    ? `\n\nUSER'S WISHES FOR THIS WRITING:\n${input.instructions.trim()}`
+    : "";
+  const task = `You are now the second reader of this chronicle, not its writer. The chapter "${input.chapter}" has just been written. Review it.
+
+THE WHOLE CHRONICLE (with the new text in place):
+${input.chronicleText.trim()}
+
+THE CHAPTER TO REVIEW:
+${input.chapterText.trim()}${facts}${wishes}
+
+Read the chapter as a careful reader. Find:
+- contradictions inside it and with the rest of the chronicle;
+- things that cannot be right;
+- awkward or unclear sentences;
+- Czech spelling, grammar and typography.
+
+Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source.
+
+A fix is only for what is clear. For each fix give:
+- quote: an exact passage of the chapter, unique in it, never the heading line;
+- replacement: its corrected form;
+- reason: short Czech for the user.
+
+A question is for what only the user can know: something implausible that a source states the same way, or sources that disagree. Write it in Czech and address the user with "vy".
+
+The user's facts and wishes are true. Never change what the user's facts or wishes say. Do not change the style the guide asks for.
+
+Give at most 7 fixes and 3 questions. If you find nothing, return empty lists.`;
+  return prefixMessages(input, task);
+}
+
 const text = z.string().max(300);
 
 export const chroniclePlanSchema: z.ZodType<ChroniclePlan> = z.object({
@@ -83,4 +121,19 @@ export const chroniclePlanSchema: z.ZodType<ChroniclePlan> = z.object({
   missing: z
     .array(z.object({ chapter: text, questions: z.array(text).max(5) }))
     .max(20),
+});
+
+export const chapterReviewSchema: z.ZodType<ChapterReview> = z.object({
+  fixes: z
+    .array(
+      z.object({
+        quote: z.string().max(1500),
+        replacement: z.string().max(3000),
+        reason: text,
+      }),
+    )
+    .max(7),
+  questions: z
+    .array(z.object({ quote: z.string().max(1500), question: text }))
+    .max(3),
 });
