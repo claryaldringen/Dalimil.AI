@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ModelMessage } from "ai";
+import { ORIGIN_LABELS } from "@/application/chronicle/materials";
 import {
   buildChapterMessages,
   buildPlanMessages,
   buildReviewMessages,
   chapterReviewSchema,
+  chroniclePlanSchema,
 } from "../chronicle-writer";
 
 const prefix = {
@@ -90,6 +92,49 @@ describe("chronicle writer messages", () => {
     });
     expect(parts(msgs[1])[0].text).not.toContain("O OBCI");
   });
+
+  it("asks for the plan as a JSON object in plain text", () => {
+    const task = parts(buildPlanMessages({ ...prefix, outline: [] })[1])[1]
+      .text;
+    expect(task).toContain("only the JSON object, no other text");
+    expect(task.trimEnd().endsWith("characters.")).toBe(true);
+    for (const key of ["extraChapters", "after", "missing", "questions"]) {
+      expect(task).toContain(`"${key}"`);
+    }
+  });
+});
+
+describe("chroniclePlanSchema", () => {
+  const chapter = { name: "Povodeň", reason: "Září 2025", after: null };
+  const long = "x".repeat(301);
+
+  it("keeps the first 8 chapters and 20 chapters with questions", () => {
+    const plan = chroniclePlanSchema.parse({
+      extraChapters: Array(9).fill(chapter),
+      missing: Array(21).fill({ chapter: "Školství", questions: ["Kolik?"] }),
+    });
+    expect(plan.extraChapters).toHaveLength(8);
+    expect(plan.missing).toHaveLength(20);
+  });
+
+  it("drops an over-long entry, not the whole plan", () => {
+    const plan = chroniclePlanSchema.parse({
+      extraChapters: [{ ...chapter, reason: long }, chapter],
+      missing: [
+        { chapter: long, questions: ["Kolik?"] },
+        {
+          chapter: "Školství",
+          questions: [long, "1?", "2?", "3?", "4?", "5?", "6?"],
+        },
+      ],
+    });
+    expect(plan).toEqual({
+      extraChapters: [chapter],
+      missing: [
+        { chapter: "Školství", questions: ["1?", "2?", "3?", "4?", "5?"] },
+      ],
+    });
+  });
 });
 
 describe("buildReviewMessages", () => {
@@ -142,23 +187,78 @@ describe("buildReviewMessages", () => {
     expect(task()).toContain("Do not check every claim against the materials.");
   });
 
-  it("limits the findings", () => {
-    const fix = { quote: "a", replacement: "b", reason: "c" };
-    const question = { quote: "a", question: "b?" };
+  it("treats what the user told as true", () => {
+    expect(task()).toContain(
+      `Materials marked "${ORIGIN_LABELS.manual}" or "${ORIGIN_LABELS.question}" are what the user told: true by definition. Never change a passage that says what they say.`,
+    );
+  });
+
+  it("names a source by what it is, never as materials", () => {
+    expect(task()).toContain('"zápis ze zastupitelstva"');
+    expect(task()).toContain('never use the words "podklady" or "materiály"');
+  });
+
+  it("asks for the review as a JSON object in plain text", () => {
+    expect(task()).toContain("Give at most 7 fixes and 3 questions");
+    expect(task()).toContain("only the JSON object, no other text");
     expect(
-      chapterReviewSchema.safeParse({
-        fixes: Array(8).fill(fix),
-        questions: [],
-      }).success,
-    ).toBe(false);
-    expect(
-      chapterReviewSchema.safeParse({
-        fixes: [],
-        questions: Array(4).fill(question),
-      }).success,
-    ).toBe(false);
-    expect(
-      chapterReviewSchema.safeParse({ fixes: [], questions: [] }).success,
+      task()
+        .trimEnd()
+        .endsWith(
+          '{"fixes": [{"quote": "…", "replacement": "…", "reason": "…"}], "questions": [{"quote": "…", "question": "…"}]}',
+        ),
     ).toBe(true);
+  });
+});
+
+describe("chapterReviewSchema", () => {
+  const fix = { quote: "a", replacement: "b", reason: "c" };
+  const question = { quote: "a", question: "b?" };
+
+  it("keeps the first 7 fixes and 3 questions", () => {
+    const review = chapterReviewSchema.parse({
+      fixes: Array.from({ length: 8 }, (_, i) => ({ ...fix, reason: `${i}` })),
+      questions: Array(4).fill(question),
+    });
+    expect(review.fixes.map((f) => f.reason)).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+    ]);
+    expect(review.questions).toHaveLength(3);
+    expect(chapterReviewSchema.parse({ fixes: [], questions: [] })).toEqual({
+      fixes: [],
+      questions: [],
+    });
+  });
+
+  it("drops an over-long entry, not the whole review", () => {
+    const review = chapterReviewSchema.parse({
+      fixes: [
+        { ...fix, quote: "x".repeat(1501) },
+        { ...fix, replacement: "x".repeat(3001) },
+        { ...fix, reason: "x".repeat(301) },
+        { ...fix, quote: "x".repeat(1500), replacement: "y".repeat(3000) },
+      ],
+      questions: [
+        { ...question, quote: "x".repeat(1501) },
+        { ...question, question: "x".repeat(301) },
+        question,
+      ],
+    });
+    expect(review).toEqual({
+      fixes: [
+        { ...fix, quote: "x".repeat(1500), replacement: "y".repeat(3000) },
+      ],
+      questions: [question],
+    });
+  });
+
+  it("rejects an answer without the lists", () => {
+    expect(chapterReviewSchema.safeParse({ fixes: [] }).success).toBe(false);
   });
 });

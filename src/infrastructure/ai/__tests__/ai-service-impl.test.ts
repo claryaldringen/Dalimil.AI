@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { experimental_createProviderRegistry as createProviderRegistry } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
+import { createAnthropic } from "@ai-sdk/anthropic";
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -113,7 +115,81 @@ const models: Record<string, MockLanguageModelV3> = {
   "mock:broken": brokenModel,
   "mock:length": lengthModel,
 };
-const languageModel = vi.fn((id: string) => models[id] ?? streamModel);
+/**
+ * The real Anthropic provider; its requests are captured and answered here,
+ * never sent: they show what the API would get.
+ */
+type AnthropicBody = Record<string, unknown> & {
+  system?: unknown;
+  messages: { role: string; content: unknown[] }[];
+};
+const requests: AnthropicBody[] = [];
+let answer = "";
+
+function anthropicResponse(body: AnthropicBody): Response {
+  const usage = { input_tokens: 10, output_tokens: 5 };
+  const message = {
+    id: "msg_test",
+    type: "message",
+    role: "assistant",
+    model: "test",
+    stop_sequence: null,
+  };
+  if (!body.stream) {
+    return Response.json({
+      ...message,
+      content: [{ type: "text", text: answer }],
+      stop_reason: "end_turn",
+      usage,
+    });
+  }
+  const events = [
+    {
+      type: "message_start",
+      message: { ...message, content: [], stop_reason: null, usage },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "" },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: answer },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 5 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events
+      .map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
+      .join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+const anthropicRegistry = createProviderRegistry({
+  anthropic: createAnthropic({
+    apiKey: "test",
+    fetch: async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as AnthropicBody;
+      requests.push(body);
+      return anthropicResponse(body);
+    },
+  }),
+});
+
+const languageModel = vi.fn((id: string) =>
+  id.startsWith("anthropic:")
+    ? anthropicRegistry.languageModel(id as `anthropic:${string}`)
+    : (models[id] ?? streamModel),
+);
 vi.mock("@/infrastructure/ai/provider-registry", () => ({
   registry: { languageModel },
 }));
@@ -181,9 +257,6 @@ describe("AiServiceImpl", () => {
       outline: ["# Úvod"],
     });
     expect(result).toEqual(plan);
-    expect(generateModel.doGenerateCalls[0].responseFormat).toMatchObject({
-      type: "json",
-    });
   });
 
   it("reviewChapter returns the model's review", async () => {
@@ -194,8 +267,81 @@ describe("AiServiceImpl", () => {
       chronicleText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
     });
     expect(result).toEqual(review);
-    expect(reviewModel.doGenerateCalls[0].responseFormat).toMatchObject({
-      type: "json",
+  });
+});
+
+describe("AiServiceImpl requests to Anthropic", () => {
+  const SONNET = "anthropic:claude-sonnet-5-5";
+  const reviewInput = {
+    ...prefix,
+    chapter: "Úvod",
+    chapterText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
+    chronicleText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
+  };
+
+  /** The request the writer sends for a chapter with this prefix. */
+  async function writerRequest(modelId: string): Promise<AnthropicBody> {
+    answer = "# Úvod\n\nText.";
+    const { textStream, finalResult } = new AiServiceImpl().streamChapter(
+      modelId,
+      { ...prefix, outline: [], currentText: "", chapter: "Úvod" },
+    );
+    for await (const chunk of textStream) void chunk;
+    expect((await finalResult).content).toBe("# Úvod\n\nText.");
+    return requests.at(-1)!;
+  }
+
+  /**
+   * Asks for JSON in plain text: no tools or output format, which Sonnet and
+   * Opus 5.5 refuse (a forced tool) or which change the request before the
+   * cached materials. Thinking may use part of the 16000 output tokens.
+   */
+  function expectPlainJsonRequest(body: AnthropicBody, writer: AnthropicBody) {
+    expect(body).not.toHaveProperty("tools");
+    expect(body).not.toHaveProperty("tool_choice");
+    expect(body).not.toHaveProperty("output_config");
+    expect(body.max_tokens).toBe(16000);
+    expect(body.system).toEqual(writer.system);
+    expect(body.messages[0].content[0]).toEqual(writer.messages[0].content[0]);
+    expect(body.messages[0].content[0]).toMatchObject({
+      cache_control: { type: "ephemeral" },
     });
+    // Nothing else differs that the cache depends on (thinking, tools…).
+    const rest = ({
+      messages: _m,
+      max_tokens: _t,
+      stream: _s,
+      ...other
+    }: AnthropicBody) => other;
+    expect(rest(body)).toEqual(rest(writer));
+  }
+
+  it("reviewChapter starts its request like the writer's, through the cached materials", async () => {
+    const writer = await writerRequest(SONNET);
+    answer = `\`\`\`json\n${JSON.stringify(review)}\n\`\`\``;
+    const result = await new AiServiceImpl().reviewChapter(SONNET, reviewInput);
+    expect(result).toEqual(review);
+    expectPlainJsonRequest(requests.at(-1)!, writer);
+  });
+
+  it.each(["anthropic:claude-sonnet-5-5", "anthropic:claude-opus-5-5"])(
+    "planChronicle on %s starts its request like the writer's",
+    async (modelId) => {
+      const writer = await writerRequest(modelId);
+      answer = JSON.stringify(plan);
+      const result = await new AiServiceImpl().planChronicle(modelId, {
+        ...prefix,
+        outline: ["# Úvod"],
+      });
+      expect(result).toEqual(plan);
+      expectPlainJsonRequest(requests.at(-1)!, writer);
+    },
+  );
+
+  it("reviewChapter fails when the answer is not JSON", async () => {
+    answer = "Kapitola je v pořádku.";
+    await expect(
+      new AiServiceImpl().reviewChapter(SONNET, reviewInput),
+    ).rejects.toThrow("Odpověď modelu se nepodařilo přečíst.");
   });
 });

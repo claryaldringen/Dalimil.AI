@@ -1,4 +1,5 @@
-import { generateText, Output, streamText } from "ai";
+import { generateText, streamText } from "ai";
+import { parseJsonAnswer } from "./json-answer";
 import { registry } from "./provider-registry";
 import { buildSectionDraftPrompt } from "./prompts/chronicle-draft";
 import {
@@ -72,6 +73,20 @@ async function chapterResult(
   };
 }
 
+/**
+ * The plan and the review ask for JSON in plain text, parsed and validated
+ * here, not for the provider's structured output: @ai-sdk/anthropic 3.0
+ * does not know Sonnet and Opus 5.5 and forces a JSON tool, which they refuse
+ * (400), and its `output_config.format` alternative changes the request before
+ * the cached materials. Without either, both calls start exactly like the
+ * writer's (system, cached materials) and read the materials from its cache;
+ * no thinking or effort settings are sent, as the writer sends none.
+ *
+ * Their output limit: Sonnet 5.5 thinks adaptively when no thinking is set,
+ * and its thinking counts against it.
+ */
+const JSON_ANSWER_MAX_TOKENS = 16000;
+
 export class AiServiceImpl implements AiService {
   streamSectionDraft(
     modelId: string,
@@ -135,14 +150,14 @@ export class AiServiceImpl implements AiService {
     input: PlanChronicleInput,
     abortSignal?: AbortSignal,
   ): Promise<ChroniclePlan> {
-    const { output } = await generateText({
+    const { text } = await generateText({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       model: registry.languageModel(modelId as any),
       messages: buildPlanMessages(input),
-      output: Output.object({ schema: chroniclePlanSchema }),
+      maxOutputTokens: JSON_ANSWER_MAX_TOKENS,
       abortSignal,
     });
-    return output;
+    return parseJsonAnswer(text, chroniclePlanSchema);
   }
 
   async reviewChapter(
@@ -150,13 +165,13 @@ export class AiServiceImpl implements AiService {
     input: ReviewChapterInput,
     abortSignal?: AbortSignal,
   ): Promise<ChapterReview> {
-    const { output } = await generateText({
+    const { text } = await generateText({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       model: registry.languageModel(modelId as any),
       messages: buildReviewMessages(input),
-      output: Output.object({ schema: chapterReviewSchema }),
+      maxOutputTokens: JSON_ANSWER_MAX_TOKENS,
       abortSignal,
     });
-    return output;
+    return parseJsonAnswer(text, chapterReviewSchema);
   }
 }

@@ -10,15 +10,28 @@ import type {
 } from "@/domain/services/ai-service";
 
 /**
- * Messages for the chapter writer and the planning call. Both start with the
- * same system message and the same first user part (all materials), marked
- * for prompt caching, so every chapter after the first reads them from the
- * cache (docs/plans/2026-12-08-chronicle-workflow-design.md, writer (b)).
+ * Messages for the chapter writer, the planning call and the second reader.
+ * All start with the same system message and the same first user part (all
+ * materials), marked for prompt caching, so every call after the first reads
+ * them from the cache (docs/plans/2026-12-08-chronicle-workflow-design.md,
+ * writer (b)). The plan and the review ask for JSON in plain text rather than
+ * the provider's structured output: its tools or output format would change
+ * the request before the cached part (see AiServiceImpl).
  */
 
 const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from the materials and from the user; never invent names, numbers, dates or places.`;
 
 const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
+
+/** Limits of the plan and the review, kept in code when the answer is parsed. */
+const MAX_EXTRA_CHAPTERS = 8;
+const MAX_MISSING_CHAPTERS = 20;
+const MAX_QUESTIONS_PER_CHAPTER = 5;
+const MAX_FIXES = 7;
+const MAX_QUESTIONS = 3;
+const QUOTE_MAX = 1500;
+const REPLACEMENT_MAX = 3000;
+const TEXT_MAX = 300;
 
 function prefixMessages(input: WritingPrefix, task: string): ModelMessage[] {
   const about = input.municipalityContext?.trim()
@@ -71,8 +84,12 @@ export function buildPlanMessages(input: PlanChronicleInput): ModelMessage[] {
   const task = `${outlineBlock(input.outline)}
 
 Plan this year's chronicle before it is written:
-1. Propose up to 8 extra chapters for what was special about this year in the materials (a flood, an anniversary, a new school) – only what the guide's chapters do not cover well. For each give the name, the reason (what in the materials shows it, in Czech) and after which chapter it belongs (null for the end).
-2. For each chapter where information is missing, list short questions in Czech that the chronicler can answer (at most 5 per chapter; skip chapters the materials cover).`;
+1. Propose up to ${MAX_EXTRA_CHAPTERS} extra chapters for what was special about this year in the materials (a flood, an anniversary, a new school) – only what the guide's chapters do not cover well. For each give the name, the reason (what in the materials shows it, in Czech) and after which chapter it belongs (null for the end).
+2. For each chapter where information is missing, list short questions in Czech that the chronicler can answer (at most ${MAX_QUESTIONS_PER_CHAPTER} per chapter; skip chapters the materials cover).
+
+Answer with only the JSON object, no other text:
+{"extraChapters": [{"name": "…", "reason": "…", "after": "…" or null}], "missing": [{"chapter": "…", "questions": ["…"]}]}
+Keep each name, reason and question under ${TEXT_MAX} characters.`;
   return prefixMessages(input, task);
 }
 
@@ -104,36 +121,83 @@ A fix is only for what is clear. For each fix give:
 - replacement: its corrected form;
 - reason: short Czech for the user.
 
-A question is for what only the user can know: something implausible that a source states the same way, or sources that disagree. Write it in Czech and address the user with "vy".
+A question is for what only the user can know: something implausible that a source states the same way, or sources that disagree. For each question give:
+- quote: the passage of the chapter it is about;
+- question: in Czech, addressing the user with "vy".
 
-The user's facts and wishes are true. Never change what the user's facts or wishes say. Do not change the style the guide asks for.
+In reason and question, name a source by what it is, e.g. "zápis ze zastupitelstva" or "rozpočet obce"; never use the words "podklady" or "materiály".
 
-Give at most 7 fixes and 3 questions. If you find nothing, return empty lists.`;
+The user's facts and wishes are true. Never change what the user's facts or wishes say. Materials marked "od uživatele" or "odpověď uživatele" are what the user told: true by definition. Never change a passage that says what they say. Do not change the style the guide asks for.
+
+Give at most ${MAX_FIXES} fixes and ${MAX_QUESTIONS} questions, each reason and question under ${TEXT_MAX} characters. If you find nothing, return empty lists. Answer with only the JSON object, no other text:
+{"fixes": [{"quote": "…", "replacement": "…", "reason": "…"}], "questions": [{"quote": "…", "question": "…"}]}`;
   return prefixMessages(input, task);
 }
 
-const text = z.string().max(300);
+/**
+ * The plan and the review are parsed from the model's text
+ * (`parseJsonAnswer`). The schemas set no length or count limits, so one
+ * over-long entry does not throw away the whole answer: the limits are applied
+ * here, keeping the first entries within them.
+ */
+const upTo =
+  <T>(max: number, fits: (entry: T) => boolean) =>
+  (entries: T[]): T[] =>
+    entries.filter(fits).slice(0, max);
+
+const short = (value: string) => value.length <= TEXT_MAX;
 
 export const chroniclePlanSchema: z.ZodType<ChroniclePlan> = z.object({
   extraChapters: z
-    .array(z.object({ name: text, reason: text, after: text.nullable() }))
-    .max(8),
+    .array(
+      z.object({
+        name: z.string(),
+        reason: z.string(),
+        after: z.string().nullable(),
+      }),
+    )
+    .transform(
+      upTo(
+        MAX_EXTRA_CHAPTERS,
+        (c) => short(c.name) && short(c.reason) && short(c.after ?? ""),
+      ),
+    ),
   missing: z
-    .array(z.object({ chapter: text, questions: z.array(text).max(5) }))
-    .max(20),
+    .array(
+      z.object({
+        chapter: z.string(),
+        questions: z
+          .array(z.string())
+          .transform(upTo(MAX_QUESTIONS_PER_CHAPTER, short)),
+      }),
+    )
+    .transform(upTo(MAX_MISSING_CHAPTERS, (m) => short(m.chapter))),
 });
 
 export const chapterReviewSchema: z.ZodType<ChapterReview> = z.object({
   fixes: z
     .array(
       z.object({
-        quote: z.string().max(1500),
-        replacement: z.string().max(3000),
-        reason: text,
+        quote: z.string(),
+        replacement: z.string(),
+        reason: z.string(),
       }),
     )
-    .max(7),
+    .transform(
+      upTo(
+        MAX_FIXES,
+        (f) =>
+          f.quote.length <= QUOTE_MAX &&
+          f.replacement.length <= REPLACEMENT_MAX &&
+          short(f.reason),
+      ),
+    ),
   questions: z
-    .array(z.object({ quote: z.string().max(1500), question: text }))
-    .max(3),
+    .array(z.object({ quote: z.string(), question: z.string() }))
+    .transform(
+      upTo(
+        MAX_QUESTIONS,
+        (q) => q.quote.length <= QUOTE_MAX && short(q.question),
+      ),
+    ),
 });

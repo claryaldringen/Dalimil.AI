@@ -118,15 +118,20 @@ retells it.
    thinking and effort settings (the defaults), which would otherwise
    invalidate the cache.
 
-   _To check on the real API:_ `cache_read_input_tokens` of a review. The
-   structured output might keep the cache from being hit.
+   _To check on the real API:_ `cache_read_input_tokens` of a review. A test
+   pins the request (system and cached materials part equal to the writer's,
+   no tools or output format), but only the API shows the cache hit.
 
    _My call:_ a failed review is not repeated on another model. The AI SDK
    already retries transient errors (`maxRetries` 2); after that, the
    chapter stays as the writer wrote it.
 
-3. **What the reviewer returns.** A structured output (`Output.object`, as
-   `planChronicle`), at most 10 findings per chapter:
+3. **What the reviewer returns.** JSON in plain text, which code parses and
+   validates (`parseJsonAnswer`, as `planChronicle`), at most 10 findings per
+   chapter. Not a structured output: on `@ai-sdk/anthropic` 3.0, Sonnet 5.5
+   either refuses it with a 400 (a forced JSON tool) or, with
+   `output_config.format`, gets a different prompt, which breaks the shared
+   cache. The findings:
    - `fix`: the exact passage from the chapter (`quote`), its replacement and
      a short reason in Czech;
    - `question`: a question to the user in Czech, with the passage it is
