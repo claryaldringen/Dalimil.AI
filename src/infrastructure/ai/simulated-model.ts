@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { existsSync } from "fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "fs/promises";
 import { join, resolve } from "path";
+import { PDFParse } from "pdf-parse";
 import type {
   LanguageModelV3,
   LanguageModelV3CallOptions,
@@ -87,16 +88,35 @@ const WEB_FETCH_TOOL_ID = "anthropic.web_fetch_20250910";
 const MAX_PAGES_PER_ANSWER = 5;
 const PAGE_TEXT_LIMIT = 40_000;
 
+/** The text of a PDF: the provider reads PDF documents, the stand-in their text. */
+async function pdfText(response: Response): Promise<string> {
+  const parser = new PDFParse({
+    data: new Uint8Array(await response.arrayBuffer()),
+  });
+  try {
+    return (await parser.getText({ pageJoiner: "" })).text;
+  } finally {
+    await parser.destroy();
+  }
+}
+
 /** Downloads a page for the stand-in the way the provider would read it. */
-async function downloadPage(url: string): Promise<SimulatedPage> {
+export async function downloadPage(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SimulatedPage> {
   try {
     if (isPrivateUrl(url)) return { ok: false, error: "url_not_allowed" };
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; Dalimil/1.0)" },
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) return { ok: false, error: "url_not_accessible" };
     const type = response.headers.get("content-type") ?? "";
+    if (type.startsWith("application/pdf")) {
+      const text = await pdfText(response);
+      return { ok: true, title: null, text: text.slice(0, PAGE_TEXT_LIMIT) };
+    }
     if (!type.startsWith("text/")) {
       return { ok: false, error: "unsupported_content_type" };
     }

@@ -13,6 +13,7 @@ import { z } from "zod";
 import { anthropic } from "@ai-sdk/anthropic";
 import {
   createSimulatedModel,
+  downloadPage,
   shouldSimulateModels,
   type SimulatedRequest,
   type SimulatedResponse,
@@ -356,5 +357,62 @@ describe("provider registry", () => {
     expect(
       registry.languageModel("anthropic:claude-haiku-4-5").provider,
     ).not.toMatch(/^simulated/);
+  });
+});
+
+/** A one-page PDF with a line of text (ASCII). */
+function textPdf(line: string): Buffer {
+  const stream = `BT /F1 10 Tf 10 100 Td (${line}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offsets) pdf += `${String(o).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+
+describe("downloadPage", () => {
+  it("reads the text of a PDF, as the provider reads PDF documents", async () => {
+    const pdf = textPdf("Berounka ve Zbecne kulminovala 15. zari.");
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(new Uint8Array(pdf), {
+          headers: { "content-type": "application/pdf" },
+        }),
+    );
+    const page = await downloadPage(
+      "https://www.chmi.cz/documents/povoden.pdf",
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(page).toMatchObject({ ok: true });
+    expect(page.ok && page.text).toContain(
+      "Berounka ve Zbecne kulminovala 15. zari.",
+    );
+  });
+
+  it("still refuses what is neither text nor a PDF", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    const page = await downloadPage(
+      "https://www.chmi.cz/mapa.png",
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(page).toEqual({ ok: false, error: "unsupported_content_type" });
   });
 });
