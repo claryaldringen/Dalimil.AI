@@ -640,7 +640,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     writeSection: tool({
       description:
-        "Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for.",
+        "Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: `fixes` lists what it corrected, `questions` what only the user can answer. Say in one sentence what was corrected, in the user's terms, then ask the first question – also when it is about something a source states implausibly. Say nothing about the reader when `reviewed` is false.",
       inputSchema: z.object({
         heading: z
           .string()
@@ -657,15 +657,20 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             "Facts the user told you that the section must contain, one per item.",
           ),
       }),
-      execute: async ({ heading, instructions, facts }, { abortSignal }) => {
+      execute: async (
+        { heading, instructions, facts },
+        { abortSignal, toolCallId },
+      ) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          const section = await draftSection(c, {
+          const { text: section, review } = await draftSection(c, {
             entryId: ctx.entryId,
             municipalityId: ctx.municipalityId,
             heading,
             instructions,
             facts,
             abortSignal,
+            report: activity.report,
           });
 
           // Re-read: the user may have edited elsewhere while the writer ran.
@@ -679,10 +684,23 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             ok: true as const,
             action: replaced === null ? "appended" : "replaced",
             text: section,
+            reviewed: review.reviewed,
+            fixes: review.fixes,
+            questions: review.questions,
+            activity: activity.items(),
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
         }
+      },
+      // The review trail is for the user; the model needs the result.
+      toModelOutput: ({ output }) => {
+        const { activity: _activity, ...rest } = output as Record<
+          string,
+          unknown
+        >;
+        void _activity;
+        return { type: "json", value: rest as never };
       },
     }),
   };

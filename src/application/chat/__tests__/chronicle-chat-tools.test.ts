@@ -20,6 +20,20 @@ vi.mock(
   }),
 );
 
+type ReviewResult = {
+  fixes: { quote: string; replacement: string; reason: string }[];
+  questions: { question: string }[];
+};
+type ReviewCall = [
+  string,
+  {
+    chronicleText: string;
+    chapterText: string;
+    instructions?: string;
+    facts?: string[];
+  },
+];
+
 const INITIAL = "# Úvod\n\nStarý úvod.\n\n# Různé\n\nNic dalšího.";
 
 function setup(
@@ -54,6 +68,12 @@ function setup(
     delete: vi.fn(async () => {}),
   };
   Object.assign(aiService, {
+    reviewChapter: vi.fn(
+      async (): Promise<ReviewResult> => ({
+        fixes: [],
+        questions: [],
+      }),
+    ),
     streamChapter: vi.fn((_model: string, input: { chapter: string }) => {
       const text = draft ?? Promise.resolve(`# ${input.chapter}\n\nNapsáno.`);
       return {
@@ -138,10 +158,13 @@ describe("writeSection tool", () => {
       { heading: "Úvod", instructions: "Zmiň výročí", facts: ["700 let obce"] },
       callOptions,
     );
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: true,
       action: "replaced",
       text: "# Úvod\n\nNový úvod.",
+      reviewed: true,
+      fixes: [],
+      questions: [],
     });
     const chapterCalls = (
       aiService as unknown as {
@@ -242,6 +265,125 @@ describe("writeSection tool", () => {
     expect(result).toMatchObject({ ok: false });
     expect(entry.content).toBe(INITIAL);
     expect(written).toEqual([]);
+  });
+});
+
+describe("writeSection review", () => {
+  type Mocked = { reviewChapter: ReturnType<typeof vi.fn> };
+  const reviewOf = (aiService: unknown) => (aiService as Mocked).reviewChapter;
+  const drafted = Promise.resolve("# Úvod\n\nNový úvod.");
+
+  it("saves the section as the reviewer corrected it", async () => {
+    const { entry, tools, aiService } = setup(INITIAL, drafted);
+    reviewOf(aiService).mockResolvedValue({
+      fixes: [
+        {
+          quote: "Nový úvod.",
+          replacement: "Nový úvod obce.",
+          reason: "Chyběla obec",
+        },
+      ],
+      questions: [],
+    });
+    const result = await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    expect(result).toMatchObject({
+      reviewed: true,
+      text: "# Úvod\n\nNový úvod obce.",
+      fixes: ["Chyběla obec"],
+    });
+    expect(entry.content).toContain("Nový úvod obce.");
+  });
+
+  it("returns the reviewer's questions", async () => {
+    const { tools, aiService } = setup(INITIAL, drafted);
+    reviewOf(aiService).mockResolvedValue({
+      fixes: [],
+      questions: [{ question: "Kolik měla obec obyvatel?" }],
+    });
+    const result = await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    expect(result).toMatchObject({ questions: ["Kolik měla obec obyvatel?"] });
+  });
+
+  it("gives the reviewer the chronicle with the new section in place", async () => {
+    const { tools, aiService } = setup(INITIAL, drafted);
+    await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    const [, input] = reviewOf(aiService).mock.calls[0] as ReviewCall;
+    expect(input.chronicleText).toContain("Nový úvod.");
+    expect(input.chronicleText).not.toContain("Starý úvod.");
+    expect(input.chronicleText).toContain("# Různé");
+    expect(input.chapterText).toBe("# Úvod\n\nNový úvod.");
+  });
+
+  it("gives the reviewer a new section at the end of the chronicle", async () => {
+    const { tools, aiService } = setup(INITIAL, Promise.resolve("Pouť."));
+    await tools.writeSection.execute!(
+      { heading: "Kultura", instructions: "Napiš o pouti" },
+      callOptions,
+    );
+    const [, input] = reviewOf(aiService).mock.calls[0] as ReviewCall;
+    expect(input.chronicleText.endsWith("# Kultura\n\nPouť.")).toBe(true);
+    expect(input.chronicleText).toContain("Starý úvod.");
+  });
+
+  it("gives the reviewer the user's facts and wishes", async () => {
+    const { tools, aiService } = setup(INITIAL, drafted);
+    await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zmiň výročí", facts: ["700 let obce"] },
+      callOptions,
+    );
+    const [, input] = reviewOf(aiService).mock.calls[0] as ReviewCall;
+    expect(input.instructions).toBe("Zmiň výročí");
+    expect(input.facts).toEqual(["700 let obce"]);
+  });
+
+  it("saves the writer's text when the review fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { entry, tools, aiService } = setup(INITIAL, drafted);
+    reviewOf(aiService).mockRejectedValue(new Error("overloaded"));
+    const result = await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    warn.mockRestore();
+    expect(result).toMatchObject({
+      ok: true,
+      reviewed: false,
+      text: "# Úvod\n\nNový úvod.",
+    });
+    expect(entry.content).toContain("Nový úvod.");
+  });
+
+  it("shows the review in the chat", async () => {
+    const { tools, written } = setup(INITIAL, drafted);
+    const result = await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        type: "data-activity",
+        data: {
+          toolCallId: "t1",
+          item: expect.objectContaining({ label: "Kontrola: Úvod" }),
+        },
+      }),
+    );
+    const modelOutput = tools.writeSection.toModelOutput!({
+      toolCallId: "t1",
+      input: {},
+      output: result,
+    } as never) as { value: Record<string, unknown> };
+    expect(modelOutput.value).not.toHaveProperty("activity");
+    expect(modelOutput.value).toHaveProperty("reviewed", true);
   });
 });
 

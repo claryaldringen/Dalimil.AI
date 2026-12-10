@@ -1,5 +1,11 @@
 import type { AiService } from "@/domain/services/ai-service";
-import { listSections, normalizeHeading } from "@/lib/markdown-sections";
+import type { ActivityItem } from "@/lib/activity";
+import {
+  listSections,
+  normalizeHeading,
+  replaceSection,
+} from "@/lib/markdown-sections";
+import { reviewChapter, type ChapterReviewOutcome } from "./review-chapter";
 import {
   loadWritingContext,
   outlineOf,
@@ -18,16 +24,26 @@ export interface DraftSectionInput {
   abortSignal?: AbortSignal;
 }
 
+export interface DraftedSection {
+  /** The section as it should be saved: the writer's text with the reviewer's fixes. */
+  text: string;
+  review: ChapterReviewOutcome;
+}
+
 /**
  * Has the municipality's writing model write one section anew – from all the
  * year's materials and the whole current text, like a chapter of the
  * chronicle – and returns its Markdown at the section's own heading level.
+ * A second reader reviews the new section (in place in the chronicle) and its
+ * clear fixes are applied; a failed review leaves the writer's text.
  * Throws when the writer fails or writes nothing.
  */
 export async function draftSection(
-  deps: WritingContextDeps & { aiService: Pick<AiService, "streamChapter"> },
-  input: DraftSectionInput,
-): Promise<string> {
+  deps: WritingContextDeps & {
+    aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
+  },
+  input: DraftSectionInput & { report?: (item: ActivityItem) => void },
+): Promise<DraftedSection> {
   const ctx = await loadWritingContext(
     deps,
     input.entryId,
@@ -58,7 +74,22 @@ export async function draftSection(
   if (!generated) throw new Error("The writer returned no text.");
 
   const marks = "#".repeat(level);
-  return /^#{1,6}\s/.test(generated)
+  const section = /^#{1,6}\s/.test(generated)
     ? generated.replace(/^#{1,6}(?=\s)/, marks)
     : `${marks} ${input.heading}\n\n${generated}`;
+
+  const chronicleText =
+    replaceSection(current, input.heading, section) ??
+    (current.trim() ? `${current.trim()}\n\n${section}` : section);
+  const review = await reviewChapter(deps, {
+    prefix: ctx.prefix,
+    chapter: input.heading,
+    chapterText: section,
+    chronicleText,
+    instructions: input.instructions,
+    facts: input.facts,
+    abortSignal: input.abortSignal,
+    report: input.report,
+  });
+  return { text: review.text, review };
 }
