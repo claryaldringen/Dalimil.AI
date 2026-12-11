@@ -124,6 +124,95 @@ describe("readWeather", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  /** Station ST1 (Křivoklát) and ST2 (Lány) near the municipality at 50, 14. */
+  const stations = [
+    { id: "ST1", name: "Křivoklát", lat: 50.03, lon: 14 },
+    { id: "ST2", name: "Lány", lat: 50.1, lon: 14 },
+  ];
+  const chosenStation = () =>
+    ({
+      findByMunicipalityAndAdapter: vi.fn(async () => ({
+        id: "s1",
+        config: { stationId: "ST1", stationName: "Křivoklát" },
+      })),
+      create: vi.fn(),
+    }) as never;
+
+  it("names the station and how far it is from the municipality", async () => {
+    const chmuService = {
+      fetchMeteoStations: vi.fn(async () => stations),
+      fetchDailyWeather: vi.fn(async (_id: string, _y: number, m: number) =>
+        m === 1
+          ? [{ date: "2024-01-01", element: "T", value: 2, quality: 1 }]
+          : [],
+      ),
+    };
+
+    const [january] = await readWeather(
+      {
+        chmuService: chmuService as never,
+        municipalitySourceRepository: chosenStation(),
+      },
+      municipality,
+      2024,
+    );
+
+    expect(january.content).toMatch(
+      /^Měřeno na stanici ČHMÚ Křivoklát, 3,3 km od obce\. Průměrná teplota 2°C/,
+    );
+  });
+
+  it("names the station the temperature came from when the municipality's does not measure it", async () => {
+    const chmuService = {
+      fetchMeteoStations: vi.fn(async () => stations),
+      fetchDailyWeather: vi.fn(async (id: string, _y: number, m: number) =>
+        id === "ST1"
+          ? [{ date: `2024-0${m}-01`, element: "SRA", value: 3, quality: 1 }]
+          : [{ date: `2024-0${m}-01`, element: "T", value: 2, quality: 1 }],
+      ),
+    };
+
+    const [january] = await readWeather(
+      {
+        chmuService: chmuService as never,
+        municipalitySourceRepository: chosenStation(),
+      },
+      municipality,
+      2024,
+    );
+
+    expect(january.content).toContain(
+      "Měřeno na stanici ČHMÚ Křivoklát, 3,3 km od obce. Teplota ze stanice ČHMÚ Lány, 11,1 km od obce.",
+    );
+    expect(january.content).toContain("Průměrná teplota 2°C");
+  });
+
+  it("names the station from its setting when the station list cannot be downloaded", async () => {
+    const chmuService = {
+      fetchMeteoStations: vi.fn(async () => {
+        throw new Error("CHMU API error: 503");
+      }),
+      fetchDailyWeather: vi.fn(async (_id: string, _y: number, m: number) =>
+        m === 1
+          ? [{ date: "2024-01-01", element: "T", value: 2, quality: 1 }]
+          : [],
+      ),
+    };
+
+    const [january] = await readWeather(
+      {
+        chmuService: chmuService as never,
+        municipalitySourceRepository: chosenStation(),
+      },
+      municipality,
+      2024,
+    );
+
+    expect(january.content).toMatch(
+      /^Měřeno na stanici ČHMÚ Křivoklát\. Průměrná teplota 2°C/,
+    );
+  });
+
   it("throws when every month failed to download", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const chmuService = {

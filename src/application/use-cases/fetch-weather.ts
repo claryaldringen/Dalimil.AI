@@ -77,6 +77,50 @@ async function findClimateStation(
   return null;
 }
 
+interface StationConfig {
+  stationId: string;
+  stationName?: string;
+}
+
+/** Kilometres between two points (haversine). */
+function distanceKm(
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number },
+): number {
+  const toRad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * toRad;
+  const dLon = (b.lon - a.lon) * toRad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * "ČHMÚ Křivoklát, 3,9 km od obce" – where the readings come from, so the
+ * writer and Dalimil can say so: the municipality's weather is measured at a
+ * station, not in the municipality itself.
+ */
+function stationLabel(
+  station: { name: string; lat?: number; lon?: number },
+  place: { lat?: number; lon?: number },
+): string {
+  const label = `ČHMÚ ${station.name}`;
+  if (
+    station.lat == null ||
+    station.lon == null ||
+    place.lat == null ||
+    place.lon == null
+  ) {
+    return label;
+  }
+  const km = distanceKm(
+    { lat: place.lat, lon: place.lon },
+    { lat: station.lat, lon: station.lon },
+  );
+  return `${label}, ${km.toFixed(1).replace(".", ",")} km od obce`;
+}
+
 /** What the writer is told when the municipality has no station. */
 const NO_WEATHER_STATION = "obec nemá stanici ČHMÚ";
 
@@ -90,14 +134,16 @@ const NO_WEATHER_STATION = "obec nemá stanici ČHMÚ";
 async function weatherStation(
   deps: ReadWeatherDeps,
   municipality: { id: string; context?: unknown },
-): Promise<{ stationId: string }> {
+): Promise<StationConfig> {
   const source =
     await deps.municipalitySourceRepository.findByMunicipalityAndAdapter(
       municipality.id,
       "chmu_weather",
     );
-  const config = source?.config as { stationId?: string } | undefined;
-  if (source && config?.stationId) return { stationId: config.stationId };
+  const config = source?.config as Partial<StationConfig> | undefined;
+  if (source && config?.stationId) {
+    return { stationId: config.stationId, stationName: config.stationName };
+  }
   if (source) throw new SourceUnavailableError(NO_WEATHER_STATION);
 
   const { lat, lon } = (municipality.context ?? {}) as {
@@ -126,15 +172,30 @@ async function weatherStation(
 /** The monthly weather summaries of the year from the municipality's station. */
 async function readWeatherMonths(
   chmuService: ChmuService,
-  municipality: { name: string },
-  config: { stationId: string },
+  municipality: { name: string; context?: unknown },
+  config: StationConfig,
   year: number,
   tally: { failed: number; answered: number },
 ): Promise<PublicDataEntry[]> {
   const readings: PublicDataEntry[] = [];
+  const place = (municipality.context ?? {}) as { lat?: number; lon?: number };
+
+  // The station list names and places the station. Without it the setting
+  // still names it; only the search for a station that measures the
+  // temperature cannot do without it.
+  const stationList = (async () => chmuService.fetchMeteoStations())();
+  const baseStation = await stationList.then(
+    (all) => all.find((s) => s.id === config.stationId) ?? null,
+    () => null,
+  );
+  const measuredAt = baseStation
+    ? stationLabel(baseStation, place)
+    : config.stationName
+      ? stationLabel({ name: config.stationName }, place)
+      : null;
 
   // Discover supplementary climate station if primary lacks temperature
-  let climateStationId: string | null = null;
+  let climateStation: MeteoStation | null = null;
 
   for (const month of ALL_MONTHS) {
     // Fetch from configured station
@@ -159,10 +220,9 @@ async function readWeatherMonths(
 
     // Auto-discover climate station on first month if primary lacks temperature
     const hasTemp = observations.some((o) => TEMP_ELEMENTS.has(o.element));
-    if (!hasTemp && climateStationId === null && month === ALL_MONTHS[0]) {
-      // Find station metadata for the configured station to get its coordinates
-      const allStations = await chmuService.fetchMeteoStations();
-      const baseStation = allStations.find((s) => s.id === config.stationId);
+    if (!hasTemp && climateStation === null && month === ALL_MONTHS[0]) {
+      // The search needs the station list: a list that is down fails the read
+      await stationList;
       if (baseStation) {
         const found = await findClimateStation(
           chmuService,
@@ -170,21 +230,23 @@ async function readWeatherMonths(
           year,
           config.stationId,
         );
-        if (found) climateStationId = found.id;
+        if (found) climateStation = found;
       }
     }
 
     // Merge temperature data from climate station if available
-    if (!hasTemp && climateStationId) {
+    let temperatureFrom: MeteoStation | null = null;
+    if (!hasTemp && climateStation) {
       try {
         const tempObs = await chmuService.fetchDailyWeather(
-          climateStationId,
+          climateStation.id,
           year,
           month,
         );
         // Only merge temperature-related elements
         const tempData = tempObs.filter((o) => TEMP_ELEMENTS.has(o.element));
         observations.push(...tempData);
+        if (tempData.length > 0) temperatureFrom = climateStation;
       } catch {
         // Climate station failed for this month, continue with precipitation only
       }
@@ -195,6 +257,10 @@ async function readWeatherMonths(
 
     // Build content text
     const parts: string[] = [];
+    if (measuredAt) parts.push(`Měřeno na stanici ${measuredAt}.`);
+    if (temperatureFrom) {
+      parts.push(`Teplota ze stanice ${stationLabel(temperatureFrom, place)}.`);
+    }
     if (summary.avgTemp !== null) {
       let tempText = `Průměrná teplota ${summary.avgTemp}°C`;
       if (summary.minTempEntry)
