@@ -1,5 +1,7 @@
 # Materials as a chronicler's notes
 
+> Public data and the municipality website changed later: see `docs/plans/2026-12-10-public-data-at-write-time-design.md`.
+
 Short design, 2026-12-10. Martin approved the approach in the conversation:
 "Zkusíme to jak navrhuješ."
 

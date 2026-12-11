@@ -8,7 +8,7 @@ import {
 import { readWikipediaEvents } from "../../use-cases/fetch-wikipedia-events";
 import { readWeather } from "../../use-cases/fetch-weather";
 import { readElectionResults } from "../../use-cases/fetch-election-results";
-import { readBudget } from "../../use-cases/chronicle-sources";
+import { readBudget } from "../read-budget";
 import { readPopulation } from "../../use-cases/fetch-population";
 import { readMunipolis } from "../../use-cases/fetch-munipolis";
 
@@ -194,6 +194,62 @@ describe("readWeather", () => {
         2024,
       ),
     ).resolves.toEqual([]);
+  });
+
+  it("chooses the nearest weather station itself when none is chosen", async () => {
+    const create = vi.fn(async (data: object) => ({ id: "s1", ...data }));
+    const chmuService = {
+      findNearestMeteoStation: vi.fn(async () => ({
+        id: "0-20000-0-11464",
+        name: "Křivoklát",
+      })),
+      fetchDailyWeather: vi.fn(async () => []),
+    };
+
+    await readWeather(
+      {
+        chmuService: chmuService as never,
+        municipalitySourceRepository: {
+          findByMunicipalityAndAdapter: vi.fn(async () => null),
+          create,
+        } as never,
+      },
+      municipality,
+      2024,
+    );
+
+    expect(chmuService.findNearestMeteoStation).toHaveBeenCalledWith(50, 14);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        municipalityId: "m1",
+        adapterId: "chmu_weather",
+        enabled: true,
+        config: { stationId: "0-20000-0-11464", stationName: "Křivoklát" },
+      }),
+    );
+    expect(chmuService.fetchDailyWeather).toHaveBeenCalledWith(
+      "0-20000-0-11464",
+      2024,
+      1,
+    );
+  });
+
+  it("says the weather is missing without sending the user elsewhere", async () => {
+    await expect(
+      readWeather(
+        {
+          chmuService: { findNearestMeteoStation: vi.fn() } as never,
+          municipalitySourceRepository: {
+            findByMunicipalityAndAdapter: vi.fn(async () => null),
+            create: vi.fn(),
+          } as never,
+        },
+        { ...municipality, context: null },
+        2024,
+      ),
+    ).rejects.toThrow(
+      "K obci se nepodařilo najít meteorologickou stanici ČHMÚ, počasí proto chybí.",
+    );
   });
 });
 

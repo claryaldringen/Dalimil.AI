@@ -35,12 +35,6 @@ export type {
   CouncilMember,
   CouncilExtractionResult,
 } from "./council-extractor-service";
-export type { NewsProvider, RawNewsArticle } from "./news-provider";
-export type {
-  NewsFilterService,
-  FilteredNewsItem,
-  NewsLevel,
-} from "./news-filter-service";
 export type {
   ContextDiscoveryService,
   ContextDiscoveryProgress,

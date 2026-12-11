@@ -28,17 +28,8 @@ export interface MunicipalityBudget {
 
 export interface BudgetService {
   /**
-   * Fetch budget data for a municipality from Monitor Státní Pokladny.
-   * Downloads the FINM bulk CSV, filters by IČO, parses budget items.
-   */
-  fetchMunicipalityBudget(
-    ico: string,
-    year: number,
-  ): Promise<MunicipalityBudget>;
-
-  /**
-   * Download ZIP once and return budget data for multiple municipalities.
-   * Much more efficient than calling fetchMunicipalityBudget per IČO.
+   * Fetch budget data from Monitor Státní Pokladny: downloads the FINM bulk
+   * ZIP once, filters by IČO and parses budget items.
    */
   fetchBudgetsForIcos(
     icos: string[],

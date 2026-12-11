@@ -45,7 +45,7 @@ describe("startMunicipalityBackgroundWork", () => {
       { maxDepth: 3, maxPages: 200 },
     );
     expect(executeCrawl).toHaveBeenCalledWith(expect.anything(), "job-1");
-    expect(discover).toHaveBeenCalledWith(expect.anything(), "m1", "u1");
+    expect(discover).toHaveBeenCalledWith(expect.anything(), "m1");
   });
 
   it("only discovers the context without a website", async () => {

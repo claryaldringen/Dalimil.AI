@@ -29,18 +29,6 @@ const BASE_URL = "https://monitor.statnipokladna.gov.cz";
  * - ZU_SKUT: actual amount
  */
 export class StatniPokladnaService implements BudgetService {
-  async fetchMunicipalityBudget(
-    ico: string,
-    year: number,
-  ): Promise<MunicipalityBudget> {
-    const results = await this.fetchBudgetsForIcos([ico], year);
-    const budget = results.get(ico);
-    if (!budget) {
-      throw new Error(`No budget data found for IČO ${ico} in year ${year}`);
-    }
-    return budget;
-  }
-
   async fetchBudgetsForIcos(
     icos: string[],
     year: number,

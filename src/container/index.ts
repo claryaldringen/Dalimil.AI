@@ -28,8 +28,6 @@ import { DocumentExtractorServiceImpl } from "@/infrastructure/document/document
 import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-processor-service-impl";
 import { StyleProfileServiceImpl } from "@/infrastructure/ai/style-profile-service-impl";
 import { CouncilExtractorServiceImpl } from "@/infrastructure/ai/council-extractor-service-impl";
-import { RssProvider } from "@/infrastructure/news/rss-provider";
-import { NewsFilterServiceImpl } from "@/infrastructure/ai/news-filter-service-impl";
 import { ContextDiscoveryServiceImpl } from "@/infrastructure/ai/context-discovery-service-impl";
 import { ChmuApiServiceImpl } from "@/infrastructure/chmu/chmu-api-service";
 import { StatniPokladnaService } from "@/infrastructure/budget/statni-pokladna-service";
@@ -65,8 +63,6 @@ import type {
   DocumentProcessorService,
   StyleProfileService,
   CouncilExtractorService,
-  NewsProvider,
-  NewsFilterService,
   ContextDiscoveryService,
   ChmuService,
   BudgetService,
@@ -104,8 +100,6 @@ export interface Container {
   documentProcessorService: DocumentProcessorService;
   styleProfileService: StyleProfileService;
   councilExtractorService: CouncilExtractorService;
-  newsProvider: NewsProvider;
-  newsFilterService: NewsFilterService;
   contextDiscoveryService: ContextDiscoveryService;
   chmuService: ChmuService;
   budgetService: BudgetService;
@@ -149,8 +143,6 @@ export function getContainer(): Container {
       ),
       styleProfileService: new StyleProfileServiceImpl(),
       councilExtractorService: new CouncilExtractorServiceImpl(),
-      newsProvider: new RssProvider(),
-      newsFilterService: new NewsFilterServiceImpl(),
       contextDiscoveryService: new ContextDiscoveryServiceImpl(),
       chmuService: new ChmuApiServiceImpl(),
       budgetService: new StatniPokladnaService(),

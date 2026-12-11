@@ -16,7 +16,7 @@ import { czechPlural, type ActivityItem } from "@/lib/activity";
 import { formatMaterialItem } from "../chronicle/materials";
 import { shortError } from "./short-error";
 import { sourceHref } from "./source-href";
-import { readBudget } from "../use-cases/chronicle-sources";
+import { readBudget } from "./read-budget";
 import {
   hasElectionsIn,
   readElectionResults,

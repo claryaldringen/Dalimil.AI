@@ -7,10 +7,7 @@ import {
   templateToStyleText,
   type TemplateInput,
 } from "@/application/chronicle/template";
-import {
-  buildLegacyToolContext,
-  buildSourcesDeps,
-} from "@/application/chronicle/tool-deps";
+import { buildLegacyToolContext } from "@/application/chronicle/tool-deps";
 import { readPageText } from "@/application/chronicle/read-linked-page";
 import {
   KNOWLEDGE_CATEGORIES,

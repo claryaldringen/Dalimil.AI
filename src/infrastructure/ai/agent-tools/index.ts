@@ -11,18 +11,12 @@ export interface ToolContext {
   crawlerService: Container["crawlerService"];
   contentExtractorService: Container["contentExtractorService"];
   categorizerService: Container["categorizerService"];
-  chmuService: Container["chmuService"];
   documentExtractorService: Container["documentExtractorService"];
   documentProcessorService: Container["documentProcessorService"];
   fileStorageService: Container["fileStorageService"];
   aiService: Container["aiService"];
-  budgetService: Container["budgetService"];
 }
 
 // Re-export all tool creators
-export { createFetchWikipediaEventsTool } from "./fetch-wikipedia-events-tool";
-export { createFetchWeatherTool } from "./fetch-weather-tool";
-export { createFetchElectionResultsTool } from "./fetch-election-results-tool";
 export { createExtractFromUrlTool } from "./extract-from-url-tool";
 export { createSaveKnowledgeItemsTool } from "./save-knowledge-items-tool";
-export { createFetchBudgetTool } from "./fetch-budget-tool";
