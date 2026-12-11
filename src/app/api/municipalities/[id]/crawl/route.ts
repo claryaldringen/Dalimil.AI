@@ -23,7 +23,9 @@ export async function GET(_request: Request, { params }: Params) {
   ]);
   return NextResponse.json({
     websiteUrl: municipality?.websiteUrl ?? null,
-    documents: parseMemory(documents?.config, 0).read.length,
+    // Distinct documents: the memory has one entry per URL and year.
+    documents: new Set(parseMemory(documents?.config, 0).read.map((d) => d.url))
+      .size,
     job: job && {
       status: job.status,
       pagesCrawled: job.pagesCrawled,

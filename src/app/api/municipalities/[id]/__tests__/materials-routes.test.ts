@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 
 let memberOf = ["m1"];
+let municipalityExists = true;
+let readDocuments: unknown[] = [];
 const startWebsiteCrawl = vi.hoisted(() => vi.fn(async () => {}));
 
 const items: KnowledgeItem[] = [
@@ -80,32 +82,17 @@ vi.mock("@/container", () => ({
       isMember: async (_u: string, m: string) => memberOf.includes(m),
     },
     municipalityRepository: {
-      findById: async () => ({
-        id: "m1",
-        websiteUrl: "https://www.testovaci-obec.cz",
-      }),
+      findById: async () =>
+        municipalityExists
+          ? { id: "m1", websiteUrl: "https://www.testovaci-obec.cz" }
+          : null,
     },
     knowledgeItemRepository: repo,
     uploadRepository: uploads,
     fileStorageService,
     municipalitySourceRepository: {
       findByMunicipalityAndAdapter: async () => ({
-        config: {
-          read: [
-            {
-              url: "https://a.cz/a.pdf",
-              year: 2024,
-              hash: "h",
-              checkedAt: "x",
-            },
-            {
-              url: "https://a.cz/b.pdf",
-              year: 2024,
-              hash: "h",
-              checkedAt: "x",
-            },
-          ],
-        },
+        config: { read: readDocuments },
       }),
     },
     crawlJobRepository: {
@@ -137,6 +124,8 @@ const ctx = <T extends object>(p: T) => ({
 describe("/api/municipalities/[id] materials", () => {
   beforeEach(() => {
     memberOf = ["m1"];
+    municipalityExists = true;
+    readDocuments = [];
     vi.clearAllMocks();
   });
 
@@ -195,12 +184,30 @@ describe("/api/municipalities/[id] materials", () => {
     expect((publicRoute as Record<string, unknown>).POST).toBeUndefined();
   });
 
-  it("reports how many website documents were read", async () => {
+  it("counts each website document once", async () => {
+    const entry = (url: string, year: number, hash: string | null) => ({
+      url,
+      year,
+      hash,
+      checkedAt: "2025-01-01T00:00:00.000Z",
+    });
+    readDocuments = [
+      entry("https://a.cz/a.pdf", 2023, "h1"),
+      entry("https://a.cz/a.pdf", 2024, "h1"),
+      "https://a.cz/a.pdf",
+      entry("https://a.cz/b.pdf", 2024, null),
+    ];
     const res = await crawlRoute.GET(req("/x"), ctx({}));
     expect(await res.json()).toMatchObject({
       job: { pagesCrawled: 14 },
       documents: 2,
     });
+  });
+
+  it("answers 404 for public data of a missing municipality", async () => {
+    municipalityExists = false;
+    const res = await publicRoute.GET(req("/x?year=2024"), ctx({}));
+    expect(res.status).toBe(404);
   });
 
   it("offers only the material origins", async () => {

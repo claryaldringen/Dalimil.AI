@@ -109,6 +109,7 @@ export function PublicSources({
 export function WebsiteStatus({ municipalityId }: { municipalityId: string }) {
   const [status, setStatus] = useState<CrawlStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const reading =
     status?.job?.status === "pending" || status?.job?.status === "running";
 
@@ -116,8 +117,9 @@ export function WebsiteStatus({ municipalityId }: { municipalityId: string }) {
   const load = useCallback(async () => {
     try {
       setStatus(await fetchCrawlStatus(url));
+      setLoadFailed(false);
     } catch {
-      // The next look tries again.
+      setLoadFailed(true);
     }
   }, [url]);
 
@@ -125,7 +127,7 @@ export function WebsiteStatus({ municipalityId }: { municipalityId: string }) {
     let current = true;
     fetchCrawlStatus(url)
       .then((loaded) => current && setStatus(loaded))
-      .catch(() => {});
+      .catch(() => current && setLoadFailed(true));
     return () => {
       current = false;
     };
@@ -140,6 +142,11 @@ export function WebsiteStatus({ municipalityId }: { municipalityId: string }) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">Web obce</p>
+      {loadFailed && !status && (
+        <p className="text-destructive text-sm">
+          Stav webu se nepodařilo načíst.
+        </p>
+      )}
       {status && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <p role="status" className="flex items-center gap-1.5">

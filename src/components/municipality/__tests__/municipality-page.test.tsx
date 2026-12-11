@@ -208,6 +208,18 @@ describe("municipality page", () => {
     expect(await screen.findByText("Web se zatím nečetl.")).toBeInTheDocument();
   });
 
+  it("says so when the website status cannot be loaded", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/crawl")
+        ? Response.json({ error: "x" }, { status: 500 })
+        : Response.json({ sources: [] }),
+    );
+    await renderPage();
+    expect(
+      await screen.findByText("Stav webu se nepodařilo načíst."),
+    ).toBeInTheDocument();
+  });
+
   it("asks for confirmation in place and says what will be deleted", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Opustit obec" }));
