@@ -201,15 +201,35 @@ describe("formatMaterialItem", () => {
     const event = "Tenistka Barbora Krejčíková vyhrála Wimbledon.";
     expect(
       formatMaterialItem(
-        item({ id: "k1", title: event.slice(0, 20), content: event }),
+        item({ id: "k1", title: "Tenistka Barbora", content: event }),
       ),
     ).toBe(`[k1] bez data | event | kultura | nahraný soubor\n${event}`);
+    expect(
+      formatMaterialItem(item({ id: "k3", title: event, content: event })),
+    ).toBe(`[k3] bez data | event | kultura | nahraný soubor\n${event}`);
     expect(
       formatMaterialItem(
         item({ id: "k2", title: "Pouť", content: "Pouť se konala na návsi." }),
       ),
     ).toBe(
       "[k2] bez data | event | kultura | nahraný soubor\nPouť se konala na návsi.",
+    );
+    expect(
+      formatMaterialItem(
+        item({ id: "k4", title: "Pouť", content: "Pouť, jak bývá, na návsi." }),
+      ),
+    ).toBe(
+      "[k4] bez data | event | kultura | nahraný soubor\nPouť, jak bývá, na návsi.",
+    );
+  });
+
+  it("keeps a title that is only the start of the content's first word", () => {
+    expect(
+      formatMaterialItem(
+        item({ id: "k1", title: "Les", content: "Lesní cesta je opravená." }),
+      ),
+    ).toBe(
+      "[k1] bez data | event | kultura | nahraný soubor\nLes\nLesní cesta je opravená.",
     );
   });
 

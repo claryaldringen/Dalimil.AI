@@ -68,6 +68,13 @@ export function fakeContainer(
     styleText?: string | null;
     /** Municipality ids of user u1; default ["m1"]. */
     memberOf?: string[];
+    /**
+     * Whether the municipality has a weather station; default true. It has
+     * no water station. Without one (and without a location to find one)
+     * the weather is unavailable; with one it fails, as the container has
+     * no ČHMÚ service.
+     */
+    weatherStation?: boolean;
   } = {},
 ) {
   const entries = init.entries ?? [
@@ -140,6 +147,15 @@ export function fakeContainer(
           return created;
         }),
       ),
+    },
+    municipalitySourceRepository: {
+      findByMunicipalityAndAdapter: async (
+        _municipalityId: string,
+        adapterId: string,
+      ) =>
+        adapterId === "chmu_weather" && (init.weatherStation ?? true)
+          ? { id: "s1", config: { stationId: "ST1" } }
+          : null,
     },
     uploadRepository: {
       findByMunicipality: async (municipalityId: string) =>

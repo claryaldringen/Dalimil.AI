@@ -12,6 +12,8 @@ export function sourceHref(
       return `https://cs.wikipedia.org/wiki/${year}`;
     case "weather":
       return "https://www.chmi.cz/";
+    case "hydro":
+      return "https://hydro.chmi.cz/";
     case "elections":
       return "https://www.volby.cz/";
     case "budget":

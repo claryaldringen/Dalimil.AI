@@ -407,6 +407,27 @@ describe("MCP reading tools", () => {
     }
   });
 
+  it("names the public sources with nothing for the municipality, and why, on every page", async () => {
+    vi.mocked(fetchByTitle).mockResolvedValue(null);
+    // No weather station, and no location to find one.
+    const f = fakeContainer({ weatherStation: false });
+    for (const page of [1, 2]) {
+      const result = await call(
+        readingTools(context(f.container)),
+        "read_materials",
+        { chronicleId: "e1", page },
+      );
+      expect(result.unavailablePublicSources).toEqual([
+        {
+          source: "weather",
+          label: "Počasí (ČHMÚ)",
+          reason: "obec nemá stanici ČHMÚ",
+        },
+      ]);
+      expect(result).not.toHaveProperty("failedPublicSources");
+    }
+  });
+
   it("keeps the pages stable when a failed source recovers meanwhile", async () => {
     const wiki = {
       url: "https://cs.wikipedia.org/wiki/2025",

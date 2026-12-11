@@ -6,7 +6,7 @@ import type { WeatherObservation } from "@/domain/services/chmu-service";
  * public data (the writer, the planner, the chat). Wikipedia is not a service:
  * the test file mocks `@/infrastructure/wikipedia/wikipedia-client` itself.
  * A municipality without IČO, ČSÚ codes or a Munipolis slug reads only
- * Wikipedia and the weather.
+ * Wikipedia and the weather (it has no water station).
  */
 export function fakePublicDataDeps() {
   return {
@@ -19,16 +19,29 @@ export function fakePublicDataDeps() {
         ): Promise<WeatherObservation[]> => [],
       ),
       fetchMeteoStations: vi.fn(async () => []),
+      fetchTemperaturePeriods: vi.fn(async () => new Map()),
+      fetchHydroYear: vi.fn(async () => ({
+        readings: "hourly" as const,
+        days: [],
+      })),
+      fetchHydroStations: vi.fn(async () => []),
     },
     budgetService: { fetchBudgetsForIcos: vi.fn(async () => new Map()) },
     populationService: { fetchPopulationData: vi.fn(async () => ({})) },
     munipolisService: { fetchPosts: vi.fn(async () => []) },
     municipalitySourceRepository: {
-      findByMunicipalityAndAdapter: vi.fn(async () => ({
-        id: "s1",
-        config: { stationId: "ST1" },
-      })),
+      // A weather station; its config has no water stations.
+      findByMunicipalityAndAdapter: vi.fn(
+        async (
+          _municipalityId: string,
+          _adapterId: string,
+        ): Promise<{ id: string; config: unknown } | null> => ({
+          id: "s1",
+          config: { stationId: "ST1" },
+        }),
+      ),
       create: vi.fn(),
+      mergeConfigIf: vi.fn(async () => true),
     },
   };
 }

@@ -3,6 +3,7 @@ import type { KnowledgeItemType } from "@/domain/entities";
 export const PUBLIC_SOURCES = [
   "wikipedia",
   "weather",
+  "hydro",
   "elections",
   "budget",
   "population",
@@ -13,6 +14,7 @@ export type PublicSource = (typeof PUBLIC_SOURCES)[number];
 export const PUBLIC_SOURCE_LABELS: Record<PublicSource, string> = {
   wikipedia: "Události v ČR a ve světě (Wikipedie)",
   weather: "Počasí (ČHMÚ)",
+  hydro: "Vodní stavy (ČHMÚ)",
   elections: "Výsledky voleb (ČSÚ)",
   budget: "Rozpočet obce (Monitor státní pokladny)",
   population: "Počet obyvatel (ČSÚ)",

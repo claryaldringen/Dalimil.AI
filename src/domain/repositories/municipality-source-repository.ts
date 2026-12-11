@@ -15,5 +15,16 @@ export interface MunicipalitySourceRepository {
     id: string,
     data: Partial<MunicipalitySource>,
   ): Promise<MunicipalitySource>;
+  /**
+   * Merges `patch` into the config of the municipality's source of the
+   * adapter in one statement, only while the config's `key` is `value`: a
+   * config replaced meanwhile stays as it is. Whether it was merged.
+   */
+  mergeConfigIf(
+    municipalityId: string,
+    adapterId: string,
+    condition: { key: string; value: string },
+    patch: Record<string, unknown>,
+  ): Promise<boolean>;
   delete(id: string): Promise<void>;
 }

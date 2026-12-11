@@ -27,10 +27,26 @@ export interface WeatherObservation {
   quality: number;
 }
 
+/** A period a station measured something in. */
+export interface MeasuredPeriod {
+  from: string; // ISO date-time
+  to: string | null; // ISO date-time; null while it still measures it
+}
+
 export interface HydroObservation {
   date: string; // ISO date
   level: number | null; // cm
   discharge: number | null; // m3/s
+}
+
+/**
+ * A water station's year, day by day: the day's highest hourly level and
+ * discharge when ČHMÚ published the year's hourly readings ("hourly"), its
+ * daily means when it published only those ("daily").
+ */
+export interface HydroYear {
+  readings: "hourly" | "daily";
+  days: HydroObservation[];
 }
 
 export interface ChmuService {
@@ -55,9 +71,11 @@ export interface ChmuService {
     year: number,
     month: number,
   ): Promise<WeatherObservation[]>;
-  fetchDailyHydro(
-    stationId: string,
-    year: number,
-    month: number,
-  ): Promise<HydroObservation[]>;
+  /**
+   * When each station (by id) measured the daily mean temperature, from
+   * ČHMÚ's station metadata. Fails with status 404 when ČHMÚ has none.
+   */
+  fetchTemperaturePeriods(): Promise<ReadonlyMap<string, MeasuredPeriod[]>>;
+  /** Fails with status 404 when ČHMÚ has nothing of the station's year. */
+  fetchHydroYear(stationId: string, year: number): Promise<HydroYear>;
 }

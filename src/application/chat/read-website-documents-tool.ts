@@ -134,8 +134,9 @@ export function createReadWebsiteDocumentsTool(
               year: ctx.year,
             });
             // The new extracts replace the year's old ones, once they are
-            // saved; the document's extracts for other years stay.
-            if (r.ok && d.again && d.hash !== null) {
+            // saved, whatever the document was remembered with; its
+            // extracts for other years stay.
+            if (r.ok && d.again) {
               await c.knowledgeItemRepository.deleteMany(
                 ctx.municipalityId,
                 yearItems

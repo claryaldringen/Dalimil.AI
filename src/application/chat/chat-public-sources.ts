@@ -2,6 +2,7 @@ import type { Municipality } from "@/domain/entities";
 import {
   lacksCsuCode,
   publicSourcesFor,
+  type PublicSourcesSubject,
   type PublicSourceStatus,
 } from "@/application/public-data/load-public-data";
 
@@ -33,15 +34,8 @@ export function isDiscoveringContext(
  * must not call it missing or ask the user for it.
  */
 export function publicSourcesForChat(
-  m: Pick<
-    Municipality,
-    | "ico"
-    | "cisObce"
-    | "nutsOkres"
-    | "munipolisSlug"
-    | "contextDiscoveryStep"
-    | "updatedAt"
-  >,
+  m: PublicSourcesSubject &
+    Pick<Municipality, "contextDiscoveryStep" | "updatedAt">,
   year: number,
   now: Date = new Date(),
 ): PublicSourceStatus[] {

@@ -6,6 +6,7 @@ import {
   parseMemory,
   recheckDocuments,
   rememberDocuments,
+  wasRead,
   type ReadDocument,
 } from "../website-documents-memory";
 
@@ -60,6 +61,20 @@ describe("parseMemory", () => {
         2024,
       ).read,
     ).toEqual([failed, unsupported, entry(3)]);
+  });
+
+  it("reads again a document whose reading failed before failures were marked", () => {
+    // Saved without a hash and without a mark: it was never read.
+    expect(
+      parseMemory({ read: [entry(1, { hash: null })] }, 2024).read,
+    ).toEqual([entry(1, { hash: null, readFailed: true })]);
+  });
+
+  it("keeps counting a bare address as read once it was saved as an entry", () => {
+    // A save writes a bare address back as an entry, never checked.
+    const saved = parseMemory({ read: [url(1)] }, 2025).read;
+    expect(parseMemory({ read: saved }, 2025).read).toEqual(saved);
+    expect(saved[0]).not.toHaveProperty("readFailed");
   });
 });
 
@@ -188,6 +203,20 @@ describe("recheckDocuments", () => {
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({ href: url(1), state: "failed" }),
     );
+  });
+
+  it("keeps a document read before hashes read when it cannot be downloaded", async () => {
+    // A bare address: read, never checked.
+    const [legacy] = parseMemory({ read: [url(1)] }, 2024).read;
+    const result = await recheckDocuments(
+      { crawlerService: { fetchFile: async () => null } },
+      [legacy],
+      { now: NOW, listed: listed(1), busy: () => false, report: () => {} },
+    );
+    // Saved and read back, it is still read: the model does not read it again.
+    const [saved] = parseMemory({ read: result.checked }, 2024).read;
+    expect(saved).toEqual(legacy);
+    expect(wasRead(saved)).toBe(true);
   });
 
   it("gives a due document that failed to read to be read again, without downloading it", async () => {

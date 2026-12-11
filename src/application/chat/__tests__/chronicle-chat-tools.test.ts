@@ -721,7 +721,7 @@ describe("guidance in the tools", () => {
 
   it("searches what the writer sees, public data included", () => {
     expect(description("searchMaterials")).toContain(
-      "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget)",
+      "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, water levels, elections, population, budget)",
     );
   });
 
@@ -794,6 +794,41 @@ describe("getSources tool", () => {
     });
     expect(result).not.toHaveProperty("missingPublicSources");
     expectNoDownload(publicData);
+  });
+
+  it("applies the water levels when the municipality has a water station", async () => {
+    const { tools, publicData } = setup();
+    const label = "Vodní stavy (ČHMÚ)";
+    const statusOfHydro = async () =>
+      (
+        (await tools.getSources.execute!({}, callOptions)) as {
+          publicData: { label: string; applies: boolean; reason?: string }[];
+        }
+      ).publicData.find((s) => s.label === label);
+
+    expect(await statusOfHydro()).toEqual({
+      label,
+      applies: false,
+      reason: "obec nemá vybranou vodoměrnou stanici",
+    });
+    publicData.municipalitySourceRepository.findByMunicipalityAndAdapter.mockImplementation(
+      async (_m: string, adapterId: string) =>
+        adapterId === "chmu_hydro"
+          ? {
+              id: "s2",
+              config: {
+                stations: [
+                  {
+                    stationId: "H1",
+                    stationName: "Zbečno",
+                    streamName: "Berounka",
+                  },
+                ],
+              },
+            }
+          : { id: "s1", config: { stationId: "ST1" } },
+    );
+    expect(await statusOfHydro()).toEqual({ label, applies: true });
   });
 
   it("does not call the ČSÚ code missing while the municipality's data is still found out", async () => {

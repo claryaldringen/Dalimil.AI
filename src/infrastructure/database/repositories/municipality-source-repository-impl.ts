@@ -1,4 +1,4 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import type { MunicipalitySource } from "@/domain/entities";
 import type { MunicipalitySourceRepository } from "@/domain/repositories";
 import type { Database } from "../client";
@@ -69,6 +69,28 @@ export class MunicipalitySourceRepositoryImpl implements MunicipalitySourceRepos
       .where(eq(municipalitySources.id, id))
       .returning();
     return source;
+  }
+
+  async mergeConfigIf(
+    municipalityId: string,
+    adapterId: string,
+    condition: { key: string; value: string },
+    patch: Record<string, unknown>,
+  ): Promise<boolean> {
+    const merged = await this.db
+      .update(municipalitySources)
+      .set({
+        config: sql`${municipalitySources.config} || ${JSON.stringify(patch)}::jsonb`,
+      })
+      .where(
+        and(
+          eq(municipalitySources.municipalityId, municipalityId),
+          eq(municipalitySources.adapterId, adapterId),
+          sql`${municipalitySources.config} ->> ${condition.key} = ${condition.value}`,
+        ),
+      )
+      .returning({ id: municipalitySources.id });
+    return merged.length > 0;
   }
 
   async delete(id: string): Promise<void> {

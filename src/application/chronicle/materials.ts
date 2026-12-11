@@ -125,8 +125,20 @@ export function formatMaterialItem(
   }
   // A title that only repeats the start of the content (a Wikipedia event's
   // is its text cut short) is left out.
-  const title = item.title && content.startsWith(item.title) ? "" : item.title;
+  const title =
+    item.title && repeatsTitle(item.title, content) ? "" : item.title;
   return [header, title, content].filter(Boolean).join("\n");
+}
+
+/**
+ * Whether the content starts with the title as whole words: the title is
+ * followed by the content's end, a space or punctuation ("Les" is not the
+ * start of "Lesní cesta").
+ */
+function repeatsTitle(title: string, content: string): boolean {
+  if (!content.startsWith(title)) return false;
+  const next = content.charAt(title.length);
+  return next === "" || /[\s\p{P}]/u.test(next);
 }
 
 export function paginateMaterials(

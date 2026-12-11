@@ -49,7 +49,9 @@ const documentKey = (d: Pick<ReadDocument, "url" | "year">) =>
 /**
  * The memory in the source's config. A bare address, remembered before
  * years and hashes, counts as read for the year asked about and never
- * checked: it gets its hash at its next check, without the model.
+ * checked: it gets its hash at its next check, without the model. An entry
+ * checked but without a hash, saved before failed readings were marked, is
+ * one whose reading failed: it is read again when due.
  */
 export function parseMemory(config: unknown, year: number): DocumentsMemory {
   const { read, checkedAt } = (config ?? {}) as {
@@ -70,13 +72,22 @@ export function parseMemory(config: unknown, year: number): DocumentsMemory {
     if (!d || typeof d.url !== "string" || typeof d.year !== "number") {
       continue;
     }
+    const hash = typeof d.hash === "string" ? d.hash : null;
+    const checkedAt = typeof d.checkedAt === "string" ? d.checkedAt : NEVER;
+    const unsupported = d.unsupported === true;
+    // A document read has a hash. One without, saved before failed readings
+    // were marked, was never read – unless it is a bare address a save wrote
+    // back as an entry, never checked, which counts as read.
+    const readFailed =
+      d.readFailed === true ||
+      (hash === null && !unsupported && checkedAt !== NEVER);
     documents.set(documentKey({ url: d.url, year: d.year }), {
       url: d.url,
       year: d.year,
-      hash: typeof d.hash === "string" ? d.hash : null,
-      checkedAt: typeof d.checkedAt === "string" ? d.checkedAt : NEVER,
-      ...(d.readFailed === true && { readFailed: true }),
-      ...(d.unsupported === true && { unsupported: true }),
+      hash,
+      checkedAt,
+      ...(readFailed && { readFailed: true }),
+      ...(unsupported && { unsupported: true }),
     });
   }
   return {
@@ -170,7 +181,10 @@ export async function rememberDocuments(
 type RecheckOutcome =
   /** Unchanged, or hashed for the first time. */
   | { outcome: "checked"; document: ReadDocument }
-  /** Could not be downloaded: keeps its extracts, checked again in a day. */
+  /**
+   * Could not be downloaded: keeps its extracts, checked again in a day
+   * (one read before hashes stays read and never checked).
+   */
   | { outcome: "failed"; document: ReadDocument }
   /**
    * Changed on the website, or never read because its reading failed: the
@@ -226,7 +240,11 @@ export async function recheckDocuments(
           state: "failed",
           note: "Dokument se nepodařilo stáhnout.",
         });
-        return { outcome: "failed", document: { ...d, checkedAt: now } };
+        // One read before hashes keeps its never-checked date: with a date
+        // and no hash it would read as a failed first reading. The year's
+        // next check tries it again.
+        const document = d.hash === null ? d : { ...d, checkedAt: now };
+        return { outcome: "failed", document };
       }
       if (d.hash !== null && d.hash !== hash) {
         return { outcome: "changed", document: d };
