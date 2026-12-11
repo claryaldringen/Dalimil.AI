@@ -13,6 +13,8 @@ const runChronicleChat = vi.fn(
   }),
 );
 const after = vi.hoisted(() => vi.fn());
+// What the GET asked, in order.
+const asked = vi.hoisted(() => [] as string[]);
 vi.mock("next/server", async (original) => ({
   ...(await original<object>()),
   after,
@@ -20,10 +22,19 @@ vi.mock("next/server", async (original) => ({
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => ({ user: { id: "u1" } }),
 }));
-vi.mock("@/application/use-cases/run-chronicle-chat", async (original) => ({
-  ...(await original<object>()),
-  runChronicleChat,
-}));
+vi.mock("@/application/use-cases/run-chronicle-chat", async (original) => {
+  const real = await original<{
+    isChronicleTurnRunning: (id: string) => boolean;
+  }>();
+  return {
+    ...real,
+    runChronicleChat,
+    isChronicleTurnRunning: (id: string) => {
+      asked.push("running");
+      return real.isChronicleTurnRunning(id);
+    },
+  };
+});
 vi.mock("@/container", () => ({
   getContainer: () => ({
     chronicleEntryRepository: {
@@ -33,16 +44,19 @@ vi.mock("@/container", () => ({
       isMember: async (_u: string, m: string) => memberOf.includes(m),
     },
     chronicleMessageRepository: {
-      findByEntry: async () => [
-        {
-          id: "m1",
-          message: {
+      findByEntry: async () => (
+        asked.push("messages"),
+        [
+          {
             id: "m1",
-            role: "user",
-            parts: [{ type: "text", text: "Ahoj" }],
+            message: {
+              id: "m1",
+              role: "user",
+              parts: [{ type: "text", text: "Ahoj" }],
+            },
           },
-        },
-      ],
+        ]
+      ),
     },
   }),
 }));
@@ -68,7 +82,11 @@ describe("GET /api/chronicle/entries/[id]/chat", () => {
   });
 
   it("says whether Dalimil is still answering", async () => {
+    asked.length = 0;
     expect((await (await get("e1")).json()).turnRunning).toBe(false);
+    // Asked first: a turn ending meanwhile then shows in the messages, so
+    // its stored reply never looks broken off.
+    expect(asked).toEqual(["running", "messages"]);
   });
 
   it("does not show a chronicle of another municipality", async () => {
@@ -112,7 +130,10 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
     runChronicleChat.mockRejectedValueOnce(new TurnInProgressError());
     const res = await post("e1");
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toMatch(/ještě odpovídá/);
+    const body = await res.json();
+    expect(body.error).toMatch(/ještě odpovídá/);
+    // The page tells it from other errors and waits for the turn.
+    expect(body.code).toBe("turn-running");
   });
 
   it("answers 404 when the user is no longer a member", async () => {

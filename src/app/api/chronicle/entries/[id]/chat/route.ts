@@ -3,6 +3,7 @@ import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
 import { keepAlive } from "@/app/api/_lib/keep-alive";
 import { sessionChronicle } from "@/app/api/_lib/session";
+import { turnRunningResponse } from "@/app/api/_lib/turn-running";
 import { getContainer } from "@/container";
 import {
   isChronicleTurnRunning,
@@ -38,11 +39,11 @@ export async function GET(
   const { id } = await params;
   const access = await sessionChronicle(id);
   if (!access.ok) return access.response;
+  // Asked before loading the messages: a turn that ends in between has its
+  // reply stored already, so it never looks broken off.
+  const turnRunning = isChronicleTurnRunning(id);
   const messages = await loadChronicleConversation(getContainer(), id);
-  return NextResponse.json({
-    messages,
-    turnRunning: isChronicleTurnRunning(id),
-  });
+  return NextResponse.json({ messages, turnRunning });
 }
 
 export async function POST(
@@ -89,15 +90,7 @@ export async function POST(
     keepAlive(turn.done);
     return createUIMessageStreamResponse({ stream: turn.stream });
   } catch (error) {
-    if (error instanceof TurnInProgressError) {
-      return NextResponse.json(
-        {
-          error:
-            "Dalimil ještě odpovídá na předchozí zprávu. Počkejte, až ji dopíše.",
-        },
-        { status: 409 },
-      );
-    }
+    if (error instanceof TurnInProgressError) return turnRunningResponse();
     if (error instanceof InvalidChatMessageError) {
       return NextResponse.json({ error: "Neplatná zpráva" }, { status: 400 });
     }

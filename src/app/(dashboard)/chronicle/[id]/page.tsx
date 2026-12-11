@@ -22,6 +22,9 @@ export default async function ChroniclePage({
     () => null,
   );
   if (!entry) notFound();
+  // Asked before loading the messages: a turn that ends in between has its
+  // reply stored already, so the page never asks it again.
+  const turnRunning = isChronicleTurnRunning(entry.id);
   const messages = await loadChronicleConversation(container, entry.id);
 
   return (
@@ -37,7 +40,7 @@ export default async function ChroniclePage({
         municipalityId: entry.municipalityId,
       }}
       initialMessages={messages}
-      turnRunning={isChronicleTurnRunning(entry.id)}
+      turnRunning={turnRunning}
     />
   );
 }

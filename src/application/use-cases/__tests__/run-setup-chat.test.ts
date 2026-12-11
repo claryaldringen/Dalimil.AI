@@ -76,6 +76,8 @@ const {
   runSetupChat,
   loadSetupConversation,
   stopSetupTurn,
+  isSetupTurnRunning,
+  setupConversationMovedTo,
   SetupLimitError,
   AiNotConfiguredError,
 } = await import("../run-setup-chat");
@@ -490,6 +492,35 @@ describe("runSetupChat", () => {
       expect.arrayContaining([expect.objectContaining({ id: "u0" })]),
     );
     expect(draft()).toBeNull();
+  });
+
+  it("tells a page that waited for the turn where the conversation went", async () => {
+    script = [
+      () => toolStep("createChronicle", { year: 2025 }),
+      () => textStep("Kronika je založená."),
+      () => textStep("Dobrý den, jsem Dalimil."),
+    ];
+    const { container } = fakeContainer({ memberOf: ["m1"], draft: "m1" });
+
+    const turn = await runSetupChat(
+      container,
+      input({
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Začněme rokem 2025" }],
+      }),
+    );
+    expect(isSetupTurnRunning("user-1")).toBe(true);
+    await turn.done;
+
+    expect(isSetupTurnRunning("user-1")).toBe(false);
+    expect(setupConversationMovedTo("user-1")).toBe("e1");
+
+    // The next new-chronicle conversation starts afresh.
+    await (
+      await runSetupChat(container, input(kickoff))
+    ).done;
+    expect(setupConversationMovedTo("user-1")).toBeNull();
   });
 
   it("offers the user's municipalities with a choice card", async () => {

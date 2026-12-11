@@ -8,21 +8,77 @@ const runSetupChat = vi.hoisted(() =>
   })),
 );
 const after = vi.hoisted(() => vi.fn());
+// What the GET asked, in order.
+const asked = vi.hoisted(() => [] as string[]);
+const setup = vi.hoisted(() => ({
+  running: false,
+  movedTo: null as string | null,
+}));
 vi.mock("next/server", async (original) => ({
   ...(await original<object>()),
   after,
 }));
+let signedIn = true;
 vi.mock("@/infrastructure/auth/auth", () => ({
-  auth: async () => ({ user: { id: "u1" } }),
+  auth: async () => (signedIn ? { user: { id: "u1" } } : null),
 }));
 vi.mock("@/lib/env", () => ({ env: {} }));
 vi.mock("@/container", () => ({ getContainer: () => ({}) }));
 vi.mock("@/application/use-cases/run-setup-chat", async (original) => ({
   ...(await original<object>()),
   runSetupChat,
+  isSetupTurnRunning: (userId: string) => {
+    asked.push(`running:${userId}`);
+    return setup.running;
+  },
+  loadSetupConversation: async (_c: unknown, userId: string) => {
+    asked.push(`messages:${userId}`);
+    return [
+      { id: "k1", role: "user", parts: [{ type: "text", text: "Ahoj" }] },
+    ];
+  },
+  setupConversationMovedTo: (userId: string) => {
+    asked.push(`moved:${userId}`);
+    return setup.movedTo;
+  },
 }));
 
-const { POST } = await import("../route");
+const { GET, POST } = await import("../route");
+
+describe("GET /api/setup/chat", () => {
+  beforeEach(() => {
+    signedIn = true;
+    asked.length = 0;
+    setup.running = false;
+    setup.movedTo = null;
+  });
+
+  it("returns the stored conversation and whether Dalimil is still answering", async () => {
+    setup.running = true;
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      messages: [
+        { id: "k1", role: "user", parts: [{ type: "text", text: "Ahoj" }] },
+      ],
+      turnRunning: true,
+      movedTo: null,
+    });
+    // Asked first: a turn ending meanwhile then shows in the messages.
+    expect(asked[0]).toBe("running:u1");
+  });
+
+  it("says where the conversation went when the turn founded the chronicle", async () => {
+    setup.movedTo = "e1";
+    expect((await (await GET()).json()).movedTo).toBe("e1");
+  });
+
+  it("refuses without a session", async () => {
+    signedIn = false;
+    expect((await GET()).status).toBe(401);
+    expect(asked).toEqual([]);
+  });
+});
 
 const post = () =>
   POST(
@@ -40,6 +96,7 @@ const post = () =>
 
 describe("POST /api/setup/chat", () => {
   beforeEach(() => {
+    signedIn = true;
     runSetupChat.mockClear();
     after.mockClear();
   });
@@ -80,6 +137,9 @@ describe("POST /api/setup/chat", () => {
     runSetupChat.mockRejectedValueOnce(new TurnInProgressError());
     const res = await post();
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toMatch(/ještě odpovídá/);
+    const body = await res.json();
+    expect(body.error).toMatch(/ještě odpovídá/);
+    // The page tells it from other errors and waits for the turn.
+    expect(body.code).toBe("turn-running");
   });
 });

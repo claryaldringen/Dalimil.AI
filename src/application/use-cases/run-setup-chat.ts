@@ -87,6 +87,23 @@ export interface RunSetupChatInput {
 const setupTurns = createTurnRegistry();
 
 /**
+ * The chronicle the user's last turn moved the conversation into (created or
+ * opened), by user id, until the next turn begins: a page that waited for
+ * that turn goes there. Per server process, like the running turns.
+ */
+const movedTo = new Map<string, string>();
+
+/** Whether Dalimil is answering in the user's new-chronicle conversation. */
+export function isSetupTurnRunning(userId: string): boolean {
+  return setupTurns.isRunning(userId);
+}
+
+/** Where the user's last turn moved the conversation; null when it did not. */
+export function setupConversationMovedTo(userId: string): string | null {
+  return movedTo.get(userId) ?? null;
+}
+
+/**
  * Stops Dalimil's answer in the user's new-chronicle conversation (the
  * user's Stop); what he said and did so far is kept. False when he is not
  * answering; the turn of `messageId`, if it begins in a few seconds, then
@@ -134,6 +151,7 @@ export async function runSetupChat(
 
   const turn = setupTurns.begin(user.id, input.message.id);
   if (!turn) throw new TurnInProgressError();
+  movedTo.delete(user.id);
   try {
     return readToEnd(
       await startSetupTurn(container, input, user, turn),
@@ -241,11 +259,13 @@ async function startSetupTurn(
           );
           await container.setupMessageRepository.deleteByUser(user.id);
           await container.chronicleDraftRepository.clear(user.id);
+          movedTo.set(user.id, state.createdEntryId);
         } else if (state.openedEntryId) {
           // The user went to a chronicle that exists; the next "Nová
           // kronika" starts afresh.
           await container.setupMessageRepository.deleteByUser(user.id);
           await container.chronicleDraftRepository.clear(user.id);
+          movedTo.set(user.id, state.openedEntryId);
         } else {
           await container.setupMessageRepository.saveConversation(
             user.id,
