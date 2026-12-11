@@ -115,6 +115,52 @@ describe("readWeather", () => {
     expect(entries[0].content).toContain("Celkové srážky 3 mm.");
     expect(create).not.toHaveBeenCalled();
   });
+
+  it("throws when every month failed to download", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const chmuService = {
+      fetchDailyWeather: vi.fn(async () => {
+        throw new Error("503");
+      }),
+    };
+    await expect(
+      readWeather(
+        {
+          chmuService: chmuService as never,
+          municipalitySourceRepository: {
+            findByMunicipalityAndAdapter: vi.fn(async () => ({
+              id: "s1",
+              config: { stationId: "ST1" },
+            })),
+            create: vi.fn(),
+          } as never,
+        },
+        municipality,
+        2024,
+      ),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+  });
+
+  it("returns nothing, not an error, when the station has no data", async () => {
+    const chmuService = { fetchDailyWeather: vi.fn(async () => []) };
+    await expect(
+      readWeather(
+        {
+          chmuService: chmuService as never,
+          municipalitySourceRepository: {
+            findByMunicipalityAndAdapter: vi.fn(async () => ({
+              id: "s1",
+              config: { stationId: "ST1" },
+            })),
+            create: vi.fn(),
+          } as never,
+        },
+        municipality,
+        2024,
+      ),
+    ).resolves.toEqual([]);
+  });
 });
 
 describe("readElectionResults", () => {
@@ -151,6 +197,36 @@ describe("readElectionResults", () => {
     expect(entries[0].content).toContain("Účast: 60,0 %");
     expect(repository.createMany).not.toHaveBeenCalled();
     expect(repository.findByContentHash).not.toHaveBeenCalled();
+  });
+
+  it("throws when every election download failed", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(fetchMunicipalElectionResults).mockRejectedValue(
+      new Error("503"),
+    );
+    await expect(
+      readElectionResults(
+        { municipalitySourceRepository: untouchedRepository() as never },
+        municipality,
+        2022,
+        ["municipal"],
+      ),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+  });
+
+  it("returns nothing, not an error, when the elections have no results", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(fetchMunicipalElectionResults).mockResolvedValue(null);
+    await expect(
+      readElectionResults(
+        { municipalitySourceRepository: untouchedRepository() as never },
+        municipality,
+        2022,
+        ["municipal"],
+      ),
+    ).resolves.toEqual([]);
+    vi.restoreAllMocks();
   });
 });
 

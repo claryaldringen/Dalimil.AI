@@ -1,0 +1,283 @@
+/**
+ * Loads the year's public data (Wikipedia events, weather, elections, budget,
+ * population, Munipolis) when the writer needs it. Nothing is saved: results
+ * are only held in a short in-memory cache.
+ */
+
+import type { KnowledgeItem, Municipality } from "@/domain/entities";
+import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
+import type {
+  BudgetService,
+  ChmuService,
+  MunipolisService,
+  PopulationService,
+} from "@/domain/services";
+import { formatMaterialItem } from "../chronicle/materials";
+import { readBudget, shortError } from "../use-cases/chronicle-sources";
+import {
+  hasElectionsIn,
+  readElectionResults,
+} from "../use-cases/fetch-election-results";
+import { readMunipolis } from "../use-cases/fetch-munipolis";
+import { readPopulation } from "../use-cases/fetch-population";
+import { readWeather } from "../use-cases/fetch-weather";
+import { readWikipediaEvents } from "../use-cases/fetch-wikipedia-events";
+import {
+  PUBLIC_SOURCES,
+  PUBLIC_SOURCE_LABELS,
+  type PublicDataEntry,
+  type PublicSource,
+} from "./types";
+
+export const PUBLIC_DATA_CACHE_MS = 24 * 60 * 60 * 1000;
+export const PUBLIC_SOURCE_TIMEOUT_MS = 45_000;
+/** Munipolis only serves its latest posts. */
+const MUNIPOLIS_YEARS = 2;
+
+export interface PublicSourceStatus {
+  source: PublicSource;
+  label: string;
+  applies: boolean;
+  reason?: string;
+}
+
+export interface PublicData {
+  year: number;
+  entries: PublicDataEntry[];
+  failed: { source: PublicSource; label: string; error: string }[];
+  notApplicable: PublicSourceStatus[];
+}
+
+export type LoadPublicDataDeps = {
+  chmuService: ChmuService;
+  budgetService: BudgetService;
+  populationService: PopulationService;
+  munipolisService: MunipolisService;
+  municipalitySourceRepository: MunicipalitySourceRepository;
+};
+
+/** Which public sources can be read for the municipality and year, and why not. */
+export function publicSourcesFor(
+  m: Pick<Municipality, "ico" | "cisObce" | "munipolisSlug">,
+  year: number,
+  now: Date = new Date(),
+): PublicSourceStatus[] {
+  const reasonNot = (source: PublicSource): string | undefined => {
+    switch (source) {
+      case "budget":
+        return m.ico ? undefined : "chybí IČO obce";
+      case "population":
+        return m.cisObce ? undefined : "chybí kód obce ČSÚ";
+      case "elections":
+        return hasElectionsIn(year) ? undefined : `v roce ${year} nebyly volby`;
+      case "munipolis":
+        if (!m.munipolisSlug) return "obec nemá profil na Munipolis";
+        return Math.abs(year - now.getFullYear()) <= MUNIPOLIS_YEARS
+          ? undefined
+          : "Munipolis dává jen nejnovější hlášení";
+      default:
+        return undefined;
+    }
+  };
+  return PUBLIC_SOURCES.map((source) => {
+    const reason = reasonNot(source);
+    return {
+      source,
+      label: PUBLIC_SOURCE_LABELS[source],
+      applies: reason === undefined,
+      ...(reason !== undefined && { reason }),
+    };
+  });
+}
+
+const cache = new Map<string, { at: number; entries: PublicDataEntry[] }>();
+
+/** For tests. */
+export function clearPublicDataCache(): void {
+  cache.clear();
+}
+
+function readSource(
+  deps: LoadPublicDataDeps,
+  source: PublicSource,
+  municipality: Municipality,
+  year: number,
+): Promise<PublicDataEntry[]> {
+  switch (source) {
+    case "wikipedia":
+      return readWikipediaEvents(year);
+    case "weather":
+      return readWeather(deps, municipality, year);
+    case "elections":
+      return readElectionResults(deps, municipality, year);
+    case "budget":
+      return readBudget(deps, municipality, year);
+    case "population":
+      return readPopulation(deps, municipality, year);
+    case "munipolis":
+      return readMunipolis(deps, municipality, year);
+  }
+}
+
+/** One attempt, given up after the timeout or when the caller aborts. */
+function attempt(
+  run: () => Promise<PublicDataEntry[]>,
+  signal?: AbortSignal,
+): Promise<PublicDataEntry[]> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => finish(() => reject(signal?.reason));
+    const finish = (settle: () => void) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      settle();
+    };
+    if (signal?.aborted) return reject(signal.reason);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(
+      () => finish(() => reject(new Error("zdroj neodpověděl včas"))),
+      PUBLIC_SOURCE_TIMEOUT_MS,
+    );
+    run().then(
+      (entries) => finish(() => resolve(entries)),
+      (e: unknown) => finish(() => reject(e)),
+    );
+  });
+}
+
+/** An attempt and, when it fails, exactly one more; an abort is never retried. */
+async function readWithRetry(
+  run: () => Promise<PublicDataEntry[]>,
+  signal?: AbortSignal,
+): Promise<PublicDataEntry[]> {
+  try {
+    return await attempt(run, signal);
+  } catch (e) {
+    if (signal?.aborted) throw signal.reason;
+    return attempt(run, signal);
+  }
+}
+
+/**
+ * The municipality's public data for the year. A source that fails (after one
+ * retry) or times out lands in `failed`; only the caller's abort rejects.
+ */
+export async function loadPublicData(
+  deps: LoadPublicDataDeps,
+  input: {
+    municipality: Municipality;
+    year: number;
+    abortSignal?: AbortSignal;
+  },
+): Promise<PublicData> {
+  const { municipality, year, abortSignal } = input;
+  if (abortSignal?.aborted) throw abortSignal.reason;
+
+  const statuses = publicSourcesFor(municipality, year);
+  const applicable = statuses.filter((s) => s.applies);
+  const result: PublicData = {
+    year,
+    entries: [],
+    failed: [],
+    notApplicable: statuses.filter((s) => !s.applies),
+  };
+
+  type Outcome =
+    | { status: PublicSourceStatus; entries: PublicDataEntry[] }
+    | { status: PublicSourceStatus; error: string };
+  const outcomes: Outcome[] = await Promise.all(
+    applicable.map(async (status) => {
+      const key = `${status.source}:${municipality.id}:${year}`;
+      const hit = cache.get(key);
+      if (hit && Date.now() - hit.at < PUBLIC_DATA_CACHE_MS) {
+        return { status, entries: hit.entries };
+      }
+      try {
+        const entries = await readWithRetry(
+          () => readSource(deps, status.source, municipality, year),
+          abortSignal,
+        );
+        cache.set(key, { at: Date.now(), entries });
+        return { status, entries };
+      } catch (e) {
+        if (abortSignal?.aborted) throw abortSignal.reason;
+        return { status, error: shortError(status.source, e) };
+      }
+    }),
+  );
+
+  for (const o of outcomes) {
+    if ("error" in o) {
+      result.failed.push({
+        source: o.status.source,
+        label: o.status.label,
+        error: o.error,
+      });
+    } else {
+      result.entries.push(...o.entries);
+    }
+  }
+  return result;
+}
+
+function itemsBySource(data: PublicData): Map<PublicSource, KnowledgeItem[]> {
+  const bySource = new Map<PublicSource, KnowledgeItem[]>();
+  for (const e of data.entries) {
+    const list = bySource.get(e.source) ?? [];
+    list.push({
+      id: `public:${e.source}:${list.length}`,
+      municipalityId: "",
+      title: e.title,
+      content: e.content,
+      type: e.type,
+      category: e.category,
+      sourceType: "api",
+      sourceId: null,
+      sourceUrl: e.sourceUrl,
+      contentHash: null,
+      date: e.date,
+      dateEnd: e.dateEnd,
+      confidence: 1,
+      verified: true,
+      relevance: 1,
+      tags: e.tags,
+      metadata: { year: data.year },
+      createdBy: "",
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    });
+    bySource.set(e.source, list);
+  }
+  return bySource;
+}
+
+/** The entries as synthetic knowledge items, so they format like materials. */
+export function publicDataAsItems(data: PublicData): KnowledgeItem[] {
+  const bySource = itemsBySource(data);
+  return PUBLIC_SOURCES.flatMap((s) => bySource.get(s) ?? []);
+}
+
+/** The loaded data as text for the model, one block per applicable source. */
+export function formatPublicData(data: PublicData): string {
+  const bySource = itemsBySource(data);
+  const failed = new Map(data.failed.map((f) => [f.source, f]));
+  const skipped = new Set(data.notApplicable.map((s) => s.source));
+  const blocks: string[] = [];
+  for (const source of PUBLIC_SOURCES) {
+    if (skipped.has(source)) continue;
+    const label = PUBLIC_SOURCE_LABELS[source];
+    const failure = failed.get(source);
+    const items = bySource.get(source) ?? [];
+    if (failure) {
+      blocks.push(`## ${label}: teď se nepodařilo stáhnout (${failure.error})`);
+    } else if (items.length === 0) {
+      blocks.push(`## ${label}: pro rok ${data.year} nic`);
+    } else {
+      blocks.push(
+        [`## ${label}`, ...items.map((i) => formatMaterialItem(i))].join(
+          "\n\n",
+        ),
+      );
+    }
+  }
+  return blocks.length > 0 ? blocks.join("\n\n") : "(žádná veřejná data)";
+}

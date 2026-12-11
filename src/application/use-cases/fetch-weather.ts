@@ -172,6 +172,7 @@ async function readWeatherMonths(
   config: { stationId: string; stationName?: string },
   year: number,
   monthsToFetch: number[],
+  tally?: { failed: number; answered: number },
 ): Promise<WeatherMonth[]> {
   const readings: WeatherMonth[] = [];
 
@@ -189,6 +190,7 @@ async function readWeatherMonths(
         month,
       );
     } catch (err) {
+      if (tally) tally.failed += 1;
       console.warn(
         `[weather] Failed to fetch ${year}-${String(month).padStart(2, "0")} for station ${config.stationId}:`,
         err instanceof Error ? err.message : err,
@@ -196,6 +198,7 @@ async function readWeatherMonths(
       continue;
     }
 
+    if (tally) tally.answered += 1;
     if (observations.length === 0) continue;
 
     // Auto-discover climate station on first month if primary lacks temperature
@@ -299,7 +302,10 @@ async function readWeatherMonths(
 
 const ALL_MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
-/** The municipality's weather month by month, from its ČHMÚ station. */
+/**
+ * The municipality's weather month by month, from its ČHMÚ station. Throws
+ * when nothing came back because every month's download failed.
+ */
 export async function readWeather(
   deps: {
     chmuService: ChmuService;
@@ -309,13 +315,18 @@ export async function readWeather(
   year: number,
 ): Promise<PublicDataEntry[]> {
   const { config } = await weatherStation(deps, municipality);
+  const tally = { failed: 0, answered: 0 };
   const readings = await readWeatherMonths(
     deps.chmuService,
     municipality,
     config,
     year,
     ALL_MONTHS,
+    tally,
   );
+  if (readings.length === 0 && tally.failed > 0 && tally.answered === 0) {
+    throw new Error("ČHMÚ teď nevrací data");
+  }
   return readings.map((r) => r.entry);
 }
 

@@ -117,6 +117,7 @@ async function readElectionTypes(
   year: number,
   types: ElectionType[],
   errors: string[],
+  tally?: { answered: number },
 ): Promise<ElectionReading[]> {
   const { cisObce, nutsOkres } = municipality;
   if (!cisObce || !nutsOkres) return [];
@@ -156,6 +157,7 @@ async function readElectionTypes(
       continue;
     }
 
+    if (tally) tally.answered += 1;
     if (!result) {
       console.log(
         `[fetchElectionResults] No results found for ${electionType.id} ${year}`,
@@ -201,7 +203,8 @@ async function readElectionTypes(
 
 /**
  * The municipality's results of the elections held in the year (or of the
- * given election types); none without its ČSÚ codes.
+ * given election types); none without its ČSÚ codes. Throws when nothing came
+ * back because every download failed.
  */
 export async function readElectionResults(
   _deps: { municipalitySourceRepository: MunicipalitySourceRepository },
@@ -209,12 +212,18 @@ export async function readElectionResults(
   year: number,
   electionTypeIds?: string[],
 ): Promise<PublicDataEntry[]> {
+  const errors: string[] = [];
+  const tally = { answered: 0 };
   const readings = await readElectionTypes(
     municipality,
     year,
     electionTypesOf(year, electionTypeIds),
-    [],
+    errors,
+    tally,
   );
+  if (readings.length === 0 && errors.length > 0 && tally.answered === 0) {
+    throw new Error("ČSÚ teď nevrací výsledky voleb");
+  }
   return readings.map((r) => r.entry);
 }
 
