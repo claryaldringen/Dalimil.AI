@@ -81,7 +81,7 @@ describe("findMissingPublicSources across years", () => {
     },
     {
       id: "b1",
-      title: "Rozpočet obce 2024 — souhrn",
+      title: "Rozpočet obce 2024 – souhrn",
       content: "Příjmy 6 210 000 Kč, výdaje 6 113 406 Kč.",
       category: "finance",
       tags: ["rozpocet"],
@@ -213,7 +213,7 @@ describe("fetchPublicSources", () => {
         findByMunicipality: vi.fn(async () => [
           {
             id: "b1",
-            title: "Rozpočet obce 2024 — souhrn",
+            title: "Rozpočet obce 2024 – souhrn",
             content: "Celkové příjmy: 6 210 000 Kč",
             category: "finance",
             type: "statistic",
@@ -233,7 +233,7 @@ describe("fetchPublicSources", () => {
     });
     expect(result).toMatchObject({ ok: true, created: 1 });
     expect(createMany).toHaveBeenCalledWith([
-      expect.objectContaining({ title: "Rozpočet obce 2025 — souhrn" }),
+      expect.objectContaining({ title: "Rozpočet obce 2025 – souhrn" }),
     ]);
   });
 

@@ -3,6 +3,8 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { UserRepository } from "@/domain/repositories/user-repository";
+import type { Municipality } from "@/domain/entities";
+import type { PublicDataEntry } from "../public-data/types";
 import type {
   PopulationService,
   PopulationData,
@@ -39,6 +41,34 @@ function populationHash(cisObce: string, year: number): string {
   return createHash("sha256")
     .update(`population:${cisObce}:${year}`)
     .digest("hex");
+}
+
+function populationEntry(data: PopulationData, year: number): PublicDataEntry {
+  return {
+    source: "population",
+    title: `Pohyb obyvatelstva ${year}`,
+    content: buildPopulationContent(data, year),
+    type: "statistic",
+    category: "population",
+    date: new Date(`${year}-12-31`),
+    dateEnd: null,
+    sourceUrl: `https://csu.gov.cz/produkty/pohyb-obyvatel`,
+    tags: ["obyvatelstvo", "csu"],
+  };
+}
+
+/** The municipality's population movement in the year, from ČSÚ. */
+export async function readPopulation(
+  deps: { populationService: PopulationService },
+  municipality: Municipality,
+  year: number,
+): Promise<PublicDataEntry[]> {
+  if (!municipality.cisObce) return [];
+  const data = await deps.populationService.fetchPopulationData(
+    municipality.cisObce,
+    year,
+  );
+  return [populationEntry(data, year)];
 }
 
 /**
@@ -192,22 +222,23 @@ function buildPopulationItem(
   sourceId: string,
   createdBy: string,
 ) {
+  const entry = populationEntry(data, year);
   return {
     municipalityId,
-    title: `Pohyb obyvatelstva ${year}`,
-    content: buildPopulationContent(data, year),
-    type: "statistic" as const,
-    category: "population",
+    title: entry.title,
+    content: entry.content,
+    type: entry.type,
+    category: entry.category,
     sourceType: "api" as const,
     sourceId,
-    sourceUrl: `https://csu.gov.cz/produkty/pohyb-obyvatel`,
+    sourceUrl: entry.sourceUrl,
     contentHash: hash,
-    date: new Date(`${year}-12-31`),
-    dateEnd: null,
+    date: entry.date,
+    dateEnd: entry.dateEnd,
     confidence: 1.0,
     verified: true,
     relevance: 0.9,
-    tags: ["obyvatelstvo", "csu"],
+    tags: entry.tags,
     metadata: {
       populationStart: data.populationStart,
       populationEnd: data.populationEnd,

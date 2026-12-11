@@ -3,7 +3,8 @@ import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-it
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { UserRepository } from "@/domain/repositories/user-repository";
-import type { KnowledgeItem } from "@/domain/entities";
+import type { KnowledgeItem, Municipality } from "@/domain/entities";
+import type { PublicDataEntry } from "../public-data/types";
 import {
   ELECTION_TYPES,
   buildMunicipalElectionUrl,
@@ -97,6 +98,126 @@ export function hasElectionsIn(year: number): boolean {
   return ELECTION_TYPES.some((et) => et.years.includes(year));
 }
 
+function electionTypesOf(year: number, electionTypeIds?: string[]) {
+  return electionTypeIds && electionTypeIds.length > 0
+    ? ELECTION_TYPES.filter((et) => electionTypeIds.includes(et.id))
+    : ELECTION_TYPES.filter((et) => et.years.includes(year));
+}
+
+interface ElectionReading {
+  electionType: ElectionType;
+  entry: PublicDataEntry;
+  /** The figures behind the entry, for the saved item. */
+  metadata: Record<string, unknown>;
+}
+
+/** Reads the municipality's results of the given election types. */
+async function readElectionTypes(
+  municipality: Municipality,
+  year: number,
+  types: ElectionType[],
+  errors: string[],
+): Promise<ElectionReading[]> {
+  const { cisObce, nutsOkres } = municipality;
+  if (!cisObce || !nutsOkres) return [];
+  const readings: ElectionReading[] = [];
+
+  for (const electionType of types) {
+    // Skip senate elections (complex obvody structure)
+    if (electionType.id === "senate") {
+      console.log(
+        `[fetchElectionResults] Skipping senate elections (complex obvody structure)`,
+      );
+      continue;
+    }
+
+    let result: MunicipalityElectionResult | null = null;
+    let sourceUrl: string;
+
+    try {
+      if (electionType.id === "municipal") {
+        sourceUrl = buildMunicipalElectionUrl(year, cisObce);
+        result = await fetchMunicipalElectionResults(sourceUrl, cisObce);
+      } else {
+        const url = electionType.buildUrl(year, nutsOkres);
+        if (!url) {
+          console.log(
+            `[fetchElectionResults] No URL for ${electionType.id} ${year}`,
+          );
+          continue;
+        }
+        sourceUrl = url;
+        result = await fetchDistrictElectionResults(url, cisObce);
+      }
+    } catch (err) {
+      const msg = `Failed to fetch ${electionType.id} ${year}: ${err}`;
+      console.log(`[fetchElectionResults] ${msg}`);
+      errors.push(msg);
+      continue;
+    }
+
+    if (!result) {
+      console.log(
+        `[fetchElectionResults] No results found for ${electionType.id} ${year}`,
+      );
+      continue;
+    }
+
+    readings.push({
+      electionType,
+      entry: {
+        source: "elections",
+        title: `${electionType.label} ${year} — ${municipality.name}`,
+        content: formatElectionContent(
+          electionType,
+          year,
+          municipality.name,
+          result,
+        ),
+        type: "statistic",
+        category: "volby",
+        date: new Date(year, 6, 1), // midpoint of year (July 1)
+        dateEnd: null,
+        sourceUrl,
+        tags: ["volby", electionType.tag],
+      },
+      metadata: {
+        electionType: electionType.id,
+        turnoutPercent: result.turnoutPercent,
+        registeredVoters: result.registeredVoters,
+        validVotes: result.validVotes,
+        topParties: result.parties
+          .filter((p) => p.votes > 0)
+          .map((p) => ({
+            name: p.partyName,
+            votes: p.votes,
+            percentage: p.percentage,
+          })),
+      },
+    });
+  }
+  return readings;
+}
+
+/**
+ * The municipality's results of the elections held in the year (or of the
+ * given election types); none without its ČSÚ codes.
+ */
+export async function readElectionResults(
+  _deps: { municipalitySourceRepository: MunicipalitySourceRepository },
+  municipality: Municipality,
+  year: number,
+  electionTypeIds?: string[],
+): Promise<PublicDataEntry[]> {
+  const readings = await readElectionTypes(
+    municipality,
+    year,
+    electionTypesOf(year, electionTypeIds),
+    [],
+  );
+  return readings.map((r) => r.entry);
+}
+
 export async function fetchElectionResults(
   deps: FetchElectionResultsDeps,
   municipalityId: string,
@@ -161,128 +282,58 @@ export async function fetchElectionResults(
   }
 
   // 4. Determine which election types to fetch
-  let typesToFetch: ElectionType[];
-  if (electionTypeIds && electionTypeIds.length > 0) {
-    typesToFetch = ELECTION_TYPES.filter((et) =>
-      electionTypeIds.includes(et.id),
-    );
-  } else {
-    typesToFetch = ELECTION_TYPES.filter((et) => et.years.includes(year));
-  }
+  const typesToFetch = electionTypesOf(year, electionTypeIds);
 
   console.log(
     `[fetchElectionResults] Fetching ${typesToFetch.length} election types for ${municipality.name} (${cisObce}), year ${year}`,
   );
 
-  // 5. Process each election type
-  let totalFetched = 0;
+  // 5. Skip the types already saved
   let totalSkipped = 0;
-  const itemsToCreate: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[] =
-    [];
-
+  const missingTypes: ElectionType[] = [];
   for (const electionType of typesToFetch) {
-    // Compute dedup hash
-    const hash = computeElectionHash(cisObce, electionType.id, year);
-
-    // Check duplicate
     const existing = await deps.knowledgeItemRepository.findByContentHash(
       municipalityId,
-      hash,
+      computeElectionHash(cisObce, electionType.id, year),
     );
     if (existing) {
       totalSkipped++;
       console.log(
         `[fetchElectionResults] Skipping duplicate: ${electionType.id} ${year}`,
       );
-      continue;
+    } else {
+      missingTypes.push(electionType);
     }
+  }
 
-    // Skip senate elections (complex obvody structure)
-    if (electionType.id === "senate") {
-      console.log(
-        `[fetchElectionResults] Skipping senate elections (complex obvody structure)`,
-      );
-      continue;
-    }
-
-    // Fetch results
-    let result: MunicipalityElectionResult | null = null;
-    let sourceUrl: string;
-
-    try {
-      if (electionType.id === "municipal") {
-        sourceUrl = buildMunicipalElectionUrl(year, cisObce);
-        result = await fetchMunicipalElectionResults(sourceUrl, cisObce);
-      } else {
-        const url = electionType.buildUrl(year, nutsOkres);
-        if (!url) {
-          console.log(
-            `[fetchElectionResults] No URL for ${electionType.id} ${year}`,
-          );
-          continue;
-        }
-        sourceUrl = url;
-        result = await fetchDistrictElectionResults(url, cisObce);
-      }
-    } catch (err) {
-      const msg = `Failed to fetch ${electionType.id} ${year}: ${err}`;
-      console.log(`[fetchElectionResults] ${msg}`);
-      errors.push(msg);
-      continue;
-    }
-
-    if (!result) {
-      console.log(
-        `[fetchElectionResults] No results found for ${electionType.id} ${year}`,
-      );
-      continue;
-    }
-
-    totalFetched++;
-
-    // 6. Format content
-    const content = formatElectionContent(
-      electionType,
-      year,
-      municipality.name,
-      result,
-    );
-
-    // 7. Build KnowledgeItem
-    const topParties = result.parties
-      .filter((p) => p.votes > 0)
-      .map((p) => ({
-        name: p.partyName,
-        votes: p.votes,
-        percentage: p.percentage,
-      }));
-
-    itemsToCreate.push({
+  // 6. Read the rest and build the items
+  const readings = await readElectionTypes(
+    municipality,
+    year,
+    missingTypes,
+    errors,
+  );
+  const totalFetched = readings.length;
+  const itemsToCreate: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt">[] =
+    readings.map(({ electionType, entry, metadata }) => ({
       municipalityId,
-      title: `${electionType.label} ${year} — ${municipality.name}`,
-      content,
-      type: "statistic" as const,
-      category: "volby",
+      title: entry.title,
+      content: entry.content,
+      type: entry.type,
+      category: entry.category,
       sourceType: "api" as const,
       sourceId: source.id,
-      sourceUrl: sourceUrl!,
-      contentHash: hash,
-      date: new Date(year, 6, 1), // midpoint of year (July 1)
-      dateEnd: null,
+      sourceUrl: entry.sourceUrl,
+      contentHash: computeElectionHash(cisObce, electionType.id, year),
+      date: entry.date,
+      dateEnd: entry.dateEnd,
       confidence: 0.95,
       verified: false,
       relevance: 0.9,
-      tags: ["volby", electionType.tag],
-      metadata: {
-        electionType: electionType.id,
-        turnoutPercent: result.turnoutPercent,
-        registeredVoters: result.registeredVoters,
-        validVotes: result.validVotes,
-        topParties,
-      },
+      tags: entry.tags,
+      metadata,
       createdBy,
-    });
-  }
+    }));
 
   // 8. Batch create and update source
   let totalCreated = 0;

@@ -3,8 +3,12 @@ import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-it
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { UserRepository } from "@/domain/repositories/user-repository";
-import type { MunipolisService } from "@/domain/services/munipolis-service";
-import type { KnowledgeItem } from "@/domain/entities";
+import type {
+  MunipolisPost,
+  MunipolisService,
+} from "@/domain/services/munipolis-service";
+import type { KnowledgeItem, Municipality } from "@/domain/entities";
+import type { PublicDataEntry } from "../public-data/types";
 
 function computeMunipolisHash(guid: string): string {
   return createHash("sha256")
@@ -33,6 +37,33 @@ function categorize(title: string, content: string): string {
     if (pattern.test(combined)) return category;
   }
   return "ostatni";
+}
+
+function postEntry(post: MunipolisPost): PublicDataEntry {
+  return {
+    source: "munipolis",
+    title: post.title.slice(0, 200),
+    content: post.content,
+    type: "event",
+    category: categorize(post.title, post.content),
+    date: post.date,
+    dateEnd: null,
+    sourceUrl: post.url,
+    tags: ["munipolis"],
+  };
+}
+
+/** The municipality's Munipolis posts dated in the year. */
+export async function readMunipolis(
+  deps: { munipolisService: MunipolisService },
+  municipality: Municipality,
+  year: number,
+): Promise<PublicDataEntry[]> {
+  if (!municipality.munipolisSlug) return [];
+  const posts = await deps.munipolisService.fetchPosts(
+    municipality.munipolisSlug,
+  );
+  return posts.filter((p) => p.date?.getFullYear() === year).map(postEntry);
 }
 
 interface FetchMunipolisDeps {
@@ -115,24 +146,24 @@ export async function fetchMunipolis(
       continue;
     }
 
-    const category = categorize(post.title, post.content);
+    const entry = postEntry(post);
 
     itemsToCreate.push({
       municipalityId,
-      title: post.title.slice(0, 200),
-      content: post.content || null,
-      type: "event",
-      category,
+      title: entry.title,
+      content: entry.content || null,
+      type: entry.type,
+      category: entry.category,
       sourceType: "api",
       sourceId: source.id,
-      sourceUrl: post.url,
+      sourceUrl: entry.sourceUrl,
       contentHash: hash,
-      date: post.date,
-      dateEnd: null,
+      date: entry.date,
+      dateEnd: entry.dateEnd,
       confidence: 0.9,
       verified: false,
       relevance: 0.7,
-      tags: ["munipolis"],
+      tags: entry.tags,
       metadata: { munipolisGuid: post.guid },
       createdBy,
     });

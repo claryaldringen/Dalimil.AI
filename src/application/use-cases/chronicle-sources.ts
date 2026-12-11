@@ -7,13 +7,14 @@
  */
 
 import { createHash } from "crypto";
-import type { KnowledgeItem } from "@/domain/entities";
+import type { KnowledgeItem, Municipality } from "@/domain/entities";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { UserRepository } from "@/domain/repositories/user-repository";
 import type {
   BudgetService,
+  MunicipalityBudget,
   ChmuService,
   MunipolisService,
   PopulationService,
@@ -24,25 +25,11 @@ import { fetchElectionResults, hasElectionsIn } from "./fetch-election-results";
 import { isMaterialOfYear } from "../chronicle/materials";
 import { fetchPopulationBulk } from "./fetch-population";
 import { fetchMunipolis } from "./fetch-munipolis";
+import { PUBLIC_SOURCES, PUBLIC_SOURCE_LABELS } from "../public-data/types";
+import type { PublicDataEntry, PublicSource } from "../public-data/types";
 
-export const PUBLIC_SOURCES = [
-  "wikipedia",
-  "weather",
-  "elections",
-  "budget",
-  "population",
-  "munipolis",
-] as const;
-export type PublicSource = (typeof PUBLIC_SOURCES)[number];
-
-export const PUBLIC_SOURCE_LABELS: Record<PublicSource, string> = {
-  wikipedia: "Události v ČR a ve světě (Wikipedie)",
-  weather: "Počasí (ČHMÚ)",
-  elections: "Výsledky voleb (ČSÚ)",
-  budget: "Rozpočet obce (Monitor státní pokladny)",
-  population: "Počet obyvatel (ČSÚ)",
-  munipolis: "Hlášení obce (Munipolis)",
-};
+export { PUBLIC_SOURCES, PUBLIC_SOURCE_LABELS };
+export type { PublicSource };
 
 export interface ChronicleSourcesDeps {
   knowledgeItemRepository: KnowledgeItemRepository;
@@ -207,6 +194,67 @@ export async function findMissingPublicSources(
   return missing;
 }
 
+const formatCzk = (n: number) =>
+  new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 }).format(n);
+
+function topBudgetLines(rows: { nazev: string; skutecnost: number }[]) {
+  return rows
+    .filter((r) => r.skutecnost !== 0)
+    .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
+    .slice(0, 10)
+    .map((r) => `  ${r.nazev}: ${formatCzk(r.skutecnost)} Kč`);
+}
+
+function budgetEntry(
+  ico: string,
+  budget: MunicipalityBudget,
+  year: number,
+): PublicDataEntry {
+  return {
+    source: "budget",
+    title: `Rozpočet obce ${year} – souhrn`,
+    content: [
+      `Celkové příjmy: ${formatCzk(budget.totalRevenue)} Kč`,
+      `Celkové výdaje: ${formatCzk(budget.totalExpenditure)} Kč`,
+      `Saldo: ${formatCzk(budget.balance)} Kč`,
+      "",
+      "Hlavní příjmy:",
+      ...topBudgetLines(budget.revenue),
+      "",
+      "Hlavní výdaje:",
+      ...topBudgetLines(budget.expenditure),
+    ].join("\n"),
+    type: "statistic",
+    category: "finance",
+    date: new Date(`${year}-12-31`),
+    dateEnd: null,
+    sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
+    tags: ["rozpocet", "monitor-sp"],
+  };
+}
+
+function hasBudgetFigures(budget: MunicipalityBudget | undefined) {
+  return (
+    !!budget && (budget.totalRevenue !== 0 || budget.totalExpenditure !== 0)
+  );
+}
+
+/** The municipality's budget summary of the year; none when it has no figures. */
+export async function readBudget(
+  deps: { budgetService: BudgetService },
+  municipality: Municipality,
+  year: number,
+): Promise<PublicDataEntry[]> {
+  if (!municipality.ico) return [];
+  const budgets = await deps.budgetService.fetchBudgetsForIcos(
+    [municipality.ico],
+    year,
+  );
+  const budget = budgets.get(municipality.ico);
+  if (!budget || !hasBudgetFigures(budget)) return [];
+  return [budgetEntry(municipality.ico, budget, year)];
+}
+
 async function fetchBudget(
   deps: ChronicleSourcesDeps,
   year: number,
@@ -222,20 +270,11 @@ async function fetchBudget(
     eligible.map((m) => m.ico!),
     year,
   );
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 }).format(n);
-  const topLines = (rows: { nazev: string; skutecnost: number }[]) =>
-    rows
-      .filter((r) => r.skutecnost !== 0)
-      .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
-      .slice(0, 10)
-      .map((r) => `  ${r.nazev}: ${fmt(r.skutecnost)} Kč`);
 
   let created = 0;
   for (const m of eligible) {
     const budget = budgets.get(m.ico!);
-    if (!budget || (budget.totalRevenue === 0 && budget.totalExpenditure === 0))
-      continue;
+    if (!budget || !hasBudgetFigures(budget)) continue;
 
     const existing = await deps.knowledgeItemRepository.findByMunicipality(
       m.id,
@@ -247,35 +286,26 @@ async function fetchBudget(
       continue;
 
     const users = await deps.userRepository.findByMunicipality(m.id);
+    const entry = budgetEntry(m.ico!, budget, year);
     await deps.knowledgeItemRepository.createMany([
       {
         municipalityId: m.id,
-        title: `Rozpočet obce ${year} — souhrn`,
-        content: [
-          `Celkové příjmy: ${fmt(budget.totalRevenue)} Kč`,
-          `Celkové výdaje: ${fmt(budget.totalExpenditure)} Kč`,
-          `Saldo: ${fmt(budget.balance)} Kč`,
-          "",
-          "Hlavní příjmy:",
-          ...topLines(budget.revenue),
-          "",
-          "Hlavní výdaje:",
-          ...topLines(budget.expenditure),
-        ].join("\n"),
-        type: "statistic",
-        category: "finance",
+        title: entry.title,
+        content: entry.content,
+        type: entry.type,
+        category: entry.category,
         sourceType: "api",
         sourceId: null,
-        sourceUrl: `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${m.ico}/rozpocet/souhrnny?rad=t&obdobi=${String(year).slice(2)}12`,
+        sourceUrl: entry.sourceUrl,
         contentHash: createHash("sha256")
           .update(`budget:${m.ico}:${year}`)
           .digest("hex"),
-        date: new Date(`${year}-12-31`),
-        dateEnd: null,
+        date: entry.date,
+        dateEnd: entry.dateEnd,
         confidence: 1.0,
         verified: true,
         relevance: 0.9,
-        tags: ["rozpocet", "monitor-sp"],
+        tags: entry.tags,
         metadata: {
           totalRevenue: budget.totalRevenue,
           totalExpenditure: budget.totalExpenditure,

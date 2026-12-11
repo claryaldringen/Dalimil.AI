@@ -8,7 +8,12 @@ import type {
   WeatherObservation,
   MeteoStation,
 } from "@/domain/services/chmu-service";
-import type { KnowledgeItem, MunicipalitySource } from "@/domain/entities";
+import type {
+  KnowledgeItem,
+  Municipality,
+  MunicipalitySource,
+} from "@/domain/entities";
+import type { PublicDataEntry } from "../public-data/types";
 
 interface FetchWeatherDeps {
   municipalityRepository: MunicipalityRepository;
@@ -105,7 +110,7 @@ const NO_WEATHER_STATION =
  * one, which is saved as the municipality's choice.
  */
 async function weatherStation(
-  deps: FetchWeatherDeps,
+  deps: Pick<FetchWeatherDeps, "chmuService" | "municipalitySourceRepository">,
   municipality: { id: string; context?: unknown },
 ): Promise<{
   source: MunicipalitySource;
@@ -153,48 +158,32 @@ async function weatherStation(
   return { source: created, config: chosen };
 }
 
-export async function fetchWeather(
-  deps: FetchWeatherDeps,
-  municipalityId: string,
+interface WeatherMonth {
+  month: number;
+  entry: PublicDataEntry;
+  /** What the month's figures were made of, for the saved item. */
+  metadata: Record<string, unknown>;
+}
+
+/** The monthly weather summaries of the year from the municipality's station. */
+async function readWeatherMonths(
+  chmuService: ChmuService,
+  municipality: { name: string },
+  config: { stationId: string; stationName?: string },
   year: number,
-  months?: number[], // defaults to all 12
-): Promise<FetchWeatherResult> {
-  const municipality =
-    await deps.municipalityRepository.findById(municipalityId);
-  if (!municipality) throw new Error("Municipality not found");
-
-  const { source, config } = await weatherStation(deps, municipality);
-
-  // Find a user to attribute items to
-  const users = await deps.userRepository.findByMunicipality(municipalityId);
-  const createdBy = users[0]?.id;
-  if (!createdBy) throw new Error("No user found to attribute items to");
-
-  const monthsToFetch = months ?? Array.from({ length: 12 }, (_, i) => i + 1);
-  let created = 0;
-  let skipped = 0;
+  monthsToFetch: number[],
+): Promise<WeatherMonth[]> {
+  const readings: WeatherMonth[] = [];
 
   // Discover supplementary climate station if primary lacks temperature
   let climateStationId: string | null = null;
   let climateStationName: string | null = null;
 
   for (const month of monthsToFetch) {
-    const hash = computeWeatherHash(config.stationId, year, month);
-
-    // Check for existing
-    const existing = await deps.knowledgeItemRepository.findByContentHash(
-      municipalityId,
-      hash,
-    );
-    if (existing) {
-      skipped++;
-      continue;
-    }
-
     // Fetch from configured station
     let observations: WeatherObservation[] = [];
     try {
-      observations = await deps.chmuService.fetchDailyWeather(
+      observations = await chmuService.fetchDailyWeather(
         config.stationId,
         year,
         month,
@@ -213,11 +202,11 @@ export async function fetchWeather(
     const hasTemp = observations.some((o) => TEMP_ELEMENTS.has(o.element));
     if (!hasTemp && climateStationId === null && month === monthsToFetch[0]) {
       // Find station metadata for the configured station to get its coordinates
-      const allStations = await deps.chmuService.fetchMeteoStations();
+      const allStations = await chmuService.fetchMeteoStations();
       const baseStation = allStations.find((s) => s.id === config.stationId);
       if (baseStation) {
         const found = await findClimateStation(
-          deps.chmuService,
+          chmuService,
           baseStation,
           year,
           config.stationId,
@@ -232,7 +221,7 @@ export async function fetchWeather(
     // Merge temperature data from climate station if available
     if (!hasTemp && climateStationId) {
       try {
-        const tempObs = await deps.chmuService.fetchDailyWeather(
+        const tempObs = await chmuService.fetchDailyWeather(
           climateStationId,
           year,
           month,
@@ -268,26 +257,19 @@ export async function fetchWeather(
     const mm = String(month).padStart(2, "0");
     const lastDay = new Date(year, month, 0).getDate();
 
-    const stationLabel = climateStationId
-      ? `${config.stationName} + ${climateStationName}`
-      : config.stationName;
-
-    const item: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt"> = {
-      municipalityId,
-      title: `Počasí ${MONTH_NAMES[month - 1]} ${year} — ${municipality.name}`,
-      content: parts.join(" ") || null,
-      type: "weather",
-      category: "pocasi",
-      sourceType: "api",
-      sourceId: source.id,
-      sourceUrl: `https://opendata.chmi.cz/meteorology/climate/`,
-      contentHash: hash,
-      date: new Date(`${year}-${mm}-01`),
-      dateEnd: new Date(`${year}-${mm}-${lastDay}`),
-      confidence: 0.95,
-      verified: false,
-      relevance: 0.8,
-      tags: ["pocasi", MONTH_NAMES[month - 1], String(year)],
+    readings.push({
+      month,
+      entry: {
+        source: "weather",
+        title: `Počasí ${MONTH_NAMES[month - 1]} ${year} — ${municipality.name}`,
+        content: parts.join(" "),
+        type: "weather",
+        category: "pocasi",
+        sourceUrl: `https://opendata.chmi.cz/meteorology/climate/`,
+        date: new Date(`${year}-${mm}-01`),
+        dateEnd: new Date(`${year}-${mm}-${lastDay}`),
+        tags: ["pocasi", MONTH_NAMES[month - 1], String(year)],
+      },
       metadata: {
         stationId: config.stationId,
         stationName: config.stationName,
@@ -310,11 +292,90 @@ export async function fetchWeather(
         ...(summary.maxSnow !== null && { maxSnowDepth: summary.maxSnow }),
         ...(summary.maxGust && { maxWindGust: summary.maxGust.value }),
       },
+    });
+  }
+  return readings;
+}
+
+const ALL_MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+/** The municipality's weather month by month, from its ČHMÚ station. */
+export async function readWeather(
+  deps: {
+    chmuService: ChmuService;
+    municipalitySourceRepository: MunicipalitySourceRepository;
+  },
+  municipality: Municipality,
+  year: number,
+): Promise<PublicDataEntry[]> {
+  const { config } = await weatherStation(deps, municipality);
+  const readings = await readWeatherMonths(
+    deps.chmuService,
+    municipality,
+    config,
+    year,
+    ALL_MONTHS,
+  );
+  return readings.map((r) => r.entry);
+}
+
+export async function fetchWeather(
+  deps: FetchWeatherDeps,
+  municipalityId: string,
+  year: number,
+  months?: number[], // defaults to all 12
+): Promise<FetchWeatherResult> {
+  const municipality =
+    await deps.municipalityRepository.findById(municipalityId);
+  if (!municipality) throw new Error("Municipality not found");
+
+  const { source, config } = await weatherStation(deps, municipality);
+
+  // Find a user to attribute items to
+  const users = await deps.userRepository.findByMunicipality(municipalityId);
+  const createdBy = users[0]?.id;
+  if (!createdBy) throw new Error("No user found to attribute items to");
+
+  let skipped = 0;
+  const missingMonths: number[] = [];
+  for (const month of months ?? ALL_MONTHS) {
+    const existing = await deps.knowledgeItemRepository.findByContentHash(
+      municipalityId,
+      computeWeatherHash(config.stationId, year, month),
+    );
+    if (existing) skipped++;
+    else missingMonths.push(month);
+  }
+
+  const readings = await readWeatherMonths(
+    deps.chmuService,
+    municipality,
+    config,
+    year,
+    missingMonths,
+  );
+
+  for (const { month, entry, metadata } of readings) {
+    const item: Omit<KnowledgeItem, "id" | "createdAt" | "updatedAt"> = {
+      municipalityId,
+      title: entry.title,
+      content: entry.content || null,
+      type: entry.type,
+      category: entry.category,
+      sourceType: "api",
+      sourceId: source.id,
+      sourceUrl: entry.sourceUrl,
+      contentHash: computeWeatherHash(config.stationId, year, month),
+      date: entry.date,
+      dateEnd: entry.dateEnd,
+      confidence: 0.95,
+      verified: false,
+      relevance: 0.8,
+      tags: entry.tags,
+      metadata,
       createdBy,
     };
-
     await deps.knowledgeItemRepository.create(item);
-    created++;
   }
 
   // Update lastFetchAt
@@ -323,7 +384,7 @@ export async function fetchWeather(
     lastError: null,
   });
 
-  return { created, skipped };
+  return { created: readings.length, skipped };
 }
 
 function computeMonthlySummary(observations: WeatherObservation[]) {

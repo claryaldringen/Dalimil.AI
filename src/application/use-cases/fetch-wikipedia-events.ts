@@ -7,10 +7,12 @@ import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
   parseYearlyEvents,
   monthToNumber,
+  type WikiEvent,
 } from "@/infrastructure/wikipedia/parse-yearly-events";
 import { fetchElectionResults } from "@/application/use-cases/fetch-election-results";
 import { detectElectionTypes } from "@/infrastructure/csu-elections/election-types";
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
+import type { PublicDataEntry } from "../public-data/types";
 
 interface FetchWikipediaEventsDeps {
   municipalitySourceRepository: MunicipalitySourceRepository;
@@ -30,6 +32,44 @@ function computeWikiHash(url: string, text: string): string {
   return createHash("sha256")
     .update("wiki:" + url + ":" + text)
     .digest("hex");
+}
+
+function eventEntry(
+  event: WikiEvent,
+  url: string,
+  year: number,
+): PublicDataEntry {
+  const monthNum = event.month ? monthToNumber(event.month) : 1;
+  const day = event.day ?? 1;
+  const tags =
+    event.category === "national"
+      ? ["wikipedie", "republika"]
+      : ["wikipedie", "svet"];
+  if (event.isElection) {
+    tags.push("volby");
+  }
+  return {
+    source: "wikipedia",
+    title: event.text.slice(0, 200),
+    content: event.text,
+    type: "fact",
+    category: event.category,
+    date: new Date(year, monthNum - 1, day),
+    dateEnd: null,
+    sourceUrl: url,
+    tags,
+  };
+}
+
+/** The events of the year on Wikipedia, in the Czech Republic and the world. */
+export async function readWikipediaEvents(
+  year: number,
+): Promise<PublicDataEntry[]> {
+  const article = await fetchByTitle(String(year));
+  if (!article) return [];
+  return parseYearlyEvents(article.extract).map((e) =>
+    eventEntry(e, article.url, year),
+  );
 }
 
 export async function fetchWikipediaEvents(
@@ -99,34 +139,24 @@ export async function fetchWikipediaEvents(
       continue;
     }
 
-    const monthNum = event.month ? monthToNumber(event.month) : 1;
-    const day = event.day ?? 1;
-    const eventDate = new Date(year, monthNum - 1, day);
-
-    const tags =
-      event.category === "national"
-        ? ["wikipedie", "republika"]
-        : ["wikipedie", "svet"];
-    if (event.isElection) {
-      tags.push("volby");
-    }
+    const entry = eventEntry(event, article.url, year);
 
     itemsToCreate.push({
       municipalityId,
-      title: event.text.slice(0, 200),
-      content: event.text,
-      type: "fact" as const,
-      category: event.category,
+      title: entry.title,
+      content: entry.content,
+      type: entry.type,
+      category: entry.category,
       sourceType: "api" as const,
       sourceId: source.id,
-      sourceUrl: article.url,
+      sourceUrl: entry.sourceUrl,
       contentHash: hash,
-      date: eventDate,
-      dateEnd: null,
+      date: entry.date,
+      dateEnd: entry.dateEnd,
       confidence: 0.9,
       verified: false,
       relevance: 0.8,
-      tags,
+      tags: entry.tags,
       metadata: { wikiMonth: event.month, wikiDay: event.day },
       createdBy,
     });
