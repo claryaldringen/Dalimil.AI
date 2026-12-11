@@ -76,4 +76,35 @@ describe("ChatPanel's Stop button", () => {
     expect(await screen.findByRole("button", { name: "Odeslat" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Zastavit" })).toBeNull();
   });
+
+  it("names the message when its turn may not have begun yet", async () => {
+    // The message is still on its way: no answer has started.
+    vi.mocked(fetch).mockImplementation(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        if (url === `${API}/stop`) return new Response(null, { status: 204 });
+        if (url !== API) return Response.json({ uploads: [] });
+        return new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          ),
+        );
+      },
+    );
+    render(
+      <ChatPanel
+        api={API}
+        initialMessages={unanswered}
+        uploadsEnabled={false}
+        toolLabels={{}}
+      />,
+    );
+
+    const stop = await screen.findByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+
+    expect(fetch).toHaveBeenCalledWith(`${API}/stop`, {
+      method: "POST",
+      body: JSON.stringify({ messageId: "u1" }),
+    });
+  });
 });

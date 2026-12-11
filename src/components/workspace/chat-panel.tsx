@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useChat } from "@ai-sdk/react";
 import {
   DefaultChatTransport,
@@ -47,7 +54,7 @@ import {
   replyStoppedAfterStep,
   shouldSendAutomatically,
 } from "@/lib/chat-continuation";
-import { chatErrorText } from "./chat-error";
+import { chatErrorText, turnMayRunOn } from "./chat-error";
 import { ChoiceCard } from "./choice-card";
 import { ActivityTrail } from "./activity-trail";
 import {
@@ -121,17 +128,33 @@ export interface ChatPanelProps {
    * Loads the stored conversation again, and whether Dalimil is still
    * answering on the server; called when the window gets focus while no
    * turn is running, to show messages written elsewhere (Claude Code), and
-   * while waiting for a turn that runs on after the page was left.
+   * while waiting for a turn that runs on without the page: one begun before
+   * the page opened, one whose answer the page lost (the connection dropped)
+   * and one still answering when the page sent a message (409). Without it
+   * the page cannot wait and shows those errors.
    */
-  reloadMessages?: () => Promise<{
-    messages: UIMessage[];
-    turnRunning?: boolean;
-  } | null>;
+  reloadMessages?: () => Promise<LoadedConversation | null>;
   /**
    * Dalimil is still answering the last message on the server (the page was
    * left or reloaded mid-turn): wait for his reply instead of asking again.
    */
   turnRunning?: boolean;
+  /**
+   * A turn the page waited for moved the conversation into a chronicle
+   * (`movedTo` of `reloadMessages`): go there.
+   */
+  onConversationMoved?: (entryId: string) => void;
+}
+
+/** The stored conversation, as `reloadMessages` loads it. */
+export interface LoadedConversation {
+  messages: UIMessage[];
+  turnRunning?: boolean;
+  /**
+   * The chronicle the last turn moved the conversation into, and that turn's
+   * message: the page follows only a turn of a message it has.
+   */
+  movedTo?: { entryId: string; messageId: string } | null;
 }
 
 /** How often a page opened mid-turn asks whether the turn has ended. */
@@ -530,6 +553,7 @@ export function ChatPanel({
   onClientToolCall,
   reloadMessages,
   turnRunning = false,
+  onConversationMoved,
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -552,9 +576,21 @@ export function ChatPanel({
   const stickToBottom = useRef(true);
 
   // The chat keeps the callbacks it was created with; read the latest props.
-  const callbacks = useRef({ onData, onTurnFinished, onClientToolCall });
+  const callbacks = useRef({
+    onData,
+    onTurnFinished,
+    onClientToolCall,
+    onConversationMoved,
+    canWait: Boolean(reloadMessages),
+  });
   useEffect(() => {
-    callbacks.current = { onData, onTurnFinished, onClientToolCall };
+    callbacks.current = {
+      onData,
+      onTurnFinished,
+      onClientToolCall,
+      onConversationMoved,
+      canWait: Boolean(reloadMessages),
+    };
   });
 
   // Tools the browser answers: the chat's own plus the choice card.
@@ -581,6 +617,7 @@ export function ChatPanel({
     status,
     stop,
     error,
+    clearError,
     setMessages,
     addToolOutput,
     addToolApprovalResponse,
@@ -626,7 +663,46 @@ export function ChatPanel({
       callbacks.current.onData?.(part);
     },
     onFinish: () => callbacks.current.onTurnFinished?.(),
+    // The page lost the answer, but the turn runs on on the server: wait
+    // for it instead of showing the error (the poll below settles it).
+    onError: (e) => {
+      if (callbacks.current.canWait && turnMayRunOn(e)) setWaitingForTurn(true);
+    },
   });
+
+  const streaming = status === "submitted" || status === "streaming";
+  /** Dalimil is answering: in this page or, begun earlier, on the server. */
+  const busy = streaming || waitingForTurn;
+  const latest = useRef({ messages, busy });
+  useEffect(() => {
+    latest.current = { messages, busy };
+  });
+
+  // A turn that ran on on the server has ended: follow the conversation
+  // where the turn moved it, or show what it stored – with the user's last
+  // message sent again after it when the turn did not store it (refused
+  // with 409, or lost on the way), and asked again when no reply was stored.
+  const settleTurn = useCallback(
+    (loaded: LoadedConversation) => {
+      clearError();
+      setWaitingForTurn(false);
+      const current = latest.current.messages;
+      const move = loaded.movedTo;
+      if (move && current.some((m) => m.id === move.messageId)) {
+        callbacks.current.onConversationMoved?.(move.entryId);
+        return;
+      }
+      const lastUser = current.filter((m) => m.role === "user").at(-1);
+      const unsent =
+        lastUser && !loaded.messages.some((m) => m.id === lastUser.id)
+          ? lastUser
+          : null;
+      const next = unsent ? [...loaded.messages, unsent] : loaded.messages;
+      setMessages(next);
+      if (replyBrokeOff(next)) void regenerate();
+    },
+    [clearError, setMessages, regenerate],
+  );
 
   // An empty conversation starts with Dalimil speaking first; so does one
   // the caller hands a start trigger. A turn that broke off before Dalimil
@@ -659,8 +735,8 @@ export function ChatPanel({
     waitingForTurn,
   ]);
 
-  // Waiting for a turn that runs on the server: once it ends, show what it
-  // stored, or ask again if it stored no reply.
+  // Waiting for a turn that runs on the server: settle it once it ends.
+  // Asked again while offline, so a dropped connection settles once back.
   useEffect(() => {
     if (!waitingForTurn || !reloadMessages) return;
     let stopped = false;
@@ -669,24 +745,28 @@ export function ChatPanel({
       if (stopped || !next || next.turnRunning) return;
       stopped = true;
       clearInterval(timer);
-      setMessages(next.messages);
-      setWaitingForTurn(false);
-      if (replyBrokeOff(next.messages)) void regenerate();
+      settleTurn(next);
     }, TURN_POLL_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [waitingForTurn, reloadMessages, setMessages, regenerate]);
+  }, [waitingForTurn, reloadMessages, settleTurn]);
 
   // After a failed turn: an answer the server has not taken yet (an approval
-  // or the browser's location) is sent again as it is; otherwise the last
-  // user message is asked again.
-  const retry = () => {
+  // or the browser's location) is sent again as it is. Otherwise the failed
+  // turn may have run on and stored its reply: show it, wait for it while it
+  // runs, and ask again only when no reply was stored.
+  const retry = async () => {
     stickToBottom.current = true;
     if (shouldSendAutomatically(messages, answeredInBrowser)) {
       void sendMessage();
-    } else void regenerate();
+      return;
+    }
+    const loaded = await reloadMessages?.().catch(() => null);
+    if (!loaded) void regenerate();
+    else if (loaded.turnRunning) setWaitingForTurn(true);
+    else settleTurn(loaded);
   };
 
   const respondToApproval = (
@@ -708,17 +788,20 @@ export function ChatPanel({
   };
 
   // The turn runs on on the server without the page: stop it there (it
-  // keeps what Dalimil said so far), and stop reading it here.
+  // keeps what Dalimil said so far), and stop reading it here. Before his
+  // answer starts the turn may not have begun yet: the Stop names the
+  // message sent, and its turn then begins stopped.
   const stopTurn = () => {
-    void fetch(`${api}/stop`, { method: "POST" }).catch(() => {
+    const sent = messages.at(-1)?.id;
+    const init: RequestInit =
+      status === "submitted" && sent
+        ? { method: "POST", body: JSON.stringify({ messageId: sent }) }
+        : { method: "POST" };
+    void fetch(`${api}/stop`, init).catch(() => {
       // Offline: the turn just runs to its end.
     });
     void stop();
   };
-
-  const streaming = status === "submitted" || status === "streaming";
-  /** Dalimil is answering: in this page or, begun earlier, on the server. */
-  const busy = streaming || waitingForTurn;
 
   // Waiting for something outside the chat (e.g. the website being read):
   // ask now and then, and tell Dalimil once it is ready.
@@ -750,16 +833,13 @@ export function ChatPanel({
   }, [watching, sendMessage]);
 
   // Back in this window: show messages written meanwhile in Claude Code.
-  const latest = useRef({ messages, busy });
-  useEffect(() => {
-    latest.current = { messages, busy };
-  });
   useEffect(() => {
     if (!reloadMessages) return;
     const onFocus = async () => {
       if (latest.current.busy) return;
       const loaded = await reloadMessages().catch(() => null);
-      if (!loaded || latest.current.busy) return;
+      // A conversation moved into a chronicle is not stored here any more.
+      if (!loaded || loaded.movedTo || latest.current.busy) return;
       const next = loaded.messages;
       const current = latest.current.messages;
       const last = current.at(-1);

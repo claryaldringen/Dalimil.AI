@@ -1,7 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { getContainer } from "@/container";
 import { NotFoundError } from "@/domain/errors";
-import { loadSetupConversation } from "@/application/use-cases/run-setup-chat";
+import {
+  isSetupTurnRunning,
+  loadSetupConversation,
+} from "@/application/use-cases/run-setup-chat";
 import { startNewChronicleDraft } from "@/application/use-cases/start-new-chronicle-draft";
 import { SetupWorkspace } from "@/components/workspace/setup-workspace";
 import { requireUser } from "../current-user";
@@ -32,6 +35,9 @@ export default async function NewChroniclePage({
     redirect("/new");
   }
 
+  // Asked before loading the messages: a turn that ends in between has its
+  // reply stored already, so the page never asks it again.
+  const turnRunning = isSetupTurnRunning(user.id);
   const [messages, draft] = await Promise.all([
     loadSetupConversation(container, user.id),
     container.chronicleDraftRepository.get(user.id),
@@ -46,6 +52,7 @@ export default async function NewChroniclePage({
   return (
     <SetupWorkspace
       initialMessages={messages}
+      turnRunning={turnRunning}
       initialMunicipality={
         municipality
           ? {

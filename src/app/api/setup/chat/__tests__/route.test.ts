@@ -12,7 +12,7 @@ const after = vi.hoisted(() => vi.fn());
 const asked = vi.hoisted(() => [] as string[]);
 const setup = vi.hoisted(() => ({
   running: false,
-  movedTo: null as string | null,
+  movedTo: null as { entryId: string; messageId: string } | null,
 }));
 vi.mock("next/server", async (original) => ({
   ...(await original<object>()),
@@ -69,8 +69,11 @@ describe("GET /api/setup/chat", () => {
   });
 
   it("says where the conversation went when the turn founded the chronicle", async () => {
-    setup.movedTo = "e1";
-    expect((await (await GET()).json()).movedTo).toBe("e1");
+    setup.movedTo = { entryId: "e1", messageId: "x" };
+    expect((await (await GET()).json()).movedTo).toEqual({
+      entryId: "e1",
+      messageId: "x",
+    });
   });
 
   it("refuses without a session", async () => {

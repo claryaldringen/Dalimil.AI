@@ -86,12 +86,20 @@ export interface RunSetupChatInput {
 /** The user's new-chronicle conversation being answered, by user id. */
 const setupTurns = createTurnRegistry();
 
+/** The chronicle a turn moved the conversation into, and the turn's message. */
+export interface ConversationMove {
+  entryId: string;
+  messageId: string;
+}
+
 /**
  * The chronicle the user's last turn moved the conversation into (created or
  * opened), by user id, until the next turn begins: a page that waited for
- * that turn goes there. Per server process, like the running turns.
+ * that turn goes there. It names the turn's message, so a page whose own
+ * message never reached the server does not follow an earlier turn. Per
+ * server process, like the running turns.
  */
-const movedTo = new Map<string, string>();
+const movedTo = new Map<string, ConversationMove>();
 
 /** Whether Dalimil is answering in the user's new-chronicle conversation. */
 export function isSetupTurnRunning(userId: string): boolean {
@@ -99,7 +107,9 @@ export function isSetupTurnRunning(userId: string): boolean {
 }
 
 /** Where the user's last turn moved the conversation; null when it did not. */
-export function setupConversationMovedTo(userId: string): string | null {
+export function setupConversationMovedTo(
+  userId: string,
+): ConversationMove | null {
   return movedTo.get(userId) ?? null;
 }
 
@@ -259,13 +269,19 @@ async function startSetupTurn(
           );
           await container.setupMessageRepository.deleteByUser(user.id);
           await container.chronicleDraftRepository.clear(user.id);
-          movedTo.set(user.id, state.createdEntryId);
+          movedTo.set(user.id, {
+            entryId: state.createdEntryId,
+            messageId: input.message.id,
+          });
         } else if (state.openedEntryId) {
           // The user went to a chronicle that exists; the next "Nová
           // kronika" starts afresh.
           await container.setupMessageRepository.deleteByUser(user.id);
           await container.chronicleDraftRepository.clear(user.id);
-          movedTo.set(user.id, state.openedEntryId);
+          movedTo.set(user.id, {
+            entryId: state.openedEntryId,
+            messageId: input.message.id,
+          });
         } else {
           await container.setupMessageRepository.saveConversation(
             user.id,

@@ -9,7 +9,11 @@ import {
   SETUP_TOOL_LABELS,
   type SetupEvent,
 } from "@/lib/setup-chat";
-import { ChatPanel, type ApprovalConfig } from "./chat-panel";
+import {
+  ChatPanel,
+  type ApprovalConfig,
+  type LoadedConversation,
+} from "./chat-panel";
 import { MunicipalityCard, type SetupMunicipality } from "./municipality-card";
 import { SidebarToggle } from "./app-sidebar";
 import { useChronicleList } from "./chronicle-list-context";
@@ -56,9 +60,12 @@ async function runClientTool(toolName: string): Promise<unknown> {
 export function SetupWorkspace({
   initialMessages,
   initialMunicipality,
+  turnRunning = false,
 }: {
   initialMessages: UIMessage[];
   initialMunicipality: SetupMunicipality | null;
+  /** Dalimil is still answering the last message on the server. */
+  turnRunning?: boolean;
 }) {
   const router = useRouter();
   const { refresh } = useChronicleList();
@@ -102,6 +109,28 @@ export function SetupWorkspace({
       if (id) router.push(`/chronicle/${id}`);
     });
   }, [refresh, router]);
+
+  // For waiting on a turn that runs on without the page.
+  const reloadMessages = useCallback(async () => {
+    const res = await fetch("/api/setup/chat");
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<LoadedConversation>;
+    return data.messages
+      ? {
+          messages: data.messages,
+          turnRunning: data.turnRunning,
+          movedTo: data.movedTo,
+        }
+      : null;
+  }, []);
+
+  // A turn the page waited for founded or opened a chronicle.
+  const handleConversationMoved = useCallback(
+    (entryId: string) => {
+      void refresh().then(() => router.push(`/chronicle/${entryId}`));
+    },
+    [refresh, router],
+  );
 
   return (
     <div className="flex h-dvh min-h-0 flex-col">
@@ -151,6 +180,9 @@ export function SetupWorkspace({
               onData={handleData}
               onTurnFinished={handleTurnFinished}
               onClientToolCall={runClientTool}
+              reloadMessages={reloadMessages}
+              turnRunning={turnRunning}
+              onConversationMoved={handleConversationMoved}
               footnote="Dalimil se může mýlit. Obec a rok si před založením kroniky zkontrolujte."
             />
           </div>

@@ -1,3 +1,5 @@
+import { TURN_RUNNING_CODE } from "@/lib/turn-running";
+
 export const CHAT_ERROR_FALLBACK =
   "Odpověď se nepodařilo dokončit. Zkontrolujte připojení a zkuste to znovu.";
 
@@ -14,4 +16,23 @@ export function chatErrorText(error: Error): string {
     if (error.message.startsWith("Omlouvám se")) return error.message;
   }
   return CHAT_ERROR_FALLBACK;
+}
+
+/**
+ * The page lost the answer, but Dalimil's turn may run on on the server: the
+ * server was still answering the previous message (its 409), or the
+ * connection dropped (browsers fail fetch with a TypeError: "Failed to
+ * fetch", "network error", "NetworkError…", Safari's "Load failed"). Then the
+ * page waits for the turn instead of showing the error.
+ */
+export function turnMayRunOn(error: Error): boolean {
+  if (error instanceof TypeError) {
+    return /fetch|network|load failed/i.test(error.message);
+  }
+  try {
+    const body = JSON.parse(error.message) as { code?: unknown };
+    return body?.code === TURN_RUNNING_CODE;
+  } catch {
+    return false;
+  }
 }

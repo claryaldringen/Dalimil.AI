@@ -514,7 +514,11 @@ describe("runSetupChat", () => {
     await turn.done;
 
     expect(isSetupTurnRunning("user-1")).toBe(false);
-    expect(setupConversationMovedTo("user-1")).toBe("e1");
+    // With the message whose turn moved it: only a page that sent it follows.
+    expect(setupConversationMovedTo("user-1")).toEqual({
+      entryId: "e1",
+      messageId: "u1",
+    });
 
     // The next new-chronicle conversation starts afresh.
     await (

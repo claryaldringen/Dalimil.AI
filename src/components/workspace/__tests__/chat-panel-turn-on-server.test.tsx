@@ -1,0 +1,305 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import type { UIMessage } from "ai";
+import { CHAT_TOOL_LABELS } from "@/lib/chronicle-chat";
+import { ChatPanel, TURN_POLL_MS } from "../chat-panel";
+
+/**
+ * A turn runs on on the server when the page loses its answer (the
+ * connection dropped, or the server was still answering): the page waits
+ * for it and shows what it stored instead of asking again, which would
+ * drop the stored answer and do its work twice.
+ */
+
+const API = "/api/chronicle/entries/e1/chat";
+const WAITING = "Dalimil ještě dokončuje odpověď…";
+
+const question: UIMessage = {
+  id: "u1",
+  role: "user",
+  parts: [{ type: "text", text: "Přepiš úvod." }],
+};
+const reply: UIMessage = {
+  id: "a1",
+  role: "assistant",
+  parts: [{ type: "text", text: "Úvod jsem přepsal." }],
+};
+
+type Loaded = {
+  messages: UIMessage[];
+  turnRunning?: boolean;
+  movedTo?: { entryId: string; messageId: string } | null;
+};
+type Reload = () => Promise<Loaded | null>;
+
+const turnRunning = () =>
+  Response.json(
+    {
+      error:
+        "Dalimil ještě odpovídá na předchozí zprávu. Počkejte, až ji dopíše.",
+      code: "turn-running",
+    },
+    { status: 409 },
+  );
+
+/** Dalimil answers at once. */
+function answer(text: string): Response {
+  const chunks = [
+    { type: "start", messageId: "a2" },
+    { type: "start-step" },
+    { type: "text-start", id: "x" },
+    { type: "text-delta", id: "x", delta: text },
+    { type: "text-end", id: "x" },
+    { type: "finish-step" },
+    { type: "finish" },
+  ];
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const c of chunks) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(c)}\n\n`));
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    }),
+    {
+      headers: {
+        "content-type": "text/event-stream",
+        "x-vercel-ai-ui-message-stream": "v1",
+      },
+    },
+  );
+}
+
+/** What the chat endpoint answers, one per request. */
+let chatAnswers: (() => Response | Promise<Response>)[] = [];
+
+const chatPosts = () =>
+  vi.mocked(fetch).mock.calls.filter(([url]) => url === API);
+const postedText = (i: number) =>
+  JSON.stringify(JSON.parse(String(chatPosts()[i][1]?.body)).message);
+
+function renderPanel(
+  initialMessages: UIMessage[],
+  reloadMessages: Reload,
+  onConversationMoved?: (entryId: string) => void,
+) {
+  return render(
+    <ChatPanel
+      api={API}
+      initialMessages={initialMessages}
+      uploadsEnabled={false}
+      toolLabels={CHAT_TOOL_LABELS}
+      reloadMessages={reloadMessages}
+      onConversationMoved={onConversationMoved}
+    />,
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  chatAnswers = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url === API) {
+        const next = chatAnswers.shift();
+        if (!next) throw new Error("unexpected chat request");
+        return next();
+      }
+      return Response.json({ uploads: [] });
+    }),
+  );
+  Element.prototype.scrollTo = () => {};
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("ChatPanel when the server goes on without the page", () => {
+  it("waits for the turn the server is still answering and shows its reply", async () => {
+    chatAnswers = [turnRunning];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValueOnce({ messages: [question], turnRunning: true })
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    renderPanel([question], reload);
+
+    expect(await screen.findByText(WAITING)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 2));
+    expect(screen.getByText("Úvod jsem přepsal.")).toBeTruthy();
+    expect(screen.queryByText(WAITING)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(chatPosts()).toHaveLength(1);
+  });
+
+  it("waits for the turn when the connection dropped and keeps its stored reply", async () => {
+    chatAnswers = [
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    renderPanel([question], reload);
+
+    expect(await screen.findByText(WAITING)).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(screen.getByText("Úvod jsem přepsal.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(chatPosts()).toHaveLength(1);
+  });
+
+  it("asks again once the turn has ended without a reply", async () => {
+    chatAnswers = [turnRunning, () => answer("Úvod jsem přepsal.")];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValue({ messages: [question], turnRunning: false });
+    renderPanel([question], reload);
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(await screen.findByText("Úvod jsem přepsal.")).toBeTruthy();
+    expect(chatPosts()).toHaveLength(2);
+  });
+
+  it("sends a message refused while the last turn wound down once it has ended", async () => {
+    chatAnswers = [turnRunning, () => answer("Ano, doplním ho.")];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValueOnce({
+        messages: [question, reply],
+        turnRunning: true,
+      })
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    renderPanel([question, reply], reload);
+
+    fireEvent.change(screen.getByLabelText("Zpráva pro Dalimila"), {
+      target: { value: "Doplň i výročí." },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    expect(await screen.findByText(WAITING)).toBeTruthy();
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 2));
+    expect(await screen.findByText("Ano, doplním ho.")).toBeTruthy();
+    expect(chatPosts()).toHaveLength(2);
+    expect(postedText(1)).toContain("Doplň i výročí.");
+    expect(screen.getByText("Úvod jsem přepsal.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes where the waited turn moved the conversation", async () => {
+    chatAnswers = [turnRunning];
+    const moved = vi.fn();
+    const reload = vi.fn<Reload>().mockResolvedValue({
+      messages: [],
+      turnRunning: false,
+      movedTo: { entryId: "e9", messageId: "u1" },
+    });
+    renderPanel([question], reload, moved);
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(moved).toHaveBeenCalledWith("e9");
+    expect(chatPosts()).toHaveLength(1);
+  });
+
+  it("does not follow a move by an earlier turn", async () => {
+    // The kickoff of a new conversation never reached the server; the last
+    // turn there moved the previous conversation into a chronicle.
+    const kickoff: UIMessage = {
+      id: "k2",
+      role: "user",
+      parts: [{ type: "data-trigger", data: { kind: "kickoff" } }],
+    };
+    chatAnswers = [
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      () => answer("Dobrý den, jsem Dalimil."),
+    ];
+    const moved = vi.fn();
+    const reload = vi.fn<Reload>().mockResolvedValue({
+      messages: [],
+      turnRunning: false,
+      movedTo: { entryId: "e1", messageId: "u0" },
+    });
+    renderPanel([kickoff], reload, moved);
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(await screen.findByText("Dobrý den, jsem Dalimil.")).toBeTruthy();
+    expect(moved).not.toHaveBeenCalled();
+    expect(chatPosts()).toHaveLength(2);
+    expect(postedText(1)).toContain('"id":"k2"');
+  });
+
+  describe("Zkusit znovu", () => {
+    const badGateway = () => new Response("Bad gateway", { status: 502 });
+
+    it("shows a reply stored meanwhile instead of asking again", async () => {
+      chatAnswers = [badGateway];
+      const reload = vi
+        .fn<Reload>()
+        .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+      renderPanel([question], reload);
+
+      const retry = await screen.findByRole("button", {
+        name: "Zkusit znovu",
+      });
+      await act(async () => retry.click());
+
+      expect(await screen.findByText("Úvod jsem přepsal.")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(chatPosts()).toHaveLength(1);
+    });
+
+    it("waits for a turn still running", async () => {
+      chatAnswers = [badGateway];
+      const reload = vi
+        .fn<Reload>()
+        .mockResolvedValueOnce({ messages: [question], turnRunning: true })
+        .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+      renderPanel([question], reload);
+
+      const retry = await screen.findByRole("button", {
+        name: "Zkusit znovu",
+      });
+      await act(async () => retry.click());
+      expect(screen.getByText(WAITING)).toBeTruthy();
+
+      await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+      expect(screen.getByText("Úvod jsem přepsal.")).toBeTruthy();
+      expect(chatPosts()).toHaveLength(1);
+    });
+
+    it("asks again when nothing was stored", async () => {
+      chatAnswers = [badGateway, () => answer("Úvod jsem přepsal.")];
+      const reload = vi
+        .fn<Reload>()
+        .mockResolvedValue({ messages: [question], turnRunning: false });
+      renderPanel([question], reload);
+
+      const retry = await screen.findByRole("button", {
+        name: "Zkusit znovu",
+      });
+      await act(async () => retry.click());
+
+      expect(await screen.findByText("Úvod jsem přepsal.")).toBeTruthy();
+      expect(chatPosts()).toHaveLength(2);
+    });
+  });
+});
