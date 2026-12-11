@@ -151,6 +151,11 @@ export interface ChatPanelProps {
    * (`movedTo` of `reloadMessages`): go there.
    */
   onConversationMoved?: (entryId: string) => void;
+  /**
+   * A turn the page waited for has ended and the page shows what it stored.
+   * What else it changed (the chronicle text) never reached this page.
+   */
+  onTurnSettled?: () => void;
 }
 
 /** The stored conversation, as `reloadMessages` loads it. */
@@ -561,6 +566,7 @@ export function ChatPanel({
   reloadMessages,
   turnRunning = false,
   onConversationMoved,
+  onTurnSettled,
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -592,6 +598,7 @@ export function ChatPanel({
     onTurnFinished,
     onClientToolCall,
     onConversationMoved,
+    onTurnSettled,
     canWait: Boolean(reloadMessages),
   });
   useEffect(() => {
@@ -600,6 +607,7 @@ export function ChatPanel({
       onTurnFinished,
       onClientToolCall,
       onConversationMoved,
+      onTurnSettled,
       canWait: Boolean(reloadMessages),
     };
   });
@@ -712,6 +720,7 @@ export function ChatPanel({
         lastUser && !loaded.messages.some((m) => m.id === lastUser.id)
           ? lastUser
           : null;
+      callbacks.current.onTurnSettled?.();
       if (stopped) {
         setMessages(loaded.messages);
         const text = unsent ? messageText(unsent) : "";

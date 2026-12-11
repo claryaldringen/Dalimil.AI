@@ -110,6 +110,15 @@ export function ChronicleWorkspace({
     void refresh();
   }, [refresh]);
 
+  // A turn the chat waited for has ended: its text changes never reached
+  // this page, so the chronicle column loads the text again.
+  const [textChangedElsewhere, setTextChangedElsewhere] = useState(0);
+  const handleTurnSettled = useCallback(() => {
+    setGeneration(null);
+    setTextChangedElsewhere((n) => n + 1);
+    void refresh();
+  }, [refresh]);
+
   const websiteWatch = useMemo(
     () => ({
       active: awaitsWebsiteRead,
@@ -202,6 +211,7 @@ export function ChronicleWorkspace({
               onData={handleData}
               onTurnFinished={handleTurnFinished}
               reloadMessages={reloadMessages}
+              onTurnSettled={handleTurnSettled}
             />
           </div>
         </section>
@@ -220,6 +230,7 @@ export function ChronicleWorkspace({
             generation={generation}
             onEntryChange={handleEntryChange}
             onListChanged={() => void refresh()}
+            textChangedElsewhere={textChangedElsewhere}
           />
         </section>
       </div>

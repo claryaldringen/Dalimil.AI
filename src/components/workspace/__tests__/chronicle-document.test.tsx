@@ -23,9 +23,11 @@ const INITIAL = "# Úvod\n\nPůvodní text.";
 function Harness({
   content = INITIAL,
   generation = null,
+  textChangedElsewhere = 0,
 }: {
   content?: string;
   generation?: GenerationState | null;
+  textChangedElsewhere?: number;
 }) {
   const [entry, setEntry] = useState<WorkspaceEntry>({
     id: "e1",
@@ -41,6 +43,7 @@ function Harness({
       generation={generation}
       onEntryChange={(patch) => setEntry((e) => ({ ...e, ...patch }))}
       onListChanged={() => {}}
+      textChangedElsewhere={textChangedElsewhere}
     />
   );
 }
@@ -227,6 +230,35 @@ describe("ChronicleDocument", () => {
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
+    expect(calls.filter((c) => c.method === "GET")).toHaveLength(0);
+    expect(editorText()).toBe("# Úvod\n\nRozepsaná úprava.");
+  });
+
+  it("loads the text a turn wrote while the page waited for it", async () => {
+    respond = () =>
+      json(200, {
+        entry: { content: "# Úvod\n\nText, který Dalimil dopsal." },
+      });
+    const { rerender } = render(<Harness />);
+    expect(calls).toHaveLength(0);
+
+    rerender(<Harness textChangedElsewhere={1} />);
+    expect(await screen.findByText("Text, který Dalimil dopsal.")).toBeTruthy();
+    expect(calls).toEqual([
+      { url: "/api/chronicle/entries/e1", method: "GET" },
+    ]);
+  });
+
+  it("keeps unsaved edits when such a turn ends", async () => {
+    respond = () =>
+      json(200, {
+        entry: { content: "# Úvod\n\nText, který Dalimil dopsal." },
+      });
+    const { rerender } = render(<Harness />);
+    await typeIntoEditor("# Úvod\n\nRozepsaná úprava.");
+
+    rerender(<Harness textChangedElsewhere={1} />);
+    await act(async () => {});
     expect(calls.filter((c) => c.method === "GET")).toHaveLength(0);
     expect(editorText()).toBe("# Úvod\n\nRozepsaná úprava.");
   });

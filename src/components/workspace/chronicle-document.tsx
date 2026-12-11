@@ -43,6 +43,12 @@ interface ChronicleDocumentProps {
   generation: GenerationState | null;
   onEntryChange: (patch: Partial<WorkspaceEntry>) => void;
   onListChanged: () => void;
+  /**
+   * Bumped when the text may have been saved elsewhere meanwhile (a turn
+   * the chat waited for has ended, and its changes never reached this
+   * page): load it as on focus.
+   */
+  textChangedElsewhere?: number;
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -72,6 +78,7 @@ export function ChronicleDocument({
   generation,
   onEntryChange,
   onListChanged,
+  textChangedElsewhere = 0,
 }: ChronicleDocumentProps) {
   const [draft, setDraft] = useState(entry.content);
   const [title, setTitle] = useState(entry.title);
@@ -150,10 +157,11 @@ export function ChronicleDocument({
     following.current = false;
   };
 
-  // Back in this tab: show text saved elsewhere, unless there are unsaved
-  // edits here (those are never replaced silently).
+  // Show text saved elsewhere, unless there are unsaved edits here (those
+  // are never replaced silently; their save then offers the newer text).
+  const loadTextSavedElsewhere = useRef(async () => {});
   useEffect(() => {
-    const onFocus = async () => {
+    loadTextSavedElsewhere.current = async () => {
       if (generation || conflict) return;
       if (draftRef.current !== lastSaved.current) return;
       try {
@@ -171,9 +179,19 @@ export function ChronicleDocument({
         // Offline: keep what is shown.
       }
     };
+  });
+
+  // Back in this tab.
+  useEffect(() => {
+    const onFocus = () => void loadTextSavedElsewhere.current();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [entry.id, generation, conflict, onEntryChange]);
+  }, []);
+
+  // A turn the chat waited for has ended.
+  useEffect(() => {
+    if (textChangedElsewhere > 0) void loadTextSavedElsewhere.current();
+  }, [textChangedElsewhere]);
 
   const loadServerVersion = () => {
     if (!conflict) return;

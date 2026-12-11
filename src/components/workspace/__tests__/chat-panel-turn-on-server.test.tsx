@@ -122,6 +122,7 @@ function renderPanel(
   reloadMessages: Reload,
   options: {
     onConversationMoved?: (entryId: string) => void;
+    onTurnSettled?: () => void;
     turnRunning?: boolean;
   } = {},
 ) {
@@ -133,6 +134,7 @@ function renderPanel(
       toolLabels={CHAT_TOOL_LABELS}
       reloadMessages={reloadMessages}
       onConversationMoved={options.onConversationMoved}
+      onTurnSettled={options.onTurnSettled}
       turnRunning={options.turnRunning}
     />,
   );
@@ -252,6 +254,22 @@ describe("ChatPanel when the server goes on without the page", () => {
     expect(chatPosts()).toHaveLength(1);
   });
 
+  it("tells the page when the turn it waited for has ended", async () => {
+    chatAnswers = [turnRunning];
+    const settled = vi.fn();
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValueOnce({ messages: [question], turnRunning: true })
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    renderPanel([question], reload, { onTurnSettled: settled });
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(settled).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    // What the turn changed (the chronicle text) never reached this page.
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
   it("does not follow a move by an earlier turn", async () => {
     // The kickoff of a new conversation never reached the server; the last
     // turn there moved the previous conversation into a chronicle.
@@ -347,12 +365,10 @@ describe("ChatPanel when the server goes on without the page", () => {
         role: "assistant",
         parts: [{ type: "text", text: "Úvod jsem" }],
       };
-      const reload = vi
-        .fn<Reload>()
-        .mockResolvedValue({
-          messages: [question, cutOff],
-          turnRunning: false,
-        });
+      const reload = vi.fn<Reload>().mockResolvedValue({
+        messages: [question, cutOff],
+        turnRunning: false,
+      });
       renderPanel([question], reload);
 
       const retry = await screen.findByRole("button", {
