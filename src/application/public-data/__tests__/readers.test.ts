@@ -78,6 +78,24 @@ describe("readWikipediaEvents", () => {
     vi.mocked(fetchByTitle).mockResolvedValue(null);
     expect(await readWikipediaEvents(2024)).toEqual([]);
   });
+
+  it("cuts a long event's title at a word, so the writer sees it once", async () => {
+    const long = `${"Vláda schválila ".repeat(15)}zákon.`;
+    vi.mocked(fetchByTitle).mockResolvedValue({
+      url: "https://cs.wikipedia.org/wiki/2024",
+      extract: `== Události ==
+=== Česko ===
+13. července – ${long}
+== Narození ==`,
+    } as Awaited<ReturnType<typeof fetchByTitle>>);
+
+    const [event] = await readWikipediaEvents(2024);
+
+    expect(event.content).toBe(long);
+    expect(event.title.length).toBeLessThanOrEqual(200);
+    expect(long.startsWith(event.title)).toBe(true);
+    expect(long[event.title.length]).toBe(" ");
+  });
 });
 
 describe("readWeather", () => {

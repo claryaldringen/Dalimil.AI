@@ -163,7 +163,11 @@ describe("/api/municipalities/[id] materials", () => {
       entry("https://a.cz/a.pdf", 2023, "h1"),
       entry("https://a.cz/a.pdf", 2024, "h1"),
       "https://a.cz/a.pdf",
-      entry("https://a.cz/b.pdf", 2024, null),
+      // A bare address written back as an entry, never checked: read.
+      {
+        ...entry("https://a.cz/b.pdf", 2024, null),
+        checkedAt: "1970-01-01T00:00:00.000Z",
+      },
     ];
     const res = await crawlRoute.GET(req("/x"), ctx({}));
     expect(await res.json()).toMatchObject({

@@ -25,6 +25,7 @@ vi.mock("yauzl-promise", () => ({
   },
 }));
 
+const { pipeline } = await import("node:stream/promises");
 const { MonitorHttpError, StatniPokladnaService } =
   await import("../statni-pokladna-service");
 
@@ -69,5 +70,24 @@ describe("StatniPokladnaService", () => {
         .mock.calls.map(([path]) => String(path))
         .sort(),
     ).toEqual([...written].sort());
+  });
+
+  it("removes the part of the file downloaded before the download failed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("zip")),
+    );
+    vi.mocked(pipeline).mockRejectedValueOnce(new Error("socket hang up"));
+
+    await expect(
+      new StatniPokladnaService().fetchBudgetsForIcos(["00240001"], 2024),
+    ).rejects.toThrow("socket hang up");
+
+    const [written] = vi
+      .mocked(createWriteStream)
+      .mock.calls.map(([path]) => String(path));
+    expect(vi.mocked(unlink).mock.calls.map(([path]) => String(path))).toEqual([
+      written,
+    ]);
   });
 });

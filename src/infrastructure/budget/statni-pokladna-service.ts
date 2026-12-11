@@ -105,10 +105,16 @@ export class StatniPokladnaService implements BudgetService {
     const body = response.body;
     if (!body) throw new Error("Empty response body");
 
-    await pipeline(
-      Readable.fromWeb(body as import("node:stream/web").ReadableStream),
-      createWriteStream(zipPath),
-    );
+    try {
+      await pipeline(
+        Readable.fromWeb(body as import("node:stream/web").ReadableStream),
+        createWriteStream(zipPath),
+      );
+    } catch (e) {
+      // A download cut short leaves no partial file behind.
+      await unlink(zipPath).catch(() => {});
+      throw e;
+    }
 
     return zipPath;
   }

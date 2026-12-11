@@ -61,6 +61,20 @@ describe("parseMemory", () => {
       ).read,
     ).toEqual([failed, unsupported, entry(3)]);
   });
+
+  it("reads again a document whose reading failed before failures were marked", () => {
+    // Saved without a hash and without a mark: it was never read.
+    expect(
+      parseMemory({ read: [entry(1, { hash: null })] }, 2024).read,
+    ).toEqual([entry(1, { hash: null, readFailed: true })]);
+  });
+
+  it("keeps counting a bare address as read once it was saved as an entry", () => {
+    // A save writes a bare address back as an entry, never checked.
+    const saved = parseMemory({ read: [url(1)] }, 2025).read;
+    expect(parseMemory({ read: saved }, 2025).read).toEqual(saved);
+    expect(saved[0]).not.toHaveProperty("readFailed");
+  });
 });
 
 describe("isDue", () => {

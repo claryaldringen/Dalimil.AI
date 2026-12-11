@@ -6,6 +6,19 @@ import {
 } from "@/infrastructure/wikipedia/parse-yearly-events";
 import type { PublicDataEntry } from "../public-data/types";
 
+const TITLE_MAX_CHARS = 200;
+
+/**
+ * The start of the event's text as its title, cut at a word: the writer
+ * then sees it only once, as the start of the content.
+ */
+function eventTitle(text: string): string {
+  if (text.length <= TITLE_MAX_CHARS) return text;
+  const head = text.slice(0, TITLE_MAX_CHARS + 1);
+  const end = head.search(/\s+\S*$/);
+  return end > 0 ? head.slice(0, end) : text.slice(0, TITLE_MAX_CHARS);
+}
+
 function eventEntry(
   event: WikiEvent,
   url: string,
@@ -22,7 +35,7 @@ function eventEntry(
   }
   return {
     source: "wikipedia",
-    title: event.text.slice(0, 200),
+    title: eventTitle(event.text),
     content: event.text,
     type: "fact",
     category: event.category,

@@ -252,10 +252,16 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         ];
         const result = paginateMaterials(items, page);
         const failedPublicSources = publicData.failed.map((f) => f.label);
-        const failedNote = failedPublicSources.length > 0 && {
-          failedPublicSources,
+        // Sources with nothing for the municipality, and why ("obec nemá
+        // stanici ČHMÚ"): not an outage, nothing to try again.
+        const unavailablePublicSources = publicData.unavailable;
+        const sourceNotes = {
+          ...(failedPublicSources.length > 0 && { failedPublicSources }),
+          ...(unavailablePublicSources.length > 0 && {
+            unavailablePublicSources,
+          }),
         };
-        if (page !== 1) return { ...result, ...failedNote };
+        if (page !== 1) return { ...result, ...sourceNotes };
         const completed = (
           await c.uploadRepository.findByMunicipality(entry.municipalityId)
         )
@@ -277,7 +283,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         const notListed = completed.length - uploads.length;
         return {
           ...result,
-          ...failedNote,
+          ...sourceNotes,
           uploads,
           ...(notListed > 0 && { uploadsNotListed: notListed }),
         };
