@@ -124,13 +124,14 @@ function renderPanel(
     onConversationMoved?: (entryId: string) => void;
     onTurnSettled?: () => void;
     turnRunning?: boolean;
+    uploadsEnabled?: boolean;
   } = {},
 ) {
   return render(
     <ChatPanel
       api={API}
       initialMessages={initialMessages}
-      uploadsEnabled={false}
+      uploadsEnabled={options.uploadsEnabled ?? false}
       toolLabels={CHAT_TOOL_LABELS}
       reloadMessages={reloadMessages}
       onConversationMoved={options.onConversationMoved}
@@ -142,6 +143,7 @@ function renderPanel(
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  sessionStorage.clear();
   chatAnswers = [];
   vi.stubGlobal(
     "fetch",
@@ -421,6 +423,50 @@ describe("ChatPanel's Stop for a turn it only waits for", () => {
     await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 2));
     expect((box as HTMLTextAreaElement).value).toBe("Doplň i výročí.");
     expect(chatPosts()).toHaveLength(1);
+  });
+
+  it("puts the files of a refused message back too", async () => {
+    // A file attached earlier and not sent yet.
+    sessionStorage.setItem(
+      `dalimil:unsent-files:${API}`,
+      JSON.stringify([
+        {
+          localId: "l1",
+          fileName: "Zapis-zastupitelstva.pdf",
+          mimeType: "application/pdf",
+          fileSize: 1000,
+          uploadId: "up1",
+          state: "uploaded",
+          error: null,
+        },
+      ]),
+    );
+    chatAnswers = [turnRunning, () => answer("Zápis jsem přečetl.")];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValueOnce({ messages: [question, reply], turnRunning: true })
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    renderPanel([question, reply], reload, { uploadsEnabled: true });
+    expect(await screen.findByText("Zapis-zastupitelstva.pdf")).toBeTruthy();
+
+    const box = screen.getByLabelText("Zpráva pro Dalimila");
+    fireEvent.change(box, { target: { value: "Tady je zápis." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    const stop = await screen.findByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 2));
+
+    // Text and file are back, ready to be sent again.
+    expect((box as HTMLTextAreaElement).value).toBe("Tady je zápis.");
+    expect(screen.getByText("Zapis-zastupitelstva.pdf")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    expect(await screen.findByText("Zápis jsem přečetl.")).toBeTruthy();
+    expect(postedText(1)).toContain('"uploadId":"up1"');
+    expect(postedText(1)).toContain("Tady je zápis.");
   });
 });
 

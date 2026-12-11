@@ -729,6 +729,27 @@ export function ChatPanel({
             [text, typed.trim()].filter(Boolean).join("\n\n"),
           );
         }
+        // Its files go back among the attached ones, not sent yet.
+        const files = unsent ? attachmentsOf(unsent) : [];
+        for (const f of files) awaiting.current.delete(f.uploadId);
+        if (files.length > 0) {
+          setPending((prev) => [
+            ...files
+              .filter((f) => !prev.some((p) => p.uploadId === f.uploadId))
+              .map(
+                (f): PendingFile => ({
+                  localId: crypto.randomUUID(),
+                  fileName: f.fileName,
+                  mimeType: f.mimeType,
+                  fileSize: f.fileSize,
+                  uploadId: f.uploadId,
+                  state: "uploaded",
+                  error: null,
+                }),
+              ),
+            ...prev,
+          ]);
+        }
         return;
       }
       const next = unsent ? [...loaded.messages, unsent] : loaded.messages;
