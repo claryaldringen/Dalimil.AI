@@ -808,6 +808,36 @@ export function ChatPanel({
     };
   }, [waitingForTurn, reloadMessages, settleTurn]);
 
+  // After a server error (shown, not waited for) the turn may still have
+  // moved the conversation – a chronicle founded before the error: once the
+  // turn has ended, follow it there without waiting for "Zkusit znovu".
+  // Only pages whose conversation can move (`onConversationMoved`) ask.
+  const serverError =
+    error && !waitingForTurn && !turnMayRunOn(error) ? error : null;
+  useEffect(() => {
+    if (!serverError || !reloadMessages) return;
+    if (!callbacks.current.onConversationMoved) return;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      const loaded = await reloadMessages().catch(() => null);
+      if (stopped || !loaded || loaded.turnRunning) return;
+      stopped = true;
+      clearInterval(timer);
+      const move = loaded.movedTo;
+      if (
+        move &&
+        latest.current.messages.some((m) => m.id === move.messageId)
+      ) {
+        clearError();
+        callbacks.current.onConversationMoved?.(move.entryId);
+      }
+    }, TURN_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [serverError, reloadMessages, clearError]);
+
   // After a failed turn: an answer the server has not taken yet (an approval
   // or the browser's location) is sent again as it is. Otherwise the failed
   // turn may have run on and stored its reply: show it, wait for it while it

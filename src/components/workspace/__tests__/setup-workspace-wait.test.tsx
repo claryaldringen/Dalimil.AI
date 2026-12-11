@@ -192,6 +192,33 @@ describe("SetupWorkspace when the founding turn does not finish in the page", ()
     expect(posts()).toHaveLength(1);
   });
 
+  it("follows the move after a server error without Zkusit znovu", async () => {
+    // The answer broke off after the chronicle was founded; the turn is
+    // still saving on the server.
+    stored = { messages: [question], turnRunning: true, movedTo: null };
+    chatAnswers = [(signal) => foundingAnswer("error", signal)];
+    render(
+      <SetupWorkspace
+        initialMessages={[question]}
+        initialMunicipality={null}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Zkusit znovu" }),
+    ).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(push).not.toHaveBeenCalled();
+
+    stored = {
+      messages: [],
+      turnRunning: false,
+      movedTo: { entryId: "e1", messageId: "u1" },
+    };
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/chronicle/e1"));
+    expect(posts()).toHaveLength(1);
+  });
+
   it("goes to the founded chronicle once the stopped turn has moved the conversation", async () => {
     stored = { messages: [question], turnRunning: true, movedTo: null };
     chatAnswers = [(signal) => foundingAnswer("open", signal)];
