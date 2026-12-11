@@ -138,9 +138,44 @@ describe("readWeather", () => {
       tags: ["pocasi", "leden", "2024"],
       sourceUrl: "https://opendata.chmi.cz/meteorology/climate/",
     });
-    expect(entries[0].content).toContain("Průměrná teplota 2°C");
+    expect(entries[0].content).toContain("Průměrná teplota 2 °C");
     expect(entries[0].content).toContain("Celkové srážky 3 mm.");
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("writes the numbers the Czech way, one period after the last date", async () => {
+    const chmuService = {
+      fetchDailyWeather: vi.fn(async (_id: string, _y: number, m: number) =>
+        m === 1
+          ? [
+              { date: "2024-01-09", element: "T", value: -0.5, quality: 1 },
+              { date: "2024-01-24", element: "T", value: 0.9, quality: 1 },
+              { date: "2024-01-09", element: "TMI", value: -12.4, quality: 1 },
+              { date: "2024-01-24", element: "TMA", value: 11.5, quality: 1 },
+              { date: "2024-01-05", element: "SRA", value: 24.6, quality: 1 },
+            ]
+          : [],
+      ),
+    };
+
+    const [january] = await readWeather(
+      {
+        chmuService: chmuService as never,
+        municipalitySourceRepository: {
+          findByMunicipalityAndAdapter: vi.fn(async () => ({
+            id: "s1",
+            config: { stationId: "ST1", stationName: "Křivoklát" },
+          })),
+          create: vi.fn(),
+        } as never,
+      },
+      municipality,
+      2024,
+    );
+
+    expect(january.content).toContain(
+      "Průměrná teplota 0,2 °C (min -12,4 °C dne 9.1.), max 11,5 °C dne 24.1. Celkové srážky 24,6 mm.",
+    );
   });
 
   /** Station ST1 (Křivoklát) and ST2 (Lány) near the municipality at 50, 14. */
@@ -303,7 +338,7 @@ describe("readWeather", () => {
       });
       const entries = await read(service);
       expect(entries[0].title).toContain("únor");
-      expect(entries[0].content).toContain("Průměrná teplota 2°C");
+      expect(entries[0].content).toContain("Průměrná teplota 2 °C");
     });
 
     it("remembers the station that measures the temperature, while the setting has the station it was found for", async () => {
@@ -339,7 +374,7 @@ describe("readWeather", () => {
         chmu({ ST1: precipitationOnly, ST2: temperature }),
         repository,
       );
-      expect(january.content).toContain("Průměrná teplota 2°C");
+      expect(january.content).toContain("Průměrná teplota 2 °C");
     });
 
     describe("without ČHMÚ's metadata for the year", () => {
@@ -467,7 +502,7 @@ describe("readWeather", () => {
         });
         const entries = await read(service, repository);
         expect(entries[0].content).toContain("Teplota ze stanice ČHMÚ Lány");
-        expect(entries[11].content).toContain("Průměrná teplota 2°C");
+        expect(entries[11].content).toContain("Průměrná teplota 2 °C");
         expect(repository.mergeConfigIf).toHaveBeenCalledTimes(1);
         expect(repository.mergeConfigIf).toHaveBeenCalledWith(
           ...remembering("ST2", "Lány"),
@@ -496,7 +531,7 @@ describe("readWeather", () => {
     );
 
     expect(january.content).toMatch(
-      /^Měřeno na stanici ČHMÚ Křivoklát, 3,3 km od obce\. Průměrná teplota 2°C/,
+      /^Měřeno na stanici ČHMÚ Křivoklát, 3,3 km od obce\. Průměrná teplota 2 °C/,
     );
   });
 
@@ -526,7 +561,7 @@ describe("readWeather", () => {
     expect(january.content).toContain(
       "Měřeno na stanici ČHMÚ Křivoklát, 3,3 km od obce. Teplota ze stanice ČHMÚ Lány, 11,1 km od obce.",
     );
-    expect(january.content).toContain("Průměrná teplota 2°C");
+    expect(january.content).toContain("Průměrná teplota 2 °C");
   });
 
   it("names the station from its setting when the station list cannot be downloaded", async () => {
@@ -551,7 +586,7 @@ describe("readWeather", () => {
     );
 
     expect(january.content).toMatch(
-      /^Měřeno na stanici ČHMÚ Křivoklát\. Průměrná teplota 2°C/,
+      /^Měřeno na stanici ČHMÚ Křivoklát\. Průměrná teplota 2 °C/,
     );
   });
 

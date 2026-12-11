@@ -428,19 +428,22 @@ async function readWeatherMonths(
       parts.push(`Teplota ze stanice ${stationLabel(temperatureFrom, place)}.`);
     }
     if (summary.avgTemp !== null) {
-      let tempText = `Průměrná teplota ${summary.avgTemp}°C`;
+      let tempText = `Průměrná teplota ${czechNumber(summary.avgTemp)} °C`;
       if (summary.minTempEntry)
-        tempText += ` (min ${summary.minTempEntry.value}°C dne ${formatCzDate(summary.minTempEntry.date)})`;
+        tempText += ` (min ${czechNumber(summary.minTempEntry.value)} °C dne ${formatCzDate(summary.minTempEntry.date)})`;
       if (summary.maxTempEntry)
-        tempText += `, max ${summary.maxTempEntry.value}°C dne ${formatCzDate(summary.maxTempEntry.date)}`;
-      parts.push(tempText + ".");
+        tempText += `, max ${czechNumber(summary.maxTempEntry.value)} °C dne ${formatCzDate(summary.maxTempEntry.date)}`;
+      // A date already ends with its period ("24.1.").
+      parts.push(tempText.endsWith(".") ? tempText : `${tempText}.`);
     }
     if (summary.totalPrecip !== null)
-      parts.push(`Celkové srážky ${summary.totalPrecip} mm.`);
+      parts.push(`Celkové srážky ${czechNumber(summary.totalPrecip)} mm.`);
     if (summary.maxSnow !== null && summary.maxSnow > 0)
-      parts.push(`Sněhová pokrývka max ${summary.maxSnow} cm.`);
+      parts.push(`Sněhová pokrývka max ${czechNumber(summary.maxSnow)} cm.`);
     if (summary.maxGust)
-      parts.push(`Maximální náraz větru ${summary.maxGust.value} m/s.`);
+      parts.push(
+        `Maximální náraz větru ${czechNumber(summary.maxGust.value)} m/s.`,
+      );
 
     const mm = String(month).padStart(2, "0");
     const lastDay = new Date(year, month, 0).getDate();
@@ -529,6 +532,11 @@ function computeMonthlySummary(observations: WeatherObservation[]) {
     maxSnow: snow.length ? Math.max(...snow.map((o) => o.value)) : null,
     maxGust: findMax(windGusts.map((o) => ({ value: o.value, date: o.date }))),
   };
+}
+
+/** A number as Czech writes it: a decimal comma ("0,2"). */
+function czechNumber(n: number): string {
+  return String(n).replace(".", ",");
 }
 
 function formatCzDate(isoDate: string): string {
