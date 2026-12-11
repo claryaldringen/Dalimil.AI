@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 import type {
   ChapterReview,
@@ -8,7 +8,20 @@ import type {
 import { NotFoundError } from "@/domain/errors";
 import type { ChronicleEvent } from "@/lib/chronicle-chat";
 import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
+import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
+import { clearPublicDataCache } from "../../public-data/load-public-data";
+import { PUBLIC_SOURCE_LABELS } from "../../public-data/types";
+import { fakePublicDataDeps } from "../../public-data/__tests__/fake-public-data";
 import { writeChronicle, type WriteChronicleInput } from "../write-chronicle";
+
+vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
+  fetchByTitle: vi.fn(async () => null),
+}));
+
+beforeEach(() => {
+  clearPublicDataCache();
+  vi.mocked(fetchByTitle).mockReset().mockResolvedValue(null);
+});
 
 /** What the fake model does for a chapter: text, an error, or a function. */
 type Step = string | Error | Promise<string> | (() => string);
@@ -32,7 +45,12 @@ function deferred<T = void>() {
 /** Lets every pending promise callback run. */
 const nextTurn = () => new Promise<void>((r) => setTimeout(r, 0));
 
-function material(id: string, year: number, chars = 20): KnowledgeItem {
+function material(
+  id: string,
+  year: number,
+  chars = 20,
+  sourceType: KnowledgeItem["sourceType"] = "upload",
+): KnowledgeItem {
   return {
     id,
     municipalityId: "m1",
@@ -40,7 +58,7 @@ function material(id: string, year: number, chars = 20): KnowledgeItem {
     content: "x".repeat(chars),
     type: "event",
     category: "kultura",
-    sourceType: "crawl",
+    sourceType,
     sourceId: null,
     sourceUrl: null,
     contentHash: null,
@@ -73,7 +91,9 @@ function setup(
   };
   const calls: WriteChapterInput[] = [];
   const attempts: Record<string, number> = {};
+  const publicData = fakePublicDataDeps();
   const deps = {
+    ...publicData,
     budgetChars,
     chronicleEntryRepository: {
       findById: vi.fn(async () => ({ ...entry })),
@@ -139,7 +159,9 @@ function setup(
     entry,
     calls,
     reviewChapter: deps.aiService.reviewChapter,
+    streamChapter: deps.aiService.streamChapter,
     update: deps.chronicleEntryRepository.update,
+    publicData,
   };
 }
 
@@ -332,10 +354,113 @@ describe("writeChronicle", () => {
   });
 
   it("refuses another municipality's chronicle", async () => {
-    const { deps } = setup("# A\n", {});
+    const { deps, publicData } = setup("# A\n", {});
     await expect(
       writeChronicle(deps, input({ municipalityId: "other" }), noop),
     ).rejects.toThrow(NotFoundError);
+    expect(fetchByTitle).not.toHaveBeenCalled();
+    expect(publicData.chmuService.fetchDailyWeather).not.toHaveBeenCalled();
+  });
+});
+
+describe("writeChronicle sources", () => {
+  it("gives the writer the website and the public data next to what the user gave", async () => {
+    const items = [
+      material("u1", 2025),
+      material("w1", 2025, 20, "crawl"),
+      material("api1", 2025, 20, "api"),
+    ];
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, items);
+    await writeChronicle(deps, input(), noop);
+    expect(calls[0].materials).toContain("[u1]");
+    expect(calls[0].materials).not.toContain("[w1]");
+    expect(calls[0].website).toContain("[w1]");
+    expect(calls[0].website).not.toContain("[u1]");
+    // Public data is downloaded, never read from stored items.
+    expect(JSON.stringify(calls[0])).not.toContain("[api1]");
+    expect(calls[0].publicData).toContain(
+      `## ${PUBLIC_SOURCE_LABELS.weather}: pro rok 2025 nic`,
+    );
+  });
+
+  it("gives two thirds of the budget to the user's materials and a third to the website", async () => {
+    const items = [
+      ...Array.from({ length: 10 }, (_, i) => material(`u${i}`, 2025, 5000)),
+      ...Array.from({ length: 10 }, (_, i) =>
+        material(`w${i}`, 2025, 5000, "crawl"),
+      ),
+    ];
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, items, 30_000);
+    const r = await writeChronicle(deps, input(), noop);
+    const [materials] = calls[0].materials.split("\n\nNote: ");
+    const [website] = calls[0].website.split("\n\nNote: ");
+    expect(materials.length).toBeLessThanOrEqual(20_000);
+    expect(materials.length).toBeGreaterThan(15_000);
+    expect(website.length).toBeLessThanOrEqual(10_000);
+    expect(website.length).toBeGreaterThan(7_500);
+    expect(r.materialsNote).toMatch(/10 of 10 materials were shortened/);
+    expect(r.materialsNote).toMatch(/10 of 10 website extracts were shortened/);
+  });
+
+  it("downloads the public data once for all chapters and their reviews", async () => {
+    // A failed download is never cached: a second load would ask again.
+    vi.mocked(fetchByTitle).mockRejectedValue(new Error("Wikipedie mlčí"));
+    const { deps, calls, reviewChapter } = setup("# A\n\n# B\n", {
+      A: "# A\n\nAA",
+      B: "# B\n\nBB",
+    });
+    await writeChronicle(deps, input(), noop);
+    expect(calls).toHaveLength(2);
+    expect(reviewChapter).toHaveBeenCalledTimes(2);
+    // One load: an attempt and its one retry.
+    expect(fetchByTitle).toHaveBeenCalledTimes(2);
+    const reviewed = reviewChapter.mock.calls.map(([, review]) => review);
+    for (const call of [calls[1], ...reviewed]) {
+      expect(call.publicData).toBe(calls[0].publicData);
+    }
+  });
+
+  it("names the public sources it could not download", async () => {
+    vi.mocked(fetchByTitle).mockRejectedValue(new Error("Wikipedie mlčí"));
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nAA" });
+    const r = await writeChronicle(deps, input(), noop);
+    expect(r.failedSources).toEqual([PUBLIC_SOURCE_LABELS.wikipedia]);
+    expect(r.written).toEqual(["A"]);
+    expect(calls[0].publicData).toContain(
+      `## ${PUBLIC_SOURCE_LABELS.wikipedia}: teď se nepodařilo stáhnout (Wikipedie mlčí)`,
+    );
+  });
+
+  it("reports no failed source when every source answers", async () => {
+    const { deps } = setup("# A\n", { A: "# A\n\nAA" });
+    const r = await writeChronicle(deps, input(), noop);
+    expect(r.failedSources).toEqual([]);
+  });
+
+  it("writes and reviews nothing when aborted while the public data loads", async () => {
+    const controller = new AbortController();
+    const loading = deferred();
+    const { deps, streamChapter, reviewChapter, update, publicData } = setup(
+      "Bez kapitol.",
+      { A: "# A\n\nAA" },
+    );
+    publicData.chmuService.fetchDailyWeather.mockImplementation(() => {
+      loading.resolve();
+      return new Promise(() => {});
+    });
+    const events: ChronicleEvent[] = [];
+    const run = writeChronicle(
+      deps,
+      input({ abortSignal: controller.signal }),
+      (e) => events.push(e),
+    );
+    await loading.promise;
+    controller.abort(new Error("Přerušeno uživatelem"));
+    await expect(run).rejects.toThrow("Přerušeno uživatelem");
+    expect(streamChapter).not.toHaveBeenCalled();
+    expect(reviewChapter).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
   });
 });
 

@@ -199,7 +199,9 @@ const { AiServiceImpl } = await import("../ai-service-impl");
 const prefix = {
   guide: "GUIDE",
   materials: "[a] Pouť",
+  website: "[w] Hasičské cvičení",
   municipalityContext: null,
+  publicData: "## Počasí (ČHMÚ)\n\n[public:weather:0] Leden",
 };
 
 describe("AiServiceImpl", () => {
@@ -306,6 +308,10 @@ describe("AiServiceImpl requests to Anthropic", () => {
     expect(body.messages[0].content[0]).toMatchObject({
       cache_control: { type: "ephemeral" },
     });
+    // The public data is cached with the rest, not sent after the breakpoint.
+    expect((body.messages[0].content[0] as { text: string }).text).toContain(
+      `VEŘEJNÁ DATA:\n${prefix.publicData}`,
+    );
     // Nothing else differs that the cache depends on (thinking, tools…).
     const rest = ({
       messages: _m,

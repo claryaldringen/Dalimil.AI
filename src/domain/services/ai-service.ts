@@ -35,9 +35,13 @@ export interface GenerateDraftResult {
 export interface WritingPrefix {
   /** What the finished chronicle looks like (buildChronicleGuide). */
   guide: string;
-  /** All materials of the year, with the shortening note when there is one. */
+  /** What the user gave for the year, with the shortening note when there is one. */
   materials: string;
+  /** The municipality website's extracts for the year, with their note; "" when none. */
+  website: string;
   municipalityContext: string | null;
+  /** The year's public data, one block per source, downloaded for this writing. */
+  publicData: string;
 }
 
 export interface WriteChapterInput extends WritingPrefix {

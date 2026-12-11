@@ -8,9 +8,11 @@ import {
   normalizeHeading,
   replaceSection,
 } from "@/lib/markdown-sections";
+import type { LoadPublicDataDeps } from "../public-data/load-public-data";
 import { applyReviewFixes, reviewChapter } from "./review-chapter";
 import { templateChapters } from "./template";
 import {
+  loadChroniclePublicData,
   loadWritingContext,
   outlineOf,
   type WritingContextDeps,
@@ -18,8 +20,11 @@ import {
 
 /**
  * Writes the chronicle chapter by chapter: each chapter is one call to the
- * municipality's writing model with all materials, the guide and the text so
- * far (docs/plans/2026-12-08-chronicle-workflow-design.md, writer (b)).
+ * municipality's writing model with what the user gave, the municipality's
+ * website, the public data, the guide and the text so far
+ * (docs/plans/2026-12-08-chronicle-workflow-design.md, writer (b)). The public
+ * data is downloaded once per run, so every chapter and every review shares
+ * one cached prefix (docs/plans/2026-12-10-public-data-at-write-time-design.md).
  * "Write the chronicle" fills the chapters without text; a chapter with text
  * is rewritten only when named. Every save re-reads the text and replaces only
  * its own chapter, so changes made elsewhere meanwhile stay.
@@ -61,6 +66,8 @@ export interface WriteChronicleResult {
   failed: { chapter: string; error: string }[];
   aborted: boolean;
   materialsNote: string | null;
+  /** Labels of the public sources that could not be downloaded for this run. */
+  failedSources: string[];
   /** The reviews of the written chapters, in their order. */
   reviews: ChapterReviewResult[];
 }
@@ -88,16 +95,25 @@ async function settledOrAborted(
 }
 
 export async function writeChronicle(
-  deps: WritingContextDeps & {
-    aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
-  },
+  deps: WritingContextDeps &
+    LoadPublicDataDeps & {
+      aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
+    },
   input: WriteChronicleInput,
   emit: (event: ChronicleEvent) => void,
 ): Promise<WriteChronicleResult> {
+  // Rejects when aborted meanwhile: nothing is written or reviewed then.
+  const publicData = await loadChroniclePublicData(
+    deps,
+    input.entryId,
+    input.municipalityId,
+    input.abortSignal,
+  );
   const ctx = await loadWritingContext(
     deps,
     input.entryId,
     input.municipalityId,
+    publicData,
   );
   const result: WriteChronicleResult = {
     written: [],
@@ -106,6 +122,7 @@ export async function writeChronicle(
     failed: [],
     aborted: false,
     materialsNote: ctx.materialsNote,
+    failedSources: ctx.failedSources,
     reviews: [],
   };
 

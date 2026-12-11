@@ -11,12 +11,67 @@ import {
 
 const prefix = {
   guide: "GUIDE",
-  materials: "[a] 2025-03-01 | event | kultura | web obce\nPouť",
+  materials: "[a] 2025-03-01 | event | kultura | nahraný soubor\nPouť",
+  website: "[w] 2025-05-01 | event | kultura | web obce\nHasičské cvičení",
   municipalityContext: "Obec u řeky.",
+  publicData: "## Počasí (ČHMÚ): teď se nepodařilo stáhnout (výpadek)",
 };
 
 type Part = { type: "text"; text: string; providerOptions?: unknown };
 const parts = (message: ModelMessage) => message.content as Part[];
+
+describe("the cached first part", () => {
+  const builders = {
+    chapter: () =>
+      buildChapterMessages({
+        ...prefix,
+        outline: [],
+        currentText: "",
+        chapter: "Úvod",
+      }),
+    plan: () => buildPlanMessages({ ...prefix, outline: [] }),
+    review: () =>
+      buildReviewMessages({
+        ...prefix,
+        chapter: "Úvod",
+        chapterText: "# Úvod\n\nText.",
+        chronicleText: "# Úvod\n\nText.",
+      }),
+  };
+
+  it.each(Object.entries(builders))(
+    "%s: what the user gave, the website, the municipality and the public data, in this order",
+    (_name, build) => {
+      const cached = parts(build()[1])[0].text;
+      const order = [
+        "OD UŽIVATELE:\n[a] 2025-03-01",
+        "WEB OBCE:\n[w] 2025-05-01",
+        "O OBCI:\nObec u řeky.",
+        "VEŘEJNÁ DATA:\n## Počasí (ČHMÚ)",
+      ].map((block) => cached.indexOf(block));
+      expect(order.every((at) => at >= 0)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      expect(cached).not.toContain("PODKLADY:");
+    },
+  );
+
+  it("says when the website gave nothing", () => {
+    const cached = parts(
+      buildPlanMessages({ ...prefix, website: "", outline: [] })[1],
+    )[0].text;
+    expect(cached).toContain("WEB OBCE:\n(nic)\n\nO OBCI:");
+  });
+
+  it("tells the writer to use only facts from the three sources", () => {
+    const system = builders.chapter()[0].content as string;
+    expect(system).toContain(
+      "Use only facts from these sources and from the user",
+    );
+    for (const source of ["OD UŽIVATELE", "WEB OBCE", "VEŘEJNÁ DATA"]) {
+      expect(system).toContain(source);
+    }
+  });
+});
 
 describe("chronicle writer messages", () => {
   it("marks the materials for prompt caching and puts the task after them", () => {
@@ -91,6 +146,14 @@ describe("chronicle writer messages", () => {
       outline: [],
     });
     expect(parts(msgs[1])[0].text).not.toContain("O OBCI");
+  });
+
+  it("never turns a public source that failed into a question", () => {
+    const task = parts(buildPlanMessages({ ...prefix, outline: [] })[1])[1]
+      .text;
+    expect(task).toContain(
+      "A public source that could not be downloaded is never a question for the user",
+    );
   });
 
   it("asks for the plan as a JSON object in plain text", () => {

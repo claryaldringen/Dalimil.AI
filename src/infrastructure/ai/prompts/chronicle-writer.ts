@@ -11,15 +11,17 @@ import type {
 
 /**
  * Messages for the chapter writer, the planning call and the second reader.
- * All start with the same system message and the same first user part (all
- * materials), marked for prompt caching, so every call after the first reads
- * them from the cache (docs/plans/2026-12-08-chronicle-workflow-design.md,
- * writer (b)). The plan and the review ask for JSON in plain text rather than
- * the provider's structured output: its tools or output format would change
- * the request before the cached part (see AiServiceImpl).
+ * All start with the same system message and the same first user part (what
+ * the user gave, the municipality's website, the municipality and the public
+ * data), marked for prompt caching, so every call after the first reads them
+ * from the cache (docs/plans/2026-12-08-chronicle-workflow-design.md, writer
+ * (b); docs/plans/2026-12-10-public-data-at-write-time-design.md). The plan
+ * and the review ask for JSON in plain text rather than the provider's
+ * structured output: its tools or output format would change the request
+ * before the cached part (see AiServiceImpl).
  */
 
-const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from the materials and from the user; never invent names, numbers, dates or places.`;
+const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from these sources and from the user: what the user gave (OD UŽIVATELE), the municipality's website (WEB OBCE) and the public data (VEŘEJNÁ DATA) – together called the materials; never invent names, numbers, dates or places.`;
 
 const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 
@@ -44,7 +46,7 @@ function prefixMessages(input: WritingPrefix, task: string): ModelMessage[] {
       content: [
         {
           type: "text",
-          text: `PODKLADY:\n${input.materials}${about}`,
+          text: `OD UŽIVATELE:\n${input.materials}\n\nWEB OBCE:\n${input.website || "(nic)"}${about}\n\nVEŘEJNÁ DATA:\n${input.publicData}`,
           providerOptions: CACHED,
         },
         { type: "text", text: task },
@@ -85,7 +87,7 @@ export function buildPlanMessages(input: PlanChronicleInput): ModelMessage[] {
 
 Plan this year's chronicle before it is written:
 1. Propose up to ${MAX_EXTRA_CHAPTERS} extra chapters for what was special about this year in the materials (a flood, an anniversary, a new school) – only what the guide's chapters do not cover well. For each give the name, the reason (what in the materials shows it, in Czech) and after which chapter it belongs (null for the end).
-2. For each chapter where information is missing, list short questions in Czech that the chronicler can answer (at most ${MAX_QUESTIONS_PER_CHAPTER} per chapter; skip chapters the materials cover).
+2. For each chapter where information is missing, list short questions in Czech that the chronicler can answer (at most ${MAX_QUESTIONS_PER_CHAPTER} per chapter; skip chapters the materials cover). A public source that could not be downloaded is never a question for the user: do not ask for what it gives.
 
 Answer with only the JSON object, no other text:
 {"extraChapters": [{"name": "…", "reason": "…", "after": "…" or null}], "missing": [{"chapter": "…", "questions": ["…"]}]}

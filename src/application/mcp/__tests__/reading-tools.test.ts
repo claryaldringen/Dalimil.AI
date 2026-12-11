@@ -76,11 +76,13 @@ describe("MCP reading tools", () => {
           id: "k1",
           municipalityId: "m1",
           title: "Pouť v Dolní",
+          sourceType: "upload",
         }),
         knowledgeItem({
           id: "k2",
           municipalityId: "m2",
           title: "Pouť v Horní",
+          sourceType: "upload",
         }),
       ],
       uploads: [
@@ -181,8 +183,12 @@ describe("MCP reading tools", () => {
   it("pages the materials of the year and lists uploaded files", async () => {
     const f = fakeContainer({
       items: [
-        knowledgeItem({ id: "k1" }),
-        knowledgeItem({ id: "k-old", date: new Date("2019-01-01") }),
+        knowledgeItem({ id: "k1", sourceType: "upload" }),
+        knowledgeItem({
+          id: "k-old",
+          sourceType: "upload",
+          date: new Date("2019-01-01"),
+        }),
       ],
       uploads: [
         {

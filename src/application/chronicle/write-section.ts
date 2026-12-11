@@ -5,8 +5,10 @@ import {
   normalizeHeading,
   replaceSection,
 } from "@/lib/markdown-sections";
+import type { LoadPublicDataDeps } from "../public-data/load-public-data";
 import { reviewChapter, type ChapterReviewOutcome } from "./review-chapter";
 import {
+  loadChroniclePublicData,
   loadWritingContext,
   outlineOf,
   type WritingContextDeps,
@@ -28,26 +30,37 @@ export interface DraftedSection {
   /** The section as it should be saved: the writer's text with the reviewer's fixes. */
   text: string;
   review: ChapterReviewOutcome;
+  /** Labels of the public sources that could not be downloaded. */
+  failedSources: string[];
 }
 
 /**
- * Has the municipality's writing model write one section anew – from all the
- * year's materials and the whole current text, like a chapter of the
- * chronicle – and returns its Markdown at the section's own heading level.
+ * Has the municipality's writing model write one section anew – from what the
+ * user gave, the website and the public data (downloaded for this call) and
+ * the whole current text, like a chapter of the chronicle – and returns its
+ * Markdown at the section's own heading level.
  * A second reader reviews the new section (in place in the chronicle) and its
  * clear fixes are applied; a failed review leaves the writer's text.
  * Throws when the writer fails or writes nothing.
  */
 export async function draftSection(
-  deps: WritingContextDeps & {
-    aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
-  },
+  deps: WritingContextDeps &
+    LoadPublicDataDeps & {
+      aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
+    },
   input: DraftSectionInput & { report?: (item: ActivityItem) => void },
 ): Promise<DraftedSection> {
+  const publicData = await loadChroniclePublicData(
+    deps,
+    input.entryId,
+    input.municipalityId,
+    input.abortSignal,
+  );
   const ctx = await loadWritingContext(
     deps,
     input.entryId,
     input.municipalityId,
+    publicData,
   );
   const current = ctx.entry.content ?? "";
   const level =
@@ -91,5 +104,5 @@ export async function draftSection(
     abortSignal: input.abortSignal,
     report: input.report,
   });
-  return { text: review.text, review };
+  return { text: review.text, review, failedSources: ctx.failedSources };
 }

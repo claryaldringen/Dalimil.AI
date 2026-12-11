@@ -72,6 +72,9 @@ const languageModel = vi.fn(() => model);
 vi.mock("@/infrastructure/ai/provider-registry", () => ({
   registry: { languageModel },
 }));
+vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
+  fetchByTitle: vi.fn(async () => null),
+}));
 
 const { runChronicleChat, isChronicleTurnRunning } =
   await import("../run-chronicle-chat");
@@ -79,6 +82,10 @@ const { TurnInProgressError } =
   await import("@/application/chat/running-turns");
 const { planMessageSave } =
   await import("@/application/chat/plan-message-save");
+const { clearPublicDataCache } =
+  await import("@/application/public-data/load-public-data");
+const { fakePublicDataDeps } =
+  await import("@/application/public-data/__tests__/fake-public-data");
 
 type Row = { id: string; role: string; message: unknown; position: number };
 
@@ -98,6 +105,7 @@ function fakeContainer() {
   let stored: Row[] = [];
 
   const container = {
+    ...fakePublicDataDeps(),
     knowledgeItemRepository: {
       findByMunicipality: vi.fn(async () => []),
       delete: vi.fn(async () => {}),
@@ -175,6 +183,7 @@ function fakeContainer() {
 describe("runChronicleChat", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearPublicDataCache();
     streamCall = 0;
     duringStream = null;
   });

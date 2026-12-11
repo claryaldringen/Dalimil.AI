@@ -6,7 +6,9 @@ import type { ActivityItem } from "@/lib/activity";
 const prefix = {
   guide: "guide",
   materials: "materials",
+  website: "website",
   municipalityContext: "ctx",
+  publicData: "public data",
 };
 const chapterText = "# K\n\nRozpočet 2024 schválen.";
 

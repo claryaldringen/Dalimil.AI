@@ -10,15 +10,26 @@ import { resolveWritingModelId } from "@/lib/ai-models";
 import { listSections } from "@/lib/markdown-sections";
 import { buildChronicleGuide } from "@/infrastructure/ai/prompts/chronicle-guide";
 import {
+  formatPublicData,
+  loadPublicData,
+  type LoadPublicDataDeps,
+  type PublicData,
+} from "../public-data/load-public-data";
+import { PUBLIC_SOURCE_LABELS } from "../public-data/types";
+import {
   MATERIALS_BUDGET_CHARS,
   loadYearMaterials,
+  loadYearWebsite,
   materialsForModel,
+  type MaterialsForModel,
 } from "./materials";
 
 /**
- * What the planner and the writer start every call with: the guide (chapters,
- * style, rules), all materials of the year and what is known about the
- * municipality – the same text for every call, so it is cached.
+ * What the planner, the writer and the second reader start every call with:
+ * the guide (chapters, style, rules), what the user gave for the year, the
+ * municipality's website, what is known about the municipality and the
+ * year's public data – the same text for every call, so it is cached
+ * (docs/plans/2026-12-10-public-data-at-write-time-design.md).
  */
 
 export interface WritingContextDeps {
@@ -40,13 +51,19 @@ export interface WritingContext {
   prefix: WritingPrefix;
   /** What was shortened to fit, or null. */
   materialsNote: string | null;
+  /** Labels of the public sources that could not be downloaded. */
+  failedSources: string[];
 }
 
-export async function loadWritingContext(
-  deps: WritingContextDeps,
+/** The chronicle and its municipality; NotFoundError for another's chronicle. */
+async function findChronicle(
+  deps: Pick<
+    WritingContextDeps,
+    "chronicleEntryRepository" | "municipalityRepository"
+  >,
   entryId: string,
   municipalityId: string,
-): Promise<WritingContext> {
+): Promise<{ entry: ChronicleEntry; municipality: Municipality }> {
   const entry = await deps.chronicleEntryRepository.findById(entryId);
   if (!entry || entry.municipalityId !== municipalityId) {
     throw new NotFoundError("ChronicleEntry", entryId);
@@ -54,11 +71,66 @@ export async function loadWritingContext(
   const municipality =
     await deps.municipalityRepository.findById(municipalityId);
   if (!municipality) throw new NotFoundError("Municipality", municipalityId);
+  return { entry, municipality };
+}
 
-  const materials = materialsForModel(
-    await loadYearMaterials(deps, municipalityId, entry.year),
-    deps.budgetChars ?? MATERIALS_BUDGET_CHARS,
+/**
+ * Downloads the chronicle year's public data for the writing context. Only
+ * the caller's abort rejects; a source that fails is in `failed`.
+ */
+export async function loadChroniclePublicData(
+  deps: Pick<
+    WritingContextDeps,
+    "chronicleEntryRepository" | "municipalityRepository"
+  > &
+    LoadPublicDataDeps,
+  entryId: string,
+  municipalityId: string,
+  abortSignal?: AbortSignal,
+): Promise<PublicData> {
+  const { entry, municipality } = await findChronicle(
+    deps,
+    entryId,
+    municipalityId,
   );
+  return loadPublicData(deps, { municipality, year: entry.year, abortSignal });
+}
+
+function withNote(m: MaterialsForModel): string {
+  return m.note ? `${m.text}\n\n${m.note}` : m.text;
+}
+
+/**
+ * The prefix with the public data already downloaded (loadChroniclePublicData).
+ * The chronicle is read only now, so a long download leaves no stale text.
+ */
+export async function loadWritingContext(
+  deps: WritingContextDeps,
+  entryId: string,
+  municipalityId: string,
+  publicData: PublicData,
+): Promise<WritingContext> {
+  const { entry, municipality } = await findChronicle(
+    deps,
+    entryId,
+    municipalityId,
+  );
+
+  // Two thirds for what the user gave, a third for the website.
+  const budget = deps.budgetChars ?? MATERIALS_BUDGET_CHARS;
+  const materialsBudget = Math.round((budget * 2) / 3);
+  const [materialItems, websiteItems] = await Promise.all([
+    loadYearMaterials(deps, municipalityId, entry.year),
+    loadYearWebsite(deps, municipalityId, entry.year),
+  ]);
+  const materials = materialsForModel(materialItems, materialsBudget);
+  const website = materialsForModel(
+    websiteItems,
+    budget - materialsBudget,
+    "website extracts",
+  );
+  const notes = [materials.note, website.note].filter((n) => n !== null);
+
   return {
     entry,
     municipality,
@@ -69,12 +141,13 @@ export async function loadWritingContext(
         year: entry.year,
         styleText: municipality.chronicleStyleText,
       }),
-      materials: materials.note
-        ? `${materials.text}\n\n${materials.note}`
-        : materials.text,
+      materials: withNote(materials),
+      website: websiteItems.length > 0 ? withNote(website) : "",
       municipalityContext: municipality.context?.summary ?? null,
+      publicData: formatPublicData(publicData),
     },
-    materialsNote: materials.note,
+    materialsNote: notes.length > 0 ? notes.join("\n") : null,
+    failedSources: publicData.failed.map((f) => PUBLIC_SOURCE_LABELS[f.source]),
   };
 }
 

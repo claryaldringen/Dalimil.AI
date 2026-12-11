@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 import {
   MATERIAL_ITEM_MAX_CHARS,
+  MATERIAL_ORIGINS,
   MIN_ITEM_CHARS,
+  WEBSITE_ORIGINS,
   formatMaterialItem,
   isMaterialOfYear,
   loadYearMaterials,
+  loadYearWebsite,
   materialsForModel,
   paginateMaterials,
 } from "../materials";
@@ -20,7 +23,7 @@ function item(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
     content: "Obsah podkladu.",
     type: "event",
     category: "kultura",
-    sourceType: "crawl",
+    sourceType: "upload",
     sourceId: null,
     sourceUrl: null,
     contentHash: null,
@@ -120,13 +123,28 @@ describe("loadYearMaterials", () => {
     const items = [
       item({ id: "y2024", date: new Date(2024, 5, 1) }),
       item({ id: "y2026", date: new Date(2026, 8, 29) }),
-      item({ id: "undated", sourceType: "crawl" }),
+      item({ id: "undated", sourceType: "upload" }),
       item({ id: "other", municipalityId: "m2", date: new Date(2024, 0, 1) }),
     ];
     const ids = (await loadYearMaterials(repo(items), "m1", 2024)).map(
       (i) => i.id,
     );
     expect(ids).toEqual(["y2024"]);
+  });
+
+  it("loads only what the user gave, not the website or public data", async () => {
+    const date = new Date(2024, 5, 1);
+    const items = [
+      ...MATERIAL_ORIGINS.map((sourceType) =>
+        item({ id: sourceType, sourceType, date }),
+      ),
+      item({ id: "crawl", sourceType: "crawl", date }),
+      item({ id: "api", sourceType: "api", date }),
+    ];
+    const ids = (await loadYearMaterials(repo(items), "m1", 2024)).map(
+      (i) => i.id,
+    );
+    expect(ids).toEqual(["upload", "external", "manual", "question", "web"]);
   });
 
   it("orders by date with undated items last", async () => {
@@ -139,6 +157,24 @@ describe("loadYearMaterials", () => {
       (i) => i.id,
     );
     expect(ids).toEqual(["january", "march", "undated"]);
+  });
+});
+
+describe("loadYearWebsite", () => {
+  it("loads the website's items of the year only", async () => {
+    const items = [
+      item({ id: "page", sourceType: "crawl", date: new Date(2024, 2, 1) }),
+      item({ id: "read", sourceType: "crawl", metadata: { year: 2024 } }),
+      item({ id: "old", sourceType: "crawl", date: new Date(2019, 2, 1) }),
+      item({ id: "undated", sourceType: "crawl" }),
+      item({ id: "upload", sourceType: "upload", date: new Date(2024, 2, 1) }),
+      item({ id: "api", sourceType: "api", date: new Date(2024, 2, 1) }),
+    ];
+    const ids = (await loadYearWebsite(repo(items), "m1", 2024)).map(
+      (i) => i.id,
+    );
+    expect(WEBSITE_ORIGINS).toEqual(["crawl"]);
+    expect(ids).toEqual(["page", "read"]);
   });
 });
 
@@ -283,7 +319,16 @@ describe("materialsForModel", () => {
       1_000_000,
     );
     expect(m.shortened).toBe(1);
-    expect(m.note).toContain("1 of 1");
+    expect(m.note).toContain("1 of 1 materials");
+  });
+
+  it("names what was shortened", () => {
+    const m = materialsForModel(
+      [sized("long", MATERIAL_ITEM_MAX_CHARS + 1000)],
+      1_000_000,
+      "website extracts",
+    );
+    expect(m.note).toMatch(/^Note: 1 of 1 website extracts were shortened/);
   });
 
   it("says so when there are no materials", () => {

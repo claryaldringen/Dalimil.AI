@@ -5,11 +5,21 @@ import {
 } from "@/infrastructure/ai/prompts/chronicle-workflow";
 import { describeTemplate } from "@/application/chronicle/template";
 import { CHAT_TOOL_LABELS } from "@/lib/chronicle-chat";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { UIMessageStreamWriter } from "ai";
 import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
+import { clearPublicDataCache } from "@/application/public-data/load-public-data";
+import { fakePublicDataDeps } from "@/application/public-data/__tests__/fake-public-data";
 import { buildChronicleChatTools } from "../chronicle-chat-tools";
+
+vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
+  fetchByTitle: vi.fn(async () => null),
+}));
+
+beforeEach(() => {
+  clearPublicDataCache();
+});
 
 const fetchPublicSources = vi.hoisted(() => vi.fn());
 vi.mock(
@@ -103,6 +113,7 @@ function setup(
     writingModelId: "anthropic:claude-sonnet-5-5",
     municipalityName: "Testov",
     container: {
+      ...fakePublicDataDeps(),
       chronicleEntryRepository,
       aiService,
       municipalityRepository,
@@ -122,7 +133,7 @@ const MATERIAL = {
   content: null,
   type: "fact",
   category: "national",
-  sourceType: "api",
+  sourceType: "web",
   sourceId: null,
   sourceUrl: null,
   contentHash: null,
@@ -658,13 +669,16 @@ describe("getSources tool", () => {
       date: new Date(2025, 3, 1),
     });
     const { tools } = setup(INITIAL, undefined, [
-      item("a", "crawl"),
-      item("b", "crawl"),
-      item("c", "api"),
+      item("a", "upload"),
+      item("b", "upload"),
+      item("c", "manual"),
     ]);
     expect(await tools.getSources.execute!({}, callOptions)).toMatchObject({
       ok: true,
-      materials: { total: 3, byOrigin: { "web obce": 2, "veřejná data": 1 } },
+      materials: {
+        total: 3,
+        byOrigin: { "nahraný soubor": 2, "od uživatele": 1 },
+      },
     });
   });
 });
@@ -677,7 +691,7 @@ describe("searchMaterials tool", () => {
       content: null,
       type: "fact",
       category,
-      sourceType: "api",
+      sourceType: "web",
       sourceUrl: "https://cs.wikipedia.org/wiki/2025",
       metadata: {},
       tags: ["wikipedie"],
@@ -719,7 +733,7 @@ describe("searchMaterials tool", () => {
       content: null,
       type: "event",
       category: null,
-      sourceType: "crawl",
+      sourceType: "web",
       sourceUrl: "https://obec.cz/dotace/",
       metadata: {},
       tags: [],
@@ -741,7 +755,7 @@ describe("searchMaterials tool", () => {
         {
           title: "Dětské hřiště v tábořišti",
           date: "2025-06-01",
-          source: "web obce – obec.cz/dotace/",
+          source: "z internetu – obec.cz/dotace/",
         },
       ],
     });

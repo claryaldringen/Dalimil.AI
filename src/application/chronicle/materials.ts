@@ -6,12 +6,17 @@ import type { KnowledgeItemRepository } from "@/domain/repositories";
  * sorted into chapters or dropped – the model gets everything and is told
  * what to write (see docs/plans/2026-12-08-chronicle-workflow-design.md).
  * The year's materials are only the items of that year
- * (docs/plans/2026-12-10-materials-as-chronicler-notes-design.md).
+ * (docs/plans/2026-12-10-materials-as-chronicler-notes-design.md) that the
+ * user gave; the municipality's website is a cache kept apart, and public
+ * data is never stored (docs/plans/2026-12-10-public-data-at-write-time-design.md).
  */
 
 export const MATERIAL_ITEM_MAX_CHARS = 6_000;
 export const MATERIALS_PAGE_CHARS = 40_000;
-/** All materials for one model call: ~80k tokens, room left for the rest. */
+/**
+ * What the user gave and the website's extracts for one model call: ~80k
+ * tokens, room left for the rest (the writing context splits it).
+ */
 export const MATERIALS_BUDGET_CHARS = 240_000;
 /** Shortest content an item is cut to when the materials do not fit. */
 export const MIN_ITEM_CHARS = 300;
@@ -29,6 +34,18 @@ export const ORIGIN_LABELS: Record<KnowledgeSourceType, string> = {
 /** Origins of the user's own facts: they count for every year. */
 const USER_ORIGINS: KnowledgeSourceType[] = ["manual", "question"];
 
+/** Origins of what the user gave: the materials (podklady). */
+export const MATERIAL_ORIGINS: readonly KnowledgeSourceType[] = [
+  "upload",
+  "external",
+  "manual",
+  "question",
+  "web",
+];
+
+/** Origins of the municipality's website: a cache the writer gets. */
+export const WEBSITE_ORIGINS: readonly KnowledgeSourceType[] = ["crawl"];
+
 /**
  * Whether an item belongs to a chronicle year: dated within it (a range
  * reaching into it counts), read for it (`metadata.year`), or one of the
@@ -45,24 +62,45 @@ export function isMaterialOfYear(
   return item.metadata?.year === year || USER_ORIGINS.includes(item.sourceType);
 }
 
-export async function loadYearMaterials(
-  deps: {
-    knowledgeItemRepository: Pick<
-      KnowledgeItemRepository,
-      "findByMunicipality"
-    >;
-  },
+interface YearItemsDeps {
+  knowledgeItemRepository: Pick<KnowledgeItemRepository, "findByMunicipality">;
+}
+
+/** The year's items of the given origins, by date, undated last. */
+async function loadYearItems(
+  deps: YearItemsDeps,
   municipalityId: string,
   year: number,
+  origins: readonly KnowledgeSourceType[],
 ): Promise<KnowledgeItem[]> {
   const items = (
     await deps.knowledgeItemRepository.findByMunicipality(municipalityId)
-  ).filter((item) => isMaterialOfYear(item, year));
-  return [...items].sort((a, b) => {
+  ).filter(
+    (item) => origins.includes(item.sourceType) && isMaterialOfYear(item, year),
+  );
+  return items.sort((a, b) => {
     if (!a.date) return b.date ? 1 : 0;
     if (!b.date) return -1;
     return a.date.getTime() - b.date.getTime();
   });
+}
+
+/** What the user gave for the year (MATERIAL_ORIGINS). */
+export function loadYearMaterials(
+  deps: YearItemsDeps,
+  municipalityId: string,
+  year: number,
+): Promise<KnowledgeItem[]> {
+  return loadYearItems(deps, municipalityId, year, MATERIAL_ORIGINS);
+}
+
+/** The municipality website's extracts for the year (WEBSITE_ORIGINS). */
+export function loadYearWebsite(
+  deps: YearItemsDeps,
+  municipalityId: string,
+  year: number,
+): Promise<KnowledgeItem[]> {
+  return loadYearItems(deps, municipalityId, year, WEBSITE_ORIGINS);
 }
 
 function formatDate(date: Date | null): string {
@@ -133,11 +171,13 @@ function joinItems(items: KnowledgeItem[], cap: number): string {
 /**
  * Every material of the year in one text within `budgetChars`. When they do
  * not fit, each item's content is cut to the largest common length that fits
- * (never below MIN_ITEM_CHARS); no item is ever left out.
+ * (never below MIN_ITEM_CHARS); no item is ever left out. `what` names the
+ * items in the note.
  */
 export function materialsForModel(
   items: KnowledgeItem[],
   budgetChars = MATERIALS_BUDGET_CHARS,
+  what = "materials",
 ): MaterialsForModel {
   if (items.length === 0) {
     return {
@@ -173,7 +213,7 @@ export function materialsForModel(
     itemLimit,
     note:
       shortened > 0
-        ? `Note: ${shortened} of ${items.length} materials were shortened to ${itemLimit} characters (marked "[zkráceno]"). Do not guess what was cut.`
+        ? `Note: ${shortened} of ${items.length} ${what} were shortened to ${itemLimit} characters (marked "[zkráceno]"). Do not guess what was cut.`
         : null,
   };
 }
