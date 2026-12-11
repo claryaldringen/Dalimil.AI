@@ -6,6 +6,7 @@ import type {
 } from "@/domain/repositories";
 import type { WritingPrefix } from "@/domain/services/ai-service";
 import { NotFoundError } from "@/domain/errors";
+import type { ActivityItem } from "@/lib/activity";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { listSections } from "@/lib/markdown-sections";
 import { buildChronicleGuide } from "@/infrastructure/ai/prompts/chronicle-guide";
@@ -75,7 +76,8 @@ async function findChronicle(
 
 /**
  * Downloads the chronicle year's public data for the writing context. Only
- * the caller's abort rejects; a source that fails is in `failed`.
+ * the caller's abort rejects; a source that fails is in `failed`. `report`
+ * shows each source as it is read.
  */
 export async function loadChroniclePublicData(
   deps: Pick<
@@ -83,16 +85,24 @@ export async function loadChroniclePublicData(
     "chronicleEntryRepository" | "municipalityRepository"
   > &
     LoadPublicDataDeps,
-  entryId: string,
-  municipalityId: string,
-  abortSignal?: AbortSignal,
+  input: {
+    entryId: string;
+    municipalityId: string;
+    abortSignal?: AbortSignal;
+    report?: (item: ActivityItem) => void;
+  },
 ): Promise<PublicData> {
   const { entry, municipality } = await findChronicle(
     deps,
-    entryId,
-    municipalityId,
+    input.entryId,
+    input.municipalityId,
   );
-  return loadPublicData(deps, { municipality, year: entry.year, abortSignal });
+  return loadPublicData(deps, {
+    municipality,
+    year: entry.year,
+    abortSignal: input.abortSignal,
+    report: input.report,
+  });
 }
 
 function withNote(m: MaterialsForModel): string {

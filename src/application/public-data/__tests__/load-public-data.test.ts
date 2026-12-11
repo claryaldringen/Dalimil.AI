@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Municipality } from "@/domain/entities";
+import type { ActivityItem } from "@/lib/activity";
 import { PUBLIC_SOURCES } from "../types";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
@@ -276,6 +277,70 @@ describe("loadPublicData", () => {
     const data = await loadPublicData(deps, { municipality, year: 2024 });
     expect(fetchPosts).toHaveBeenCalledTimes(3);
     expect(data.failed).toEqual([]);
+  });
+
+  it("reports each source as it is read, with its page", async () => {
+    const { deps, fetchPosts } = makeDeps();
+    fetchPosts.mockRejectedValue(new Error("Munipolis je nedostupný"));
+    const reported: ActivityItem[] = [];
+    await loadPublicData(deps, {
+      municipality: { ...municipality, ico: null } as Municipality,
+      year: 2024,
+      report: (item) => reported.push(item),
+    });
+    const of = (label: string) => reported.filter((i) => i.label === label);
+    expect(of("Události v ČR a ve světě (Wikipedie)")).toEqual([
+      {
+        label: "Události v ČR a ve světě (Wikipedie)",
+        href: "https://cs.wikipedia.org/wiki/2024",
+        state: "running",
+      },
+      {
+        label: "Události v ČR a ve světě (Wikipedie)",
+        href: "https://cs.wikipedia.org/wiki/2024",
+        state: "done",
+        note: "1 položka",
+      },
+    ]);
+    expect(of("Hlášení obce (Munipolis)")).toEqual([
+      {
+        label: "Hlášení obce (Munipolis)",
+        href: "https://kaliste.munipolis.cz",
+        state: "running",
+      },
+      {
+        label: "Hlášení obce (Munipolis)",
+        href: "https://kaliste.munipolis.cz",
+        state: "failed",
+        note: "Munipolis je nedostupný",
+      },
+    ]);
+    // A source that does not apply is not read, so not shown.
+    expect(of("Rozpočet obce (Monitor státní pokladny)")).toEqual([]);
+  });
+
+  it("reports a source from the cache as done straight away", async () => {
+    const { deps } = makeDeps();
+    await loadPublicData(deps, { municipality, year: 2024 });
+    const reported: ActivityItem[] = [];
+    await loadPublicData(deps, {
+      municipality,
+      year: 2024,
+      report: (item) => reported.push(item),
+    });
+    expect(
+      reported.filter(
+        (i) => i.label === "Události v ČR a ve světě (Wikipedie)",
+      ),
+    ).toEqual([
+      {
+        label: "Události v ČR a ve světě (Wikipedie)",
+        href: "https://cs.wikipedia.org/wiki/2024",
+        state: "done",
+        note: "1 položka",
+      },
+    ]);
+    expect(reported.some((i) => i.state === "running")).toBe(false);
   });
 
   it("rejects with the abort reason", async () => {

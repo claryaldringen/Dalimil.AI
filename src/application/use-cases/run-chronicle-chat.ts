@@ -25,15 +25,15 @@ import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message"
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
 import {
-  findMissingPublicSources,
-  PUBLIC_SOURCE_LABELS,
-} from "@/application/use-cases/chronicle-sources";
+  lacksMunicipalityCode,
+  publicSourcesFor,
+} from "@/application/public-data/load-public-data";
 import {
   createTurnRegistry,
   TurnInProgressError,
 } from "@/application/chat/running-turns";
 import { NotFoundError } from "@/domain/errors";
-import type { ChronicleEntry } from "@/domain/entities";
+import type { ChronicleEntry, Municipality } from "@/domain/entities";
 
 const MAX_AGENT_STEPS = 12;
 
@@ -77,25 +77,16 @@ function missingIds(
 const chronicleTurns = createTurnRegistry();
 
 /**
- * The public data sources the year has nothing from yet, by their labels;
- * an error only costs the hint.
+ * The public sources the writer cannot get until the municipality has its IČO
+ * or ČSÚ code, as "label: reason".
  */
-async function missingPublicDataLabels(
-  container: Container,
-  municipalityId: string,
+function unavailablePublicData(
+  municipality: Municipality,
   year: number,
-): Promise<string[]> {
-  try {
-    const missing = await findMissingPublicSources(
-      container,
-      municipalityId,
-      year,
-    );
-    return missing.map((source) => PUBLIC_SOURCE_LABELS[source]);
-  } catch (e) {
-    console.error("[chronicle-chat] missing public data unknown", e);
-    return [];
-  }
+): string[] {
+  return publicSourcesFor(municipality, year)
+    .filter((s) => !s.applies && lacksMunicipalityCode(s))
+    .map((s) => `${s.label}: ${s.reason}`);
 }
 
 /** Whether Dalimil is answering in this chronicle's conversation now. */
@@ -148,11 +139,6 @@ async function startChronicleTurn(
   );
 
   const styleReference = municipality.chronicleStyleText ?? undefined;
-  const missingPublicData = await missingPublicDataLabels(
-    container,
-    municipalityId,
-    entry.year,
-  );
   const system = buildChronicleChatSystemPrompt({
     municipalityName: municipality.name,
     year: entry.year,
@@ -164,7 +150,7 @@ async function startChronicleTurn(
     ),
     municipalitySummary: municipality.context?.summary ?? null,
     websiteUrl: municipality.websiteUrl ?? null,
-    missingPublicData,
+    unavailablePublicData: unavailablePublicData(municipality, entry.year),
   });
   const modelId = CHAT_MODEL_ID;
   const describeUploads = createUploadDescriber(container, municipalityId);

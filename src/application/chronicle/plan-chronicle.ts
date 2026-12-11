@@ -1,4 +1,5 @@
 import type { AiService, ChroniclePlan } from "@/domain/services/ai-service";
+import type { ActivityItem } from "@/lib/activity";
 import type { LoadPublicDataDeps } from "../public-data/load-public-data";
 import {
   loadChroniclePublicData,
@@ -17,16 +18,17 @@ import {
 export async function planChronicle(
   deps: WritingContextDeps &
     LoadPublicDataDeps & { aiService: Pick<AiService, "planChronicle"> },
-  input: { entryId: string; municipalityId: string; abortSignal?: AbortSignal },
+  input: {
+    entryId: string;
+    municipalityId: string;
+    abortSignal?: AbortSignal;
+    /** Shows the public sources as they are read. */
+    report?: (item: ActivityItem) => void;
+  },
 ): Promise<
   ChroniclePlan & { materialsNote: string | null; failedSources: string[] }
 > {
-  const publicData = await loadChroniclePublicData(
-    deps,
-    input.entryId,
-    input.municipalityId,
-    input.abortSignal,
-  );
+  const publicData = await loadChroniclePublicData(deps, input);
   const ctx = await loadWritingContext(
     deps,
     input.entryId,

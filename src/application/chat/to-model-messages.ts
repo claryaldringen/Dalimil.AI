@@ -26,7 +26,7 @@ type AnyPart = { type: string; data?: unknown };
 const KICKOFF_TEXT =
   "[The user has just opened Dalimil. Greet them and begin.]";
 const CHRONICLE_CREATED_TEXT =
-  "[The chronicle has just been created. Start it: gather the sources that make sense for the year – public data, the municipality's website and its documents, whatever fits – then say what you know and what not, and go on.]";
+  "[The chronicle has just been created. Start it: read the municipality's website and this year's documents on it, then say what you know about the year and what not, and go on.]";
 const WEBSITE_READ_TEXT =
   "[The municipality's website has now been read. Read this year's documents on it (readWebsiteDocuments), then say briefly what the website added (getSources).]";
 const UPLOADS_DONE_TEXT =

@@ -743,8 +743,10 @@ describe("writeChronicle review", () => {
     expect(entry.content).toBe("# A\n\nAA\n\n# B");
     expect(r).toMatchObject({ written: ["A"], aborted: true, reviews: [] });
     expect(reviewChapter).not.toHaveBeenCalled();
-    // No "Kontrola: A" left running in the chat.
-    expect(report).not.toHaveBeenCalled();
+    // No "Kontrola: A" left running in the chat (the public sources are shown).
+    expect(report).not.toHaveBeenCalledWith(
+      expect.objectContaining({ label: "Kontrola: A" }),
+    );
   });
 
   it("keeps writing when a review fails", async () => {

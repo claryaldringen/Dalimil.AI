@@ -248,11 +248,17 @@ describe("runChronicleChat", () => {
     // The conversation runs on Haiku; the text is written by the
     // municipality's writing model.
     expect(languageModel).toHaveBeenCalledWith("anthropic:claude-haiku-5-5");
-    // Dalimil knows which public data are still missing (no Wikipedia
-    // events among the materials here).
-    expect(JSON.stringify(model.doStreamCalls[0].prompt)).toContain(
-      "Public data not downloaded yet: Události v ČR a ve světě (Wikipedie)",
+    // Dalimil knows which public data the writer cannot get until the
+    // municipality has its codes (this one has no IČO and no ČSÚ code).
+    const firstPrompt = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(firstPrompt).toContain("Public data the writer cannot get:");
+    expect(firstPrompt).toContain(
+      "Rozpočet obce (Monitor státní pokladny): chybí IČO obce",
     );
+    expect(firstPrompt).toContain("Počet obyvatel (ČSÚ): chybí kód obce ČSÚ");
+    // Munipolis is not a code the municipality lacks.
+    expect(firstPrompt).not.toContain("obec nemá profil na Munipolis");
+    expect(firstPrompt).not.toContain("not downloaded yet");
     // Dalimil can search the internet: Anthropic runs the search itself.
     expect(model.doStreamCalls.at(-1)?.tools).toContainEqual(
       expect.objectContaining({

@@ -11,24 +11,21 @@ import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { clearPublicDataCache } from "@/application/public-data/load-public-data";
 import { fakePublicDataDeps } from "@/application/public-data/__tests__/fake-public-data";
-import { buildChronicleChatTools } from "../chronicle-chat-tools";
+import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
+import {
+  FAILED_SOURCES,
+  buildChronicleChatTools,
+} from "../chronicle-chat-tools";
 
 vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
-  fetchByTitle: vi.fn(async () => null),
+  fetchByTitle: vi.fn(),
 }));
 
 beforeEach(() => {
   clearPublicDataCache();
+  vi.mocked(fetchByTitle).mockReset();
+  vi.mocked(fetchByTitle).mockResolvedValue(null);
 });
-
-const fetchPublicSources = vi.hoisted(() => vi.fn());
-vi.mock(
-  "@/application/use-cases/chronicle-sources",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    fetchPublicSources,
-  }),
-);
 
 type ReviewResult = {
   fixes: { quote: string; replacement: string; reason: string }[];
@@ -78,6 +75,7 @@ function setup(
     delete: vi.fn(async () => {}),
   };
   Object.assign(aiService, {
+    planChronicle: vi.fn(async () => ({ extraChapters: [], missing: [] })),
     reviewChapter: vi.fn(
       async (): Promise<ReviewResult> => ({
         fixes: [],
@@ -104,6 +102,7 @@ function setup(
     onError: undefined,
   } as unknown as UIMessageStreamWriter<ChronicleUIMessage>;
 
+  const publicData = fakePublicDataDeps();
   const tools = buildChronicleChatTools({
     entryId: "e1",
     municipalityId: "m1",
@@ -113,7 +112,7 @@ function setup(
     writingModelId: "anthropic:claude-sonnet-5-5",
     municipalityName: "Testov",
     container: {
-      ...fakePublicDataDeps(),
+      ...publicData,
       chronicleEntryRepository,
       aiService,
       municipalityRepository,
@@ -121,7 +120,25 @@ function setup(
     } as unknown as Container,
     writer,
   });
-  return { entry, tools, written, aiService, municipalityRepository };
+  return {
+    entry,
+    tools,
+    written,
+    aiService,
+    municipalityRepository,
+    publicData,
+  };
+}
+
+/** No public service, Wikipedia included, was asked for anything. */
+function expectNoDownload(publicData: ReturnType<typeof fakePublicDataDeps>) {
+  expect(fetchByTitle).not.toHaveBeenCalled();
+  expect(publicData.chmuService.fetchDailyWeather).not.toHaveBeenCalled();
+  expect(publicData.budgetService.fetchBudgetsForIcos).not.toHaveBeenCalled();
+  expect(
+    publicData.populationService.fetchPopulationData,
+  ).not.toHaveBeenCalled();
+  expect(publicData.munipolisService.fetchPosts).not.toHaveBeenCalled();
 }
 
 const callOptions = { toolCallId: "t1", messages: [] };
@@ -177,6 +194,8 @@ describe("writeSection tool", () => {
       fixes: [],
       questions: [],
     });
+    // Every public source answered.
+    expect(result).not.toHaveProperty("failedSources");
     const chapterCalls = (
       aiService as unknown as {
         streamChapter: { mock: { calls: ChapterCall[] } };
@@ -275,7 +294,34 @@ describe("writeSection tool", () => {
     );
     expect(result).toMatchObject({ ok: false });
     expect(entry.content).toBe(INITIAL);
-    expect(written).toEqual([]);
+    expect(events(written)).toEqual([]);
+  });
+
+  it("says which public source did not answer", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { tools, publicData } = setup(
+      INITIAL,
+      Promise.resolve("# Úvod\n\nNový úvod."),
+    );
+    publicData.chmuService.fetchDailyWeather.mockRejectedValue(
+      new Error("ČHMÚ neodpovídá"),
+    );
+    const result = await tools.writeSection.execute!(
+      { heading: "Úvod", instructions: "Zkrať" },
+      callOptions,
+    );
+    warn.mockRestore();
+    expect(result).toMatchObject({
+      ok: true,
+      failedSources: ["Počasí (ČHMÚ)"],
+    });
+    // The user sees the sources being read too.
+    expect((result as { activity: unknown[] }).activity).toContainEqual({
+      label: "Počasí (ČHMÚ)",
+      href: "https://www.chmi.cz/",
+      state: "failed",
+      note: "ČHMÚ teď nevrací data",
+    });
   });
 });
 
@@ -478,6 +524,20 @@ describe("writeChronicle tool", () => {
     expect(modelOutput.value).toHaveProperty("reviews", [
       { chapter: "Úvod", reviewed: true, fixes: [], questions: [] },
     ]);
+    expect(modelOutput.value).not.toHaveProperty("failedSources");
+  });
+
+  it("writeChronicle shows the public sources it reads", async () => {
+    const { tools } = setup("# Úvod\n");
+    const result = (await tools.writeChronicle.execute!({}, callOptions)) as {
+      activity: unknown[];
+    };
+    expect(result.activity).toContainEqual({
+      label: "Počasí (ČHMÚ)",
+      href: "https://www.chmi.cz/",
+      state: "done",
+      note: "0 položek",
+    });
   });
 });
 
@@ -634,8 +694,31 @@ describe("guidance in the tools", () => {
     );
   });
 
-  it("downloads missing public data before planning or writing", () => {
-    expect(description("fetchPublicData")).toContain("not downloaded yet");
+  it("says what to tell when a public source does not answer", () => {
+    expect(FAILED_SOURCES).toContain("When `failedSources` is not empty");
+    expect(FAILED_SOURCES).toContain(
+      "never ask the user for what a public source gives",
+    );
+    for (const name of ["writeChronicle", "writeSection", "planChronicle"]) {
+      expect(description(name)).toContain(FAILED_SOURCES);
+    }
+  });
+
+  it("says the plan may take a few minutes, as it downloads public data", () => {
+    expect(description("planChronicle")).toContain(
+      "Takes up to a few minutes.",
+    );
+    expect(description("planChronicle")).not.toContain("up to a minute");
+  });
+
+  it("searches what the writer sees, public data included", () => {
+    expect(description("searchMaterials")).toContain(
+      "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget)",
+    );
+  });
+
+  it("does not offer to remove public data", () => {
+    expect(description("removeFacts")).not.toContain("public data");
   });
 
   it("reads the website's documents until none are left", () => {
@@ -657,21 +740,25 @@ describe("useChronicleContent tool", () => {
 });
 
 describe("getSources tool", () => {
-  it("counts the year's materials by origin", async () => {
-    const item = (id: string, sourceType: string) => ({
-      id,
-      title: id,
-      content: "obsah",
-      type: "event",
-      category: "kultura",
-      sourceType,
-      tags: [],
-      date: new Date(2025, 3, 1),
-    });
+  const item = (id: string, sourceType: string) => ({
+    id,
+    title: id,
+    content: "obsah",
+    type: "event",
+    category: "kultura",
+    sourceType,
+    tags: [],
+    metadata: {},
+    date: new Date(2025, 3, 1),
+  });
+
+  it("counts the user's materials by origin and the website apart", async () => {
     const { tools } = setup(INITIAL, undefined, [
       item("a", "upload"),
       item("b", "upload"),
       item("c", "manual"),
+      item("d", "crawl"),
+      item("e", "crawl"),
     ]);
     expect(await tools.getSources.execute!({}, callOptions)).toMatchObject({
       ok: true,
@@ -679,51 +766,152 @@ describe("getSources tool", () => {
         total: 3,
         byOrigin: { "nahraný soubor": 2, "od uživatele": 1 },
       },
+      website: { items: 2 },
     });
+  });
+
+  it("lists the public sources and why one does not apply, without downloading", async () => {
+    const { tools, publicData } = setup();
+    const result = (await tools.getSources.execute!({}, callOptions)) as {
+      publicData: { label: string; applies: boolean; reason?: string }[];
+    };
+    expect(result.publicData).toContainEqual({
+      label: "Rozpočet obce (Monitor státní pokladny)",
+      applies: false,
+      reason: "chybí IČO obce",
+    });
+    expect(result.publicData).toContainEqual({
+      label: "Počasí (ČHMÚ)",
+      applies: true,
+    });
+    expect(result).not.toHaveProperty("missingPublicSources");
+    expectNoDownload(publicData);
   });
 });
 
 describe("searchMaterials tool", () => {
-  it("lists the year's events in the Czech Republic", async () => {
-    const event = (title: string, category: string, date: Date) => ({
-      id: title,
-      title,
-      content: null,
-      type: "fact",
-      category,
-      sourceType: "web",
-      sourceUrl: "https://cs.wikipedia.org/wiki/2025",
-      metadata: {},
-      tags: ["wikipedie"],
-      date,
-    });
-    const { tools, written } = setup(INITIAL, undefined, [
-      event("Otevření dálnice", "national", new Date(2025, 11, 17)),
-      event("Volby do sněmovny", "national", new Date(2025, 9, 3)),
-      event("Volby v Německu", "world", new Date(2025, 1, 23)),
-      event("Povodeň", "national", new Date(2024, 8, 13)),
-    ]);
+  const WIKIPEDIA_2025 = {
+    url: "https://cs.wikipedia.org/wiki/2025",
+    extract: `== Události ==
+=== Česko ===
+3. října – Konaly se volby do Poslanecké sněmovny.
+=== Svět ===
+23. února – V Německu se konaly předčasné volby do Spolkového sněmu.
+20. ledna – Donald Trump se ujal úřadu prezidenta USA.
+== Narození ==`,
+  } as Awaited<ReturnType<typeof fetchByTitle>>;
+
+  it("lists the year's events in the world from Wikipedia", async () => {
+    vi.mocked(fetchByTitle).mockResolvedValue(WIKIPEDIA_2025);
+    const { tools, written } = setup();
     const result = await tools.searchMaterials.execute!(
-      { events: "czech-republic" },
+      { events: "world" },
       callOptions,
     );
     expect(result).toMatchObject({ ok: true, total: 2 });
     expect(
-      (result as { hits: { title: string }[] }).hits.map((h) => h.title),
-    ).toEqual(["Volby do sněmovny", "Otevření dálnice"]);
+      (result as { hits: { content: string; date: string }[] }).hits.map(
+        (h) => [h.date, h.content],
+      ),
+    ).toEqual([
+      ["2025-01-20", "Donald Trump se ujal úřadu prezidenta USA."],
+      [
+        "2025-02-23",
+        "V Německu se konaly předčasné volby do Spolkového sněmu.",
+      ],
+    ]);
     expect(written).toContainEqual(
       expect.objectContaining({
         type: "data-activity",
         data: {
           toolCallId: "t1",
           item: {
-            label: "Události roku v Česku",
+            label: "Události roku ve světě",
             state: "done",
             note: "2 položky",
           },
         },
       }),
     );
+  });
+
+  it("finds the budget among the public data", async () => {
+    const { tools, municipalityRepository, publicData } = setup();
+    municipalityRepository.findById.mockResolvedValue({
+      id: "m1",
+      name: "Testov",
+      ico: "00240001",
+      context: null,
+    });
+    publicData.budgetService.fetchBudgetsForIcos.mockResolvedValue(
+      new Map([
+        [
+          "00240001",
+          {
+            ico: "00240001",
+            year: 2025,
+            revenue: [{ nazev: "Daňové příjmy", skutecnost: 8_000_000 }],
+            expenditure: [{ nazev: "Silnice", skutecnost: 3_000_000 }],
+            totalRevenue: 12_000_000,
+            totalExpenditure: 11_000_000,
+            balance: 1_000_000,
+          },
+        ],
+      ]),
+    );
+    const result = (await tools.searchMaterials.execute!(
+      { query: "rozpočet" },
+      callOptions,
+    )) as { total: number; hits: { title: string; content: string }[] };
+    expect(publicData.budgetService.fetchBudgetsForIcos).toHaveBeenCalledWith(
+      ["00240001"],
+      2025,
+    );
+    expect(result.hits).toContainEqual(
+      expect.objectContaining({ title: "Rozpočet obce 2025 – souhrn" }),
+    );
+    expect(result.hits[0].content).toContain("Celkové příjmy");
+    expect(result.hits[0].content).toContain("Daňové příjmy");
+  });
+
+  it("searches the municipality's website too", async () => {
+    const { tools } = setup(INITIAL, undefined, [
+      {
+        id: "w1",
+        title: "Oprava hasičské zbrojnice",
+        content: null,
+        type: "event",
+        category: null,
+        sourceType: "crawl",
+        sourceUrl: "https://obec.cz/zpravy/",
+        metadata: {},
+        tags: [],
+        date: new Date(2025, 4, 1),
+      },
+    ]);
+    const result = await tools.searchMaterials.execute!(
+      { query: "zbrojnice" },
+      callOptions,
+    );
+    expect(result).toMatchObject({
+      total: 1,
+      hits: [{ title: "Oprava hasičské zbrojnice" }],
+    });
+  });
+
+  it("shows only the public sources it really downloads", async () => {
+    const { tools, written } = setup();
+    await tools.searchMaterials.execute!({ query: "pouť" }, callOptions);
+    const shown = () =>
+      (written as { type: string; data: { item: { label: string } } }[])
+        .filter((p) => p.type === "data-activity")
+        .map((p) => p.data.item.label);
+    expect(shown()).toContain("Počasí (ČHMÚ)");
+
+    written.length = 0;
+    await tools.searchMaterials.execute!({ query: "pouť" }, callOptions);
+    // From the cache: only the search itself.
+    expect(shown()).toEqual(["„pouť“"]);
   });
 
   it("finds the year's materials that mention the words", async () => {
@@ -775,6 +963,8 @@ describe("tool set", () => {
   it("offers no generateChronicle tool", () => {
     const { tools } = setup();
     expect(Object.keys(tools)).not.toContain("generateChronicle");
+    // Public data is loaded when the writer writes, never downloaded ahead.
+    expect(Object.keys(tools)).not.toContain("fetchPublicData");
     expect(Object.keys(tools)).toEqual(
       expect.arrayContaining([
         "useOlderChronicle",
@@ -799,66 +989,23 @@ describe("offerChoices tool", () => {
   });
 });
 
-describe("fetchPublicData tool", () => {
-  type Callbacks = {
-    onStart?: (r: { source: string; label: string; href?: string }) => void;
-    onDone?: (r: Record<string, unknown>) => void;
-  };
-  const weather = {
-    source: "weather",
-    label: "Počasí (ČHMÚ)",
-    href: "https://www.chmi.cz/",
-  };
-  const elections = {
-    source: "elections",
-    label: "Výsledky voleb (ČSÚ)",
-    href: "https://www.volby.cz/",
-  };
-
-  function fakeFetch() {
-    fetchPublicSources.mockReset();
-    fetchPublicSources.mockImplementation(
-      async (_deps: unknown, _input: unknown, cb: Callbacks = {}) => {
-        const results = [
-          { ...weather, ok: true, created: 12 },
-          { ...elections, ok: false, error: "Služba neodpovídá." },
-        ];
-        for (const r of results) {
-          cb.onStart?.({ source: r.source, label: r.label, href: r.href });
-          cb.onDone?.(r);
-        }
-        return results;
-      },
-    );
-  }
-
-  it("fetchPublicData reports each source with its page and the number of items", async () => {
-    fakeFetch();
+describe("planChronicle tool", () => {
+  it("shows the public sources it reads and keeps them from the model", async () => {
     const { tools, written } = setup();
-    const result = (await tools.fetchPublicData.execute!(
-      { sources: ["weather", "elections"] },
-      callOptions,
-    )) as { activity: unknown[] };
-
-    expect(result.activity).toEqual([
-      {
-        label: "Počasí (ČHMÚ)",
-        href: "https://www.chmi.cz/",
-        state: "done",
-        note: "12 položek",
-      },
-      {
-        label: "Výsledky voleb (ČSÚ)",
-        href: "https://www.volby.cz/",
-        state: "failed",
-        note: "Služba neodpovídá.",
-      },
-    ]);
-    const activity = (written as { type: string; data: unknown }[]).filter(
-      (p) => p.type === "data-activity",
-    );
-    expect(activity).toContainEqual(
+    const result = (await tools.planChronicle.execute!({}, callOptions)) as {
+      ok: boolean;
+      activity: unknown[];
+    };
+    expect(result.ok).toBe(true);
+    expect(result.activity).toContainEqual({
+      label: "Počasí (ČHMÚ)",
+      href: "https://www.chmi.cz/",
+      state: "done",
+      note: "0 položek",
+    });
+    expect(written).toContainEqual(
       expect.objectContaining({
+        type: "data-activity",
         transient: true,
         data: {
           toolCallId: "t1",
@@ -870,28 +1017,49 @@ describe("fetchPublicData tool", () => {
         },
       }),
     );
+    const modelOutput = tools.planChronicle.toModelOutput!({
+      toolCallId: "t1",
+      input: {},
+      output: result,
+    } as never) as { value: Record<string, unknown> };
+    expect(modelOutput.value).not.toHaveProperty("activity");
+    expect(modelOutput.value).toHaveProperty("extraChapters", []);
+    expect(modelOutput.value).not.toHaveProperty("failedSources");
   });
 
-  it("fetchPublicData waits for the municipality's data before fetching", async () => {
+  it("says which public source did not answer", async () => {
+    const { tools, publicData } = setup();
+    vi.mocked(fetchByTitle).mockRejectedValue(new Error("Wikipedie mlčí"));
+    publicData.chmuService.fetchDailyWeather.mockResolvedValue([]);
+    const result = await tools.planChronicle.execute!({}, callOptions);
+    expect(result).toMatchObject({
+      ok: true,
+      failedSources: ["Události v ČR a ve světě (Wikipedie)"],
+    });
+  });
+
+  it("waits for the municipality's data before planning", async () => {
     vi.useFakeTimers();
     try {
-      fakeFetch();
-      const { tools, municipalityRepository } = setup();
+      const { tools, municipalityRepository, aiService } = setup();
+      const planned = (aiService as { planChronicle: ReturnType<typeof vi.fn> })
+        .planChronicle;
       municipalityRepository.findById
         .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: "fetching" })
         .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: null });
 
-      const pending = tools.fetchPublicData.execute!(
-        { sources: ["weather"] },
+      const pending = tools.planChronicle.execute!(
+        {},
         callOptions,
       ) as unknown as Promise<{ activity: { label: string; state: string }[] }>;
       await vi.advanceTimersByTimeAsync(0);
-      expect(fetchPublicSources).not.toHaveBeenCalled();
+      expect(planned).not.toHaveBeenCalled();
+      expect(fetchByTitle).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(2000);
       const result = await pending;
 
-      expect(fetchPublicSources).toHaveBeenCalledTimes(1);
+      expect(planned).toHaveBeenCalledTimes(1);
       expect(result.activity[0]).toEqual({
         label: "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)",
         state: "done",

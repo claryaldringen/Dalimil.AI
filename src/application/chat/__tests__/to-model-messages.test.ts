@@ -94,7 +94,11 @@ describe("toModelMessages", () => {
     });
     const text = JSON.stringify(result);
     expect(text).toContain("[The chronicle has just been created.");
-    expect(text).toContain("gather the sources that make sense for the year");
+    expect(text).toContain(
+      "read the municipality's website and this year's documents on it",
+    );
+    // Public data is loaded when the writer writes, not gathered ahead.
+    expect(text).not.toContain("public data");
   });
 
   it("tells Dalimil what to do once the website has been read", async () => {

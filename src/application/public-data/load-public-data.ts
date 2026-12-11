@@ -12,8 +12,10 @@ import type {
   MunipolisService,
   PopulationService,
 } from "@/domain/services";
+import { czechPlural, type ActivityItem } from "@/lib/activity";
 import { formatMaterialItem } from "../chronicle/materials";
 import { shortError } from "./short-error";
+import { sourceHref } from "./source-href";
 import { readBudget } from "../use-cases/chronicle-sources";
 import {
   hasElectionsIn,
@@ -36,6 +38,8 @@ export const PUBLIC_SOURCE_TIMEOUT_MS = 45_000;
 export const WEATHER_TIMEOUT_MS = 150_000;
 /** Munipolis only serves its latest posts. */
 const MUNIPOLIS_YEARS = 2;
+const NO_ICO = "chybí IČO obce";
+const NO_CSU_CODE = "chybí kód obce ČSÚ";
 
 export interface PublicSourceStatus {
   source: PublicSource;
@@ -68,12 +72,12 @@ export function publicSourcesFor(
   const reasonNot = (source: PublicSource): string | undefined => {
     switch (source) {
       case "budget":
-        return m.ico ? undefined : "chybí IČO obce";
+        return m.ico ? undefined : NO_ICO;
       case "population":
-        return m.cisObce ? undefined : "chybí kód obce ČSÚ";
+        return m.cisObce ? undefined : NO_CSU_CODE;
       case "elections":
         if (!hasElectionsIn(year)) return `v roce ${year} nebyly volby`;
-        return m.cisObce && m.nutsOkres ? undefined : "chybí kód obce ČSÚ";
+        return m.cisObce && m.nutsOkres ? undefined : NO_CSU_CODE;
       case "munipolis":
         if (!m.munipolisSlug) return "obec nemá profil na Munipolis";
         return Math.abs(year - now.getFullYear()) <= MUNIPOLIS_YEARS
@@ -92,6 +96,14 @@ export function publicSourcesFor(
       ...(reason !== undefined && { reason }),
     };
   });
+}
+
+/**
+ * A source that does not apply only because the municipality lacks its IČO or
+ * ČSÚ code – something its data can still get.
+ */
+export function lacksMunicipalityCode(status: PublicSourceStatus): boolean {
+  return status.reason === NO_ICO || status.reason === NO_CSU_CODE;
 }
 
 const cache = new Map<string, { at: number; entries: PublicDataEntry[] }>();
@@ -163,9 +175,15 @@ async function readWithRetry(
   }
 }
 
+function entriesNote(n: number): string {
+  return czechPlural(n, "položka", "položky", "položek");
+}
+
 /**
  * The municipality's public data for the year. A source that fails (after one
  * retry) or times out lands in `failed`; only the caller's abort rejects.
+ * `report` follows each applicable source with its page: running while it is
+ * read, then done or failed; one from the cache is done straight away.
  */
 export async function loadPublicData(
   deps: LoadPublicDataDeps,
@@ -173,9 +191,10 @@ export async function loadPublicData(
     municipality: Municipality;
     year: number;
     abortSignal?: AbortSignal;
+    report?: (item: ActivityItem) => void;
   },
 ): Promise<PublicData> {
-  const { municipality, year, abortSignal } = input;
+  const { municipality, year, abortSignal, report } = input;
   if (abortSignal?.aborted) throw abortSignal.reason;
 
   const statuses = publicSourcesFor(municipality, year);
@@ -192,11 +211,19 @@ export async function loadPublicData(
     | { status: PublicSourceStatus; error: string };
   const outcomes: Outcome[] = await Promise.all(
     applicable.map(async (status) => {
+      const href = sourceHref(status.source, year, municipality);
+      const shown = { label: status.label, ...(href && { href }) };
       const key = `${status.source}:${municipality.id}:${year}`;
       const hit = cache.get(key);
       if (hit && Date.now() - hit.at < PUBLIC_DATA_CACHE_MS) {
+        report?.({
+          ...shown,
+          state: "done",
+          note: entriesNote(hit.entries.length),
+        });
         return { status, entries: hit.entries };
       }
+      report?.({ ...shown, state: "running" });
       try {
         const entries = await readWithRetry(
           () => readSource(deps, status.source, municipality, year),
@@ -206,13 +233,17 @@ export async function loadPublicData(
           abortSignal,
         );
         cache.set(key, { at: Date.now(), entries });
+        report?.({
+          ...shown,
+          state: "done",
+          note: entriesNote(entries.length),
+        });
         return { status, entries };
       } catch (e) {
         if (abortSignal?.aborted) throw abortSignal.reason;
-        return {
-          status,
-          error: shortError("[loadPublicData]", status.source, e),
-        };
+        const error = shortError("[loadPublicData]", status.source, e);
+        report?.({ ...shown, state: "failed", note: error });
+        return { status, error };
       }
     }),
   );

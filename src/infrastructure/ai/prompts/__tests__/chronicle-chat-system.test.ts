@@ -107,13 +107,22 @@ describe("buildChronicleChatSystemPrompt", () => {
     expect(app).toContain("keep its chapters and style");
   });
 
-  it("names the public data not downloaded yet", () => {
+  it("names the public data the writer cannot get, and why", () => {
     const app = prompt({
-      missingPublicData: ["Události v ČR a ve světě (Wikipedie)"],
+      unavailablePublicData: [
+        "Rozpočet obce (Monitor státní pokladny): chybí IČO obce",
+      ],
     });
     expect(app).toContain(
-      "Public data not downloaded yet: Události v ČR a ve světě (Wikipedie).",
+      "Public data the writer cannot get: Rozpočet obce (Monitor státní pokladny): chybí IČO obce",
     );
+    expect(app).not.toContain("not downloaded yet");
+  });
+
+  it("says nothing about public data when the writer gets all of it", () => {
+    const app = prompt({ unavailablePublicData: [] });
+    expect(app).not.toContain("Public data the writer cannot get");
+    expect(prompt()).not.toContain("Public data the writer cannot get");
   });
 
   it("names the municipality's website, or says there is none", () => {

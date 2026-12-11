@@ -27,6 +27,7 @@ import { fetchPopulationBulk } from "./fetch-population";
 import { fetchMunipolis } from "./fetch-munipolis";
 import { PUBLIC_SOURCES, PUBLIC_SOURCE_LABELS } from "../public-data/types";
 import { shortError } from "../public-data/short-error";
+import { sourceHref } from "../public-data/source-href";
 import type { PublicDataEntry, PublicSource } from "../public-data/types";
 
 export { PUBLIC_SOURCES, PUBLIC_SOURCE_LABELS };
@@ -51,33 +52,6 @@ export interface FetchResult {
   ok: boolean;
   created?: number;
   error?: string;
-}
-
-/** The public page of a source, as far as the municipality tells it. */
-export function sourceHref(
-  source: PublicSource,
-  year: number,
-  municipality: { ico?: string | null; munipolisSlug?: string | null } | null,
-): string | undefined {
-  switch (source) {
-    case "wikipedia":
-      // The year's article that fetchWikipediaEvents reads.
-      return `https://cs.wikipedia.org/wiki/${year}`;
-    case "weather":
-      return "https://www.chmi.cz/";
-    case "elections":
-      return "https://www.volby.cz/";
-    case "budget":
-      return municipality?.ico
-        ? `https://monitor.statnipokladna.gov.cz/ucetni-jednotka/${municipality.ico}/`
-        : "https://monitor.statnipokladna.gov.cz/";
-    case "population":
-      return "https://csu.gov.cz/produkty/pohyb-obyvatel";
-    case "munipolis":
-      return municipality?.munipolisSlug
-        ? `https://${municipality.munipolisSlug}.munipolis.cz`
-        : undefined;
-  }
 }
 
 /**

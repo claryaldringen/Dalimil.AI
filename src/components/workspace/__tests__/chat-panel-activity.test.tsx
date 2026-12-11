@@ -25,13 +25,15 @@ describe("ChatPanel activity", () => {
         role: "assistant",
         parts: [
           {
-            type: "tool-fetchPublicData",
+            type: "tool-planChronicle",
             toolCallId: "t1",
             state: "output-available",
             input: {},
             output: {
               ok: true,
-              results: [],
+              extraChapters: [],
+              missing: [],
+              failedSources: ["Výsledky voleb (ČSÚ)"],
               activity: [
                 {
                   label: "Počasí (ČHMÚ)",
@@ -48,7 +50,10 @@ describe("ChatPanel activity", () => {
               ],
             },
           } as unknown as UIMessage["parts"][number],
-          { type: "text", text: "Mám počasí, volby se nepovedly." },
+          {
+            type: "text",
+            text: "Navrhuji kapitoly, výsledky voleb teď chybí.",
+          },
         ],
       },
     ];
@@ -58,15 +63,15 @@ describe("ChatPanel activity", () => {
         initialMessages={messages}
         uploadsEnabled={false}
         toolLabels={{
-          fetchPublicData: {
-            running: "Stahuji veřejná data…",
-            done: "Veřejná data stažena",
+          planChronicle: {
+            running: "Promýšlím kapitoly na tento rok…",
+            done: "Návrh kapitol hotový",
           },
         }}
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: /Veřejná data stažena – 2 zdroje/,
+      name: /Návrh kapitol hotový – 2 zdroje/,
     });
     fireEvent.click(toggle);
     expect(screen.getByRole("link", { name: "Počasí (ČHMÚ)" })).toHaveAttribute(

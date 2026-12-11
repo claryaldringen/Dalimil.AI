@@ -46,7 +46,7 @@ export interface WriteChronicleInput {
   /** The user's wishes, in Czech. */
   instructions?: string;
   abortSignal: AbortSignal;
-  /** Shows the reviews of the chapters in the chat. */
+  /** Shows the public sources being read and the chapters' reviews in the chat. */
   report?: (item: ActivityItem) => void;
 }
 
@@ -134,12 +134,7 @@ export async function writeChronicle(
 
   let publicData: PublicData;
   try {
-    publicData = await loadChroniclePublicData(
-      deps,
-      input.entryId,
-      input.municipalityId,
-      input.abortSignal,
-    );
+    publicData = await loadChroniclePublicData(deps, input);
   } catch (e) {
     // Aborted while downloading: nothing is written or reviewed.
     if (input.abortSignal.aborted) return finish();

@@ -7,6 +7,9 @@
 import { tool, type UIMessageStreamWriter } from "ai";
 import { z } from "zod";
 import type { Container } from "@/container";
+import type { KnowledgeItem, Municipality } from "@/domain/entities";
+import { NotFoundError } from "@/domain/errors";
+import type { ActivityItem } from "@/lib/activity";
 import type { ChronicleEvent, ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { offerChoicesInputSchema } from "@/lib/chat-parts";
 import {
@@ -14,17 +17,17 @@ import {
   listSections,
   replaceSection,
 } from "@/lib/markdown-sections";
-import {
-  PUBLIC_SOURCES,
-  PUBLIC_SOURCE_LABELS,
-  fetchPublicSources,
-  findMissingPublicSources,
-} from "@/application/use-cases/chronicle-sources";
 import { applyOutline, outlineInputSchema } from "@/lib/chronicle-outline";
 import {
   ORIGIN_LABELS,
   loadYearMaterials,
+  loadYearWebsite,
 } from "@/application/chronicle/materials";
+import {
+  loadPublicData,
+  publicDataAsItems,
+  publicSourcesFor,
+} from "@/application/public-data/load-public-data";
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { draftSection } from "@/application/chronicle/write-section";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
@@ -53,10 +56,7 @@ import {
   createExtractFromUrlTool,
   createSaveKnowledgeItemsTool,
 } from "@/infrastructure/ai/agent-tools";
-import {
-  buildLegacyToolContext,
-  buildSourcesDeps,
-} from "@/application/chronicle/tool-deps";
+import { buildLegacyToolContext } from "@/application/chronicle/tool-deps";
 
 export interface ChronicleChatToolContext {
   entryId: string;
@@ -88,10 +88,49 @@ const DISCOVERY_LABEL = "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)";
 const AFTER_REVIEW =
   "Say in one sentence what was corrected, in the user's terms, then ask the questions one at a time, the most important first – also when one is about something a source states implausibly – and ask one whose answers you can name, such as which of two years, with offerChoices";
 
+/** What Dalimil says when a public source did not answer the writer or the planner. */
+export const FAILED_SOURCES =
+  "When `failedSources` is not empty, say in one sentence which chapter stayed without data because the source is not responding now, and offer to try again later with offerChoices; never ask the user for what a public source gives.";
+
+/** `failedSources` for a tool's result, only when a source did not answer. */
+function failedSourcesOf(failedSources: string[]) {
+  return failedSources.length > 0 ? { failedSources } : {};
+}
+
+/** A tool's result for the model: the activity trail is only for the user. */
+function withoutActivity({ output }: { output: unknown }) {
+  const { activity: _activity, ...rest } = output as Record<string, unknown>;
+  void _activity;
+  return { type: "json" as const, value: rest as never };
+}
+
+/**
+ * Passes on only the public sources that are really downloaded: a search
+ * served from the cache shows just what it found.
+ */
+function downloadsOnly(report: (item: ActivityItem) => void) {
+  const downloading = new Set<string>();
+  return (item: ActivityItem) => {
+    if (item.state === "running") downloading.add(item.label);
+    if (downloading.has(item.label)) report(item);
+  };
+}
+
+async function findMunicipality(
+  ctx: ChronicleChatToolContext,
+): Promise<Municipality> {
+  const municipality = await ctx.container.municipalityRepository.findById(
+    ctx.municipalityId,
+  );
+  if (!municipality)
+    throw new NotFoundError("Municipality", ctx.municipalityId);
+  return municipality;
+}
+
 /**
  * Waits while the municipality's context discovery runs: it sets the codes
- * that elections, population and weather need, so fetching before it ends
- * would skip or fail them.
+ * that elections, population and weather need, so loading public data before
+ * it ends would skip or fail them.
  */
 async function waitForContextDiscovery(
   ctx: ChronicleChatToolContext,
@@ -217,18 +256,18 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     year: ctx.year,
     userId: ctx.userId,
   });
-  const sourcesDeps = buildSourcesDeps(c);
 
   return {
     getSources: tool({
       description:
-        "Returns how many source materials this chronicle year has, by origin, and which public data sources have not been downloaded yet. Call this before saying what is available.",
+        "Returns what the writer has for this year: the user's materials by origin, how many extracts of the municipality's website, and which public sources apply (with the reason when one does not). It downloads nothing: the writer gets the applicable public sources when it writes, if the source responds. Call this before saying what is available.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const [items, missing] = await Promise.all([
+          const [items, website, municipality] = await Promise.all([
             loadYearMaterials(c, ctx.municipalityId, ctx.year),
-            findMissingPublicSources(sourcesDeps, ctx.municipalityId, ctx.year),
+            loadYearWebsite(c, ctx.municipalityId, ctx.year),
+            findMunicipality(ctx),
           ]);
           const byOrigin: Record<string, number> = {};
           for (const item of items) {
@@ -238,10 +277,14 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           return {
             ok: true as const,
             materials: { total: items.length, byOrigin },
-            missingPublicSources: missing.map((s) => ({
-              id: s,
-              label: PUBLIC_SOURCE_LABELS[s],
-            })),
+            website: { items: website.length },
+            publicData: publicSourcesFor(municipality, ctx.year).map(
+              ({ label, applies, reason }) => ({
+                label,
+                applies,
+                ...(reason !== undefined && { reason }),
+              }),
+            ),
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
@@ -251,7 +294,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     removeFacts: tool({
       description:
-        "Removes facts that turned out wrong from the materials. A fact you found on the internet remove yourself, without asking; a fact the user told you only when they ask or agree. Ids come from saveFacts and searchMaterials. Materials from files, the municipality's website or public data cannot be removed.",
+        "Removes facts that turned out wrong from the materials. A fact you found on the internet remove yourself, without asking; a fact the user told you only when they ask or agree. Ids come from saveFacts and searchMaterials. Materials from files or the municipality's website cannot be removed.",
       inputSchema: z.object({
         ids: z.array(z.string()).min(1).describe("Ids of the facts."),
         userAsked: z
@@ -266,7 +309,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     searchMaterials: tool({
       description:
-        "Searches this year's materials for words – a name, a place, an event – and returns the matching items with their date and source. Search here before asking the user about something the materials may already say. The year's events in the Czech Republic and in the world are among the materials: list them all with `events` (words narrow them) before you write about them or look for them on the internet.",
+        "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget) – for words such as a name, a place or an event – and returns the matching items with their date and source. Search here before asking the user about something these may already say. The year's events in the Czech Republic and in the world are in the public data: list them all with `events` (words narrow them) before you write about them or look for them on the internet.",
       inputSchema: z
         .object({
           query: z
@@ -283,15 +326,30 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         .refine((v) => Boolean(v.query?.trim()) || Boolean(v.events), {
           message: "Give query or events.",
         }),
-      execute: async ({ query, events }, { toolCallId }) => {
+      execute: async ({ query, events }, { toolCallId, abortSignal }) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
-        let items = await loadYearMaterials(c, ctx.municipalityId, ctx.year);
+        // From the loader's cache when the writer or a search had it.
+        const publicItems = async () =>
+          publicDataAsItems(
+            await loadPublicData(c, {
+              municipality: await findMunicipality(ctx),
+              year: ctx.year,
+              abortSignal,
+              report: downloadsOnly(activity.report),
+            }),
+          );
+        let items: KnowledgeItem[];
         if (events) {
           const category = events === "czech-republic" ? "national" : "world";
-          items = items.filter(
-            (i) =>
-              i.category === category && i.date?.getFullYear() === ctx.year,
-          );
+          items = (await publicItems()).filter((i) => i.category === category);
+        } else {
+          items = (
+            await Promise.all([
+              loadYearMaterials(c, ctx.municipalityId, ctx.year),
+              loadYearWebsite(c, ctx.municipalityId, ctx.year),
+              publicItems(),
+            ])
+          ).flat();
         }
         const result = query?.trim()
           ? searchMaterials(items, query)
@@ -307,79 +365,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         });
         return { ok: true as const, ...result, activity: activity.items() };
       },
-      // The search trail is for the user; the model needs the items.
-      toModelOutput: ({ output }) => {
-        const { activity: _activity, ...rest } = output as Record<
-          string,
-          unknown
-        >;
-        void _activity;
-        return { type: "json", value: rest as never };
-      },
-    }),
-
-    fetchPublicData: tool({
-      description:
-        "Downloads public data for the chronicle year (world/national events from Wikipedia, weather from ČHMÚ, election results and population from ČSÚ, municipal budget, Munipolis announcements). Without `sources` downloads everything that is missing. Needs no permission: call it when the prompt lists public data not downloaded yet, before you plan, write or tell what happened in the year; do not repeat it when it brought nothing new. Takes up to a few minutes.",
-      inputSchema: z.object({
-        sources: z
-          .array(z.enum(PUBLIC_SOURCES))
-          .optional()
-          .describe("Specific sources to download; omit for all missing."),
-      }),
-      execute: async ({ sources }, { toolCallId }) => {
-        const activity = createActivityReporter(ctx.writer, toolCallId);
-        try {
-          await waitForContextDiscovery(ctx, activity);
-          const toFetch =
-            sources && sources.length > 0
-              ? sources
-              : await findMissingPublicSources(
-                  sourcesDeps,
-                  ctx.municipalityId,
-                  ctx.year,
-                );
-          if (toFetch.length === 0) {
-            return {
-              ok: true as const,
-              results: [],
-              note: "Nothing missing.",
-              activity: activity.items(),
-            };
-          }
-          const results = await fetchPublicSources(
-            sourcesDeps,
-            {
-              municipalityId: ctx.municipalityId,
-              year: ctx.year,
-              userId: ctx.userId,
-              sources: toFetch,
-            },
-            {
-              onStart: ({ label, href }) =>
-                activity.report({
-                  label,
-                  ...(href ? { href } : {}),
-                  state: "running",
-                }),
-              onDone: (r) =>
-                activity.report({
-                  label: r.label,
-                  ...(r.href ? { href: r.href } : {}),
-                  state: r.ok ? "done" : "failed",
-                  note: r.ok ? itemCount(r.created ?? 0) : r.error,
-                }),
-            },
-          );
-          return { ok: true as const, results, activity: activity.items() };
-        } catch (e) {
-          return {
-            ok: false as const,
-            error: errorMessage(e),
-            activity: activity.items(),
-          };
-        }
-      },
+      toModelOutput: withoutActivity,
     }),
 
     saveFacts: createSaveKnowledgeItemsTool(legacyToolContext),
@@ -539,22 +525,33 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     planChronicle: tool({
-      description: `Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a minute. Present the proposed chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${WORKFLOW_RULES.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline.`,
+      description: `Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a few minutes. Present the proposed chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${WORKFLOW_RULES.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline. ${FAILED_SOURCES}`,
       inputSchema: z.object({}),
-      execute: async (_input, { abortSignal }) => {
+      execute: async (_input, { abortSignal, toolCallId }) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
+          await waitForContextDiscovery(ctx, activity);
+          const { failedSources, ...plan } = await planChronicle(c, {
+            entryId: ctx.entryId,
+            municipalityId: ctx.municipalityId,
+            abortSignal,
+            report: activity.report,
+          });
           return {
             ok: true as const,
-            ...(await planChronicle(c, {
-              entryId: ctx.entryId,
-              municipalityId: ctx.municipalityId,
-              abortSignal,
-            })),
+            ...plan,
+            ...failedSourcesOf(failedSources),
+            activity: activity.items(),
           };
         } catch (e) {
-          return { ok: false as const, error: errorMessage(e) };
+          return {
+            ok: false as const,
+            error: errorMessage(e),
+            activity: activity.items(),
+          };
         }
       },
+      toModelOutput: withoutActivity,
     }),
 
     setChapters: tool({
@@ -573,7 +570,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeChronicle: tool({
-      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. ${AFTER_REVIEW}. After writing the whole chronicle ask at most three and offer the rest. Say nothing about the reader for a chapter whose \`reviewed\` is false.`,
+      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which stayed empty for lack of materials, which failed and which were left as they were. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. ${AFTER_REVIEW}. After writing the whole chronicle ask at most three and offer the rest. Say nothing about the reader for a chapter whose \`reviewed\` is false. ${FAILED_SOURCES}`,
       inputSchema: z.object({
         chapters: z
           .array(z.string().max(120))
@@ -592,7 +589,8 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       ) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          const result = await writeChronicle(
+          await waitForContextDiscovery(ctx, activity);
+          const { failedSources, ...result } = await writeChronicle(
             c,
             {
               entryId: ctx.entryId,
@@ -604,22 +602,18 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             },
             (event) => emit(ctx, event),
           );
-          return { ...result, activity: activity.items() };
+          return {
+            ...result,
+            ...failedSourcesOf(failedSources),
+            activity: activity.items(),
+          };
         } catch (e) {
           const error = errorMessage(e);
           emit(ctx, { kind: "generation-finished", ok: false, error });
           return { ok: false as const, error };
         }
       },
-      // The review trail is for the user; the model needs the result.
-      toModelOutput: ({ output }) => {
-        const { activity: _activity, ...rest } = output as Record<
-          string,
-          unknown
-        >;
-        void _activity;
-        return { type: "json", value: rest as never };
-      },
+      toModelOutput: withoutActivity,
     }),
 
     readUpload: withFileActivity(
@@ -658,7 +652,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeSection: tool({
-      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false.`,
+      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false. ${FAILED_SOURCES}`,
       inputSchema: z.object({
         heading: z
           .string()
@@ -681,7 +675,12 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       ) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          const { text: section, review } = await draftSection(c, {
+          await waitForContextDiscovery(ctx, activity);
+          const {
+            text: section,
+            review,
+            failedSources,
+          } = await draftSection(c, {
             entryId: ctx.entryId,
             municipalityId: ctx.municipalityId,
             heading,
@@ -705,21 +704,14 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             reviewed: review.reviewed,
             fixes: review.fixes,
             questions: review.questions,
+            ...failedSourcesOf(failedSources),
             activity: activity.items(),
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
         }
       },
-      // The review trail is for the user; the model needs the result.
-      toModelOutput: ({ output }) => {
-        const { activity: _activity, ...rest } = output as Record<
-          string,
-          unknown
-        >;
-        void _activity;
-        return { type: "json", value: rest as never };
-      },
+      toModelOutput: withoutActivity,
     }),
   };
 }

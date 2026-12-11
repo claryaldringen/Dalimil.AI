@@ -50,12 +50,7 @@ export async function draftSection(
     },
   input: DraftSectionInput & { report?: (item: ActivityItem) => void },
 ): Promise<DraftedSection> {
-  const publicData = await loadChroniclePublicData(
-    deps,
-    input.entryId,
-    input.municipalityId,
-    input.abortSignal,
-  );
+  const publicData = await loadChroniclePublicData(deps, input);
   const ctx = await loadWritingContext(
     deps,
     input.entryId,

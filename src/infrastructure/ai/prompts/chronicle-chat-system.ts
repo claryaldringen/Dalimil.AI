@@ -21,8 +21,11 @@ export interface ChronicleChatPromptInput {
   };
   /** Headings of the current chronicle text, e.g. ["# Úvod", "## Volby"]. */
   outline: string[];
-  /** Public data sources (labels) the year has no data from yet. */
-  missingPublicData?: string[];
+  /**
+   * Public sources the writer cannot get until the municipality has its IČO
+   * or ČSÚ code, as "label: reason".
+   */
+  unavailablePublicData?: string[];
   municipalitySummary?: string | null;
   /** The municipality's website, read with readWebsite; null when none. */
   websiteUrl?: string | null;
@@ -47,7 +50,7 @@ export function buildChronicleChatSystemPrompt(
     ? "The municipality has a template; keep its chapters and style unless the user wants otherwise."
     : "The municipality has no template yet: ask how the user wants the chronicle written – like their older chronicle (a file or a link, useOlderChronicle), in the style of another chronicle, in a style they describe (saveTemplate), or with the default chapters below. When they are unsure, show two or three samples of a few sentences in different styles, made from the materials.";
 
-  const missing = input.missingPublicData ?? [];
+  const unavailable = input.unavailablePublicData ?? [];
   const chapters = empty
     ? `The chronicle is still empty – gather the sources that make sense for the year first (they need no permission), then say what you know and ask about the rest. Its chapters:\n${chapterList(input)}`
     : `The chronicle's text has these headings:\n${input.outline.join("\n")}`;
@@ -71,7 +74,7 @@ ${template}
 
 ## Chapters
 ${chapters}
-${missing.length > 0 ? `\nPublic data not downloaded yet: ${missing.join(", ")}.\n` : ""}
+${unavailable.length > 0 ? `\nPublic data the writer cannot get: ${unavailable.join("; ")}.\n` : ""}
 ## About the municipality
 ${website}${input.municipalitySummary ? `\n\n${input.municipalitySummary}` : ""}
 `;
