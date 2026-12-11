@@ -1,7 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Municipality } from "@/domain/entities";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
-import { fetchMunicipalElectionResults } from "@/infrastructure/csu-elections/csu-elections-client";
+import {
+  fetchMunicipalElectionResults,
+  fetchDistrictElectionResults,
+} from "@/infrastructure/csu-elections/csu-elections-client";
 import { readWikipediaEvents } from "../../use-cases/fetch-wikipedia-events";
 import { readWeather } from "../../use-cases/fetch-weather";
 import { readElectionResults } from "../../use-cases/fetch-election-results";
@@ -36,6 +39,10 @@ const untouchedRepository = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("readWikipediaEvents", () => {
@@ -138,8 +145,35 @@ describe("readWeather", () => {
         municipality,
         2024,
       ),
-    ).rejects.toThrow();
-    vi.restoreAllMocks();
+    ).rejects.toThrow("ČHMÚ teď nevrací data");
+  });
+
+  it("keeps the months that downloaded when one fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const chmuService = {
+      fetchDailyWeather: vi.fn(async (_id: string, _y: number, m: number) => {
+        if (m === 1) throw new Error("503");
+        return m === 2
+          ? [{ date: "2024-02-01", element: "SRA", value: 3, quality: 1 }]
+          : [];
+      }),
+    };
+    const entries = await readWeather(
+      {
+        chmuService: chmuService as never,
+        municipalitySourceRepository: {
+          findByMunicipalityAndAdapter: vi.fn(async () => ({
+            id: "s1",
+            config: { stationId: "ST1" },
+          })),
+          create: vi.fn(),
+        } as never,
+      },
+      municipality,
+      2024,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0].title).toContain("únor");
   });
 
   it("returns nothing, not an error, when the station has no data", async () => {
@@ -211,8 +245,44 @@ describe("readElectionResults", () => {
         2022,
         ["municipal"],
       ),
-    ).rejects.toThrow();
-    vi.restoreAllMocks();
+    ).rejects.toThrow("ČSÚ teď nevrací výsledky voleb");
+  });
+
+  it("keeps the elections that answered when another fails", async () => {
+    vi.mocked(fetchMunicipalElectionResults).mockResolvedValue({
+      municipalityCode: "123456",
+      municipalityName: "Kaliště",
+      registeredVoters: 100,
+      envelopesIssued: 60,
+      turnoutPercent: 60,
+      validVotes: 58,
+      parties: [],
+      candidates: [],
+    });
+    vi.mocked(fetchDistrictElectionResults).mockRejectedValue(new Error("503"));
+    const entries = await readElectionResults(
+      { municipalitySourceRepository: untouchedRepository() as never },
+      municipality,
+      2022,
+      ["municipal", "regional"],
+    );
+    expect(fetchDistrictElectionResults).toHaveBeenCalled();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].title).toContain("Volby do zastupitelstev obcí");
+  });
+
+  it("treats an unpublished election (HTTP 404) as nothing, not a failure", async () => {
+    vi.mocked(fetchMunicipalElectionResults).mockRejectedValue(
+      Object.assign(new Error("HTTP 404"), { status: 404 }),
+    );
+    await expect(
+      readElectionResults(
+        { municipalitySourceRepository: untouchedRepository() as never },
+        municipality,
+        2022,
+        ["municipal"],
+      ),
+    ).resolves.toEqual([]);
   });
 
   it("returns nothing, not an error, when the elections have no results", async () => {
@@ -226,7 +296,6 @@ describe("readElectionResults", () => {
         ["municipal"],
       ),
     ).resolves.toEqual([]);
-    vi.restoreAllMocks();
   });
 });
 

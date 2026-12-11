@@ -5,6 +5,7 @@ import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
   PUBLIC_DATA_CACHE_MS,
   PUBLIC_SOURCE_TIMEOUT_MS,
+  WEATHER_TIMEOUT_MS,
   clearPublicDataCache,
   formatPublicData,
   loadPublicData,
@@ -121,6 +122,14 @@ describe("publicSourcesFor", () => {
       reason: "v roce 2015 nebyly volby",
     });
     expect(statusOf({}, 2024, "elections")?.applies).toBe(true);
+    expect(statusOf({ cisObce: null }, 2024, "elections")).toMatchObject({
+      applies: false,
+      reason: "chybí kód obce ČSÚ",
+    });
+    expect(statusOf({ nutsOkres: null }, 2024, "elections")).toMatchObject({
+      applies: false,
+      reason: "chybí kód obce ČSÚ",
+    });
     expect(statusOf({ munipolisSlug: null }, 2024, "munipolis")).toMatchObject({
       applies: false,
       reason: "obec nemá profil na Munipolis",
@@ -197,6 +206,45 @@ describe("loadPublicData", () => {
     const data = await pending;
     expect(fetchPosts).toHaveBeenCalledTimes(2);
     expect(data.failed.map((f) => f.source)).toEqual(["munipolis"]);
+    expect(data.entries.some((e) => e.source === "wikipedia")).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("lets weather take longer than the other sources", async () => {
+    const { deps, fetchDailyWeather } = makeDeps();
+    let first = true;
+    fetchDailyWeather.mockImplementation(
+      () =>
+        (first
+          ? ((first = false),
+            new Promise((resolve) =>
+              setTimeout(
+                () =>
+                  resolve([
+                    { date: "2025-01-01", element: "T", value: 2, quality: 1 },
+                  ]),
+                60_000,
+              ),
+            ))
+          : Promise.resolve([])) as never,
+    );
+    const pending = loadPublicData(deps, { municipality, year: 2025 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const data = await pending;
+    expect(PUBLIC_SOURCE_TIMEOUT_MS).toBeLessThan(60_000);
+    expect(data.failed).toEqual([]);
+    expect(data.entries.filter((e) => e.source === "weather")).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives up on weather after twice the weather timeout", async () => {
+    const { deps, fetchDailyWeather } = makeDeps();
+    fetchDailyWeather.mockImplementation(() => new Promise(() => {}));
+    const pending = loadPublicData(deps, { municipality, year: 2025 });
+    await vi.advanceTimersByTimeAsync(2 * WEATHER_TIMEOUT_MS);
+    const data = await pending;
+    expect(fetchDailyWeather).toHaveBeenCalledTimes(2);
+    expect(data.failed.map((f) => f.source)).toEqual(["weather"]);
     expect(data.entries.some((e) => e.source === "wikipedia")).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });

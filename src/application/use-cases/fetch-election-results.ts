@@ -151,6 +151,14 @@ async function readElectionTypes(
         result = await fetchDistrictElectionResults(url, cisObce);
       }
     } catch (err) {
+      // Not published yet (e.g. this year before the vote): nothing, not a failure.
+      if ((err as { status?: number } | null)?.status === 404) {
+        if (tally) tally.answered += 1;
+        console.log(
+          `[fetchElectionResults] ${electionType.id} ${year} not published`,
+        );
+        continue;
+      }
       const msg = `Failed to fetch ${electionType.id} ${year}: ${err}`;
       console.log(`[fetchElectionResults] ${msg}`);
       errors.push(msg);

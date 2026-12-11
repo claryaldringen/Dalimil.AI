@@ -59,6 +59,16 @@ const TIMEOUT_MS = 15_000;
 // HTTP helpers
 // ---------------------------------------------------------------------------
 
+/** A failed HTTP request to volby.cz, carrying the response status. */
+export class CsuHttpError extends Error {
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`HTTP ${status} for ${url}`);
+  }
+}
+
 async function fetchXml(url: string): Promise<string> {
   console.log(`[csu-elections] Fetching: ${url}`);
   const res = await fetch(url, {
@@ -66,7 +76,7 @@ async function fetchXml(url: string): Promise<string> {
     headers: { "User-Agent": "DalimilAI/1.0 (obecni-kronika)" },
   });
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} for ${url}`);
+    throw new CsuHttpError(res.status, url);
   }
   return res.text();
 }

@@ -13,7 +13,8 @@ import type {
   PopulationService,
 } from "@/domain/services";
 import { formatMaterialItem } from "../chronicle/materials";
-import { readBudget, shortError } from "../use-cases/chronicle-sources";
+import { shortError } from "./short-error";
+import { readBudget } from "../use-cases/chronicle-sources";
 import {
   hasElectionsIn,
   readElectionResults,
@@ -31,6 +32,8 @@ import {
 
 export const PUBLIC_DATA_CACHE_MS = 24 * 60 * 60 * 1000;
 export const PUBLIC_SOURCE_TIMEOUT_MS = 45_000;
+/** ČHMÚ serves a 10–15 MB file per station, so weather gets longer. */
+export const WEATHER_TIMEOUT_MS = 150_000;
 /** Munipolis only serves its latest posts. */
 const MUNIPOLIS_YEARS = 2;
 
@@ -58,7 +61,7 @@ export type LoadPublicDataDeps = {
 
 /** Which public sources can be read for the municipality and year, and why not. */
 export function publicSourcesFor(
-  m: Pick<Municipality, "ico" | "cisObce" | "munipolisSlug">,
+  m: Pick<Municipality, "ico" | "cisObce" | "nutsOkres" | "munipolisSlug">,
   year: number,
   now: Date = new Date(),
 ): PublicSourceStatus[] {
@@ -69,7 +72,8 @@ export function publicSourcesFor(
       case "population":
         return m.cisObce ? undefined : "chybí kód obce ČSÚ";
       case "elections":
-        return hasElectionsIn(year) ? undefined : `v roce ${year} nebyly volby`;
+        if (!hasElectionsIn(year)) return `v roce ${year} nebyly volby`;
+        return m.cisObce && m.nutsOkres ? undefined : "chybí kód obce ČSÚ";
       case "munipolis":
         if (!m.munipolisSlug) return "obec nemá profil na Munipolis";
         return Math.abs(year - now.getFullYear()) <= MUNIPOLIS_YEARS
@@ -122,6 +126,7 @@ function readSource(
 /** One attempt, given up after the timeout or when the caller aborts. */
 function attempt(
   run: () => Promise<PublicDataEntry[]>,
+  timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<PublicDataEntry[]> {
   return new Promise((resolve, reject) => {
@@ -135,7 +140,7 @@ function attempt(
     signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(
       () => finish(() => reject(new Error("zdroj neodpověděl včas"))),
-      PUBLIC_SOURCE_TIMEOUT_MS,
+      timeoutMs,
     );
     run().then(
       (entries) => finish(() => resolve(entries)),
@@ -147,13 +152,14 @@ function attempt(
 /** An attempt and, when it fails, exactly one more; an abort is never retried. */
 async function readWithRetry(
   run: () => Promise<PublicDataEntry[]>,
+  timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<PublicDataEntry[]> {
   try {
-    return await attempt(run, signal);
-  } catch (e) {
+    return await attempt(run, timeoutMs, signal);
+  } catch {
     if (signal?.aborted) throw signal.reason;
-    return attempt(run, signal);
+    return attempt(run, timeoutMs, signal);
   }
 }
 
@@ -194,13 +200,19 @@ export async function loadPublicData(
       try {
         const entries = await readWithRetry(
           () => readSource(deps, status.source, municipality, year),
+          status.source === "weather"
+            ? WEATHER_TIMEOUT_MS
+            : PUBLIC_SOURCE_TIMEOUT_MS,
           abortSignal,
         );
         cache.set(key, { at: Date.now(), entries });
         return { status, entries };
       } catch (e) {
         if (abortSignal?.aborted) throw abortSignal.reason;
-        return { status, error: shortError(status.source, e) };
+        return {
+          status,
+          error: shortError("[loadPublicData]", status.source, e),
+        };
       }
     }),
   );
