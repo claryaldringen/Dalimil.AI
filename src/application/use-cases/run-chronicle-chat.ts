@@ -14,7 +14,11 @@ import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { listSections } from "@/lib/markdown-sections";
 import { CHAT_MODEL_ID } from "@/lib/constants";
-import { OFFER_CHOICES_TOOL, withoutEmptyReplies } from "@/lib/chat-parts";
+import {
+  OFFER_CHOICES_TOOL,
+  markStoppedTurn,
+  withoutEmptyReplies,
+} from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { webTools } from "@/infrastructure/ai/web-search";
@@ -215,7 +219,12 @@ async function startChronicleTurn(
         ? `Omlouvám se, něco se pokazilo: ${error.message}`
         : "Omlouvám se, něco se pokazilo.";
     },
-    onFinish: async ({ messages: finalMessages }) => {
+    onFinish: async ({ messages: finished }) => {
+      // Stopped before Dalimil said anything: the user's message is not
+      // asked again by a page loaded later.
+      const finalMessages = turn.signal.aborted
+        ? markStoppedTurn(finished)
+        : finished;
       try {
         await container.chronicleMessageRepository.saveMessages(
           entry.id,

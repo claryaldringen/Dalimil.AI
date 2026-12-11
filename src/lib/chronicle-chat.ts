@@ -5,7 +5,7 @@
  * `data-chronicle` parts that drive the live chronicle column on the right.
  */
 import type { UIMessage } from "ai";
-import type { ChatDataParts } from "./chat-parts";
+import type { ChatDataParts, StoppedTurnMetadata } from "./chat-parts";
 
 export type ChronicleEvent =
   /** The AI started (re)generating the chronicle or some of its sections. */
@@ -33,7 +33,7 @@ export const EXTERNAL_SOURCE_LABELS: Record<
   mcp: { name: "AI nástroj", from: "z jiného AI nástroje" },
 };
 
-export interface ChronicleMessageMetadata {
+export interface ChronicleMessageMetadata extends StoppedTurnMetadata {
   source?: ExternalSource;
 }
 

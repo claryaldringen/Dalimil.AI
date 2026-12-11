@@ -91,6 +91,21 @@ describe("ChatPanel opened while Dalimil is still answering", () => {
     expect(chatPosts()).toHaveLength(1);
     expect(screen.queryByText("Dalimil ještě dokončuje odpověď…")).toBeNull();
   });
+
+  it("does not ask again a message whose turn the user stopped", async () => {
+    render(
+      <ChatPanel
+        api={API}
+        initialMessages={[{ ...question, metadata: { stopped: true } }]}
+        uploadsEnabled={false}
+        toolLabels={CHAT_TOOL_LABELS}
+        reloadMessages={vi.fn<Reload>()}
+      />,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(chatPosts()).toHaveLength(0);
+    expect(screen.getByText("Projdi dokumenty z webu.")).toBeTruthy();
+  });
 });
 
 describe("ChatPanel with a reply that stopped after a step", () => {

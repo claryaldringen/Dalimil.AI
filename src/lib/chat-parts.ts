@@ -44,15 +44,42 @@ export function withoutEmptyReplies<M extends UIMessage>(messages: M[]): M[] {
 }
 
 /**
+ * Metadata the server sets on a user message whose turn the user stopped
+ * before Dalimil said anything: it is the user's decision, so the message is
+ * not asked again.
+ */
+export interface StoppedTurnMetadata {
+  stopped?: boolean;
+}
+
+/**
  * Whether the conversation ends with a message written in the app that
  * Dalimil never answered: its turn broke off. A message from a tool outside
- * the app (Claude Code) is answered there.
+ * the app (Claude Code) is answered there, and one whose turn the user
+ * stopped stays unanswered.
  */
 export function replyBrokeOff(messages: UIMessage[]): boolean {
   const last = messages.at(-1);
   if (last?.role !== "user") return false;
-  const metadata = last.metadata as { source?: string } | undefined;
-  return !metadata?.source;
+  const metadata = last.metadata as
+    | ({ source?: string } & StoppedTurnMetadata)
+    | undefined;
+  return !metadata?.source && !metadata?.stopped;
+}
+
+/**
+ * `messages` of a turn the user stopped: when Dalimil said nothing (the
+ * conversation, without empty replies, ends with the user's message), that
+ * message is marked stopped, so a page loaded later does not ask it again.
+ */
+export function markStoppedTurn<M extends UIMessage>(messages: M[]): M[] {
+  const last = withoutEmptyReplies(messages).at(-1);
+  if (last?.role !== "user") return messages;
+  return messages.map((m) =>
+    m === last
+      ? { ...m, metadata: { ...(m.metadata ?? {}), stopped: true } }
+      : m,
+  );
 }
 
 /** The text the user wrote in a message (none in a hidden trigger). */

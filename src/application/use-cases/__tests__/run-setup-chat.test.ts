@@ -332,7 +332,8 @@ describe("runSetupChat", () => {
       await runSetupChat(container, input(kickoff))
     ).done;
 
-    expect(stored()).toEqual([kickoff]);
+    // The user stopped it: a page loaded later does not ask it again.
+    expect(stored()).toEqual([{ ...kickoff, metadata: { stopped: true } }]);
   });
 
   it("leaves out empty replies saved before", async () => {

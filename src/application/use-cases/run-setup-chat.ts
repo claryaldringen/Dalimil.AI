@@ -15,7 +15,11 @@ import type { Container } from "@/container";
 import { DomainError, NotFoundError } from "@/domain/errors";
 import { CHAT_MODEL_ID } from "@/lib/constants";
 import { isAiConfigured } from "@/lib/ai-models";
-import { isHiddenMessage, withoutEmptyReplies } from "@/lib/chat-parts";
+import {
+  isHiddenMessage,
+  markStoppedTurn,
+  withoutEmptyReplies,
+} from "@/lib/chat-parts";
 import { SETUP_CLIENT_TOOLS, type SetupUIMessage } from "@/lib/setup-chat";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { buildSetupChatSystemPrompt } from "@/infrastructure/ai/prompts/setup-chat-system";
@@ -259,7 +263,12 @@ async function startSetupTurn(
       console.error("[setup-chat]", error);
       return "Omlouvám se, něco se pokazilo. Zkuste to prosím znovu.";
     },
-    onFinish: async ({ messages: finalMessages }) => {
+    onFinish: async ({ messages: finished }) => {
+      // Stopped before Dalimil said anything: the user's message is not
+      // asked again by a page loaded later.
+      const finalMessages = turn.signal.aborted
+        ? markStoppedTurn(finished)
+        : finished;
       try {
         if (state.createdEntryId) {
           // The draft is done: the conversation continues in the chronicle.

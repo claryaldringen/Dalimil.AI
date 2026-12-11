@@ -522,6 +522,10 @@ describe("runChronicleChat", () => {
 
     expect(entry.content).toContain("Starý text.");
     expect(getStored().map((r) => r.id)).toEqual(["u1"]);
+    // The user stopped it: a page loaded later does not ask it again.
+    expect(getStored()[0].message).toMatchObject({
+      metadata: { stopped: true },
+    });
     expect(isChronicleTurnRunning("e1")).toBe(false);
   });
 

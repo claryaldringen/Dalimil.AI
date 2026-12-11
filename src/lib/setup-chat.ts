@@ -6,7 +6,11 @@
  * streams transient `data-setup` parts that update the municipality card.
  */
 import type { UIMessage } from "ai";
-import { OFFER_CHOICES_TOOL, type ChatDataParts } from "./chat-parts";
+import {
+  OFFER_CHOICES_TOOL,
+  type ChatDataParts,
+  type StoppedTurnMetadata,
+} from "./chat-parts";
 
 export type SetupEvent =
   | {
@@ -26,7 +30,7 @@ export type SetupEvent =
   | { kind: "open-chronicle"; entryId: string };
 
 export type SetupUIMessage = UIMessage<
-  never,
+  StoppedTurnMetadata,
   { setup: SetupEvent } & ChatDataParts
 >;
 
