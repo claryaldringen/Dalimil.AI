@@ -2,11 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
-import {
-  PUBLIC_SOURCES,
-  fetchPublicSources,
-} from "@/application/use-cases/chronicle-sources";
-import { publicDataStatus } from "@/application/use-cases/public-data-status";
+import { publicSourcesFor } from "@/application/public-data/load-public-data";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -16,7 +12,7 @@ const yearSchema = z.coerce
   .min(2000)
   .max(new Date().getFullYear());
 
-/** Per public source: the year's item count and when it was downloaded. */
+/** Which public sources are read for the year and why one is not. */
 export async function GET(request: Request, { params }: Params) {
   const { id } = await params;
   const access = await sessionMember(id);
@@ -27,41 +23,11 @@ export async function GET(request: Request, { params }: Params) {
   if (!year.success) {
     return NextResponse.json({ error: "Neplatný rok." }, { status: 400 });
   }
+  const municipality = await getContainer().municipalityRepository.findById(id);
+  if (!municipality) {
+    return NextResponse.json({ error: "Obec nenalezena." }, { status: 404 });
+  }
   return NextResponse.json({
-    year: year.data,
-    sources: await publicDataStatus(getContainer(), id, year.data),
+    sources: publicSourcesFor(municipality, year.data),
   });
-}
-
-const refetchSchema = z.object({
-  source: z.enum(PUBLIC_SOURCES),
-  year: yearSchema,
-});
-
-/** Downloads one source for one year again. */
-export async function POST(request: Request, { params }: Params) {
-  const { id } = await params;
-  const access = await sessionMember(id);
-  if (!access.ok) return access.response;
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    body = null;
-  }
-  const parsed = refetchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Neplatný zdroj nebo rok." },
-      { status: 400 },
-    );
-  }
-  const [result] = await fetchPublicSources(getContainer(), {
-    municipalityId: id,
-    year: parsed.data.year,
-    userId: access.userId,
-    sources: [parsed.data.source],
-  });
-  return NextResponse.json({ result });
 }

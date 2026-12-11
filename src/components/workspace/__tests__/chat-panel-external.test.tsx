@@ -98,7 +98,7 @@ describe("ChatPanel with messages from Claude Code", () => {
     ]);
     const line = (text: string) =>
       screen.getByText(text).parentElement!.outerHTML.replace(text, "…");
-    expect(line("Zapsáno: Úvod")).toBe(line("Přehled podkladů"));
+    expect(line("Zapsáno: Úvod")).toBe(line("Přehled toho, co o roce víme"));
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 

@@ -75,11 +75,7 @@ export default async function MunicipalityPage({
           template={describeTemplate(municipality.chronicleStyleText)}
           style={summarizeStyle(municipality.chronicleStyleText)}
         />
-        <Materials
-          municipalityId={id}
-          years={years}
-          defaultYear={defaultYear}
-        />
+        <Materials municipalityId={id} years={years} />
         <MunicipalityPeople
           municipalityId={id}
           municipalityName={municipality.name}
@@ -101,6 +97,7 @@ export default async function MunicipalityPage({
         <MunicipalityData
           municipality={municipality}
           defaultAiModelId={DEFAULT_WRITING_MODEL_ID}
+          year={defaultYear}
           chmu={{
             weather:
               weatherConfig?.stationId && weatherConfig.stationName

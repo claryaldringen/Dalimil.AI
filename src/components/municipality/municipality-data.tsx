@@ -17,6 +17,7 @@ import { AI_MODEL_OPTIONS } from "@/lib/constants";
 import { ChmuStations, type ChmuStationsConfig } from "./chmu-stations";
 import { displayUrl } from "./municipality-header";
 import { MunicipalitySection } from "./municipality-section";
+import { PublicSources, WebsiteStatus } from "./municipality-sources";
 
 type EditableKey = "websiteUrl" | "munipolisSlug" | "cisObce" | "nutsOkres";
 
@@ -236,6 +237,7 @@ export function MunicipalityData({
   municipality,
   defaultAiModelId,
   chmu,
+  year,
 }: {
   municipality: Pick<
     Municipality,
@@ -252,6 +254,8 @@ export function MunicipalityData({
   >;
   defaultAiModelId: string;
   chmu: ChmuStationsConfig;
+  /** The year the public sources are shown for. */
+  year: number;
 }) {
   const m = municipality;
   const register: Array<[string, string | null]> = [
@@ -317,6 +321,9 @@ export function MunicipalityData({
             />
           </div>
         </div>
+
+        <PublicSources municipalityId={m.id} year={year} />
+        <WebsiteStatus municipalityId={m.id} />
 
         <WritingModel
           municipalityId={m.id}

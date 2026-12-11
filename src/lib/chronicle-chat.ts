@@ -57,8 +57,8 @@ export const CHAT_TOOL_LABELS: Record<
     done: "Dokumenty z webu obce přečteny",
   },
   getSources: {
-    running: "Zjišťuji, jaké podklady máme…",
-    done: "Přehled podkladů",
+    running: "Zjišťuji, co o roce víme…",
+    done: "Přehled toho, co o roce víme",
   },
   // No longer a tool; kept so that past conversations still read well.
   fetchPublicData: {
@@ -81,8 +81,8 @@ export const CHAT_TOOL_LABELS: Record<
   },
   readUpload: { running: "Čtu soubor…", done: "Soubor přečten" },
   searchMaterials: {
-    running: "Hledám v podkladech…",
-    done: "Prohledáno v podkladech",
+    running: "Hledám, co o roce víme…",
+    done: "Prohledáno, co o roce víme",
   },
   readChronicle: { running: "Čtu kroniku…", done: "Kronika přečtena" },
   useOlderChronicle: {

@@ -2,11 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 
 let memberOf = ["m1"];
-const fetchPublicSources = vi.hoisted(() =>
-  vi.fn(async () => [
-    { source: "weather", label: "Počasí (ČHMÚ)", ok: true, created: 12 },
-  ]),
-);
 const startWebsiteCrawl = vi.hoisted(() => vi.fn(async () => {}));
 
 const items: KnowledgeItem[] = [
@@ -76,13 +71,6 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   after: (task: () => Promise<void>) => void task(),
 }));
-vi.mock(
-  "@/application/use-cases/chronicle-sources",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    fetchPublicSources,
-  }),
-);
 vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
   startWebsiteCrawl,
 }));
@@ -100,6 +88,26 @@ vi.mock("@/container", () => ({
     knowledgeItemRepository: repo,
     uploadRepository: uploads,
     fileStorageService,
+    municipalitySourceRepository: {
+      findByMunicipalityAndAdapter: async () => ({
+        config: {
+          read: [
+            {
+              url: "https://a.cz/a.pdf",
+              year: 2024,
+              hash: "h",
+              checkedAt: "x",
+            },
+            {
+              url: "https://a.cz/b.pdf",
+              year: 2024,
+              hash: "h",
+              checkedAt: "x",
+            },
+          ],
+        },
+      }),
+    },
     crawlJobRepository: {
       findLatestByMunicipality: async () => ({
         id: "c1",
@@ -134,10 +142,6 @@ describe("/api/municipalities/[id] materials", () => {
 
   it("refuse a non-member", async () => {
     memberOf = [];
-    const json = (body: unknown) => ({
-      method: "POST",
-      body: JSON.stringify(body),
-    });
     const responses = await Promise.all([
       itemsRoute.GET(req("/x"), ctx({})),
       itemsRoute.DELETE(
@@ -152,54 +156,66 @@ describe("/api/municipalities/[id] materials", () => {
       uploadsRoute.GET(req("/x"), ctx({})),
       uploadRoute.DELETE(req("/x"), ctx({ uploadId: "up1" })),
       publicRoute.GET(req("/x?year=2024"), ctx({})),
-      publicRoute.POST(
-        req("/x", json({ source: "weather", year: 2024 })),
-        ctx({}),
-      ),
       crawlRoute.GET(req("/x"), ctx({})),
       crawlRoute.POST(req("/x", { method: "POST" }), ctx({})),
     ]);
-    expect(responses.map((r) => r.status)).toEqual(Array(10).fill(404));
+    expect(responses.map((r) => r.status)).toEqual(Array(9).fill(404));
     expect(repo.update).not.toHaveBeenCalled();
     expect(repo.delete).not.toHaveBeenCalled();
     expect(repo.deleteMany).not.toHaveBeenCalled();
     expect(uploads.delete).not.toHaveBeenCalled();
-    expect(fetchPublicSources).not.toHaveBeenCalled();
     expect(startWebsiteCrawl).not.toHaveBeenCalled();
   });
 
-  it("refetch only the asked source for the asked year", async () => {
-    const res = await publicRoute.POST(
-      req("/x", {
-        method: "POST",
-        body: JSON.stringify({ source: "weather", year: 2024 }),
-      }),
-      ctx({}),
-    );
+  it("says which public sources apply, with the reason when one does not", async () => {
+    const res = await publicRoute.GET(req("/x?year=2024"), ctx({}));
     expect(res.status).toBe(200);
-    expect(fetchPublicSources).toHaveBeenCalledWith(expect.anything(), {
-      municipalityId: "m1",
-      year: 2024,
-      userId: "u1",
-      sources: ["weather"],
-    });
+    const { sources } = (await res.json()) as {
+      sources: { source: string; applies: boolean; reason?: string }[];
+    };
+    expect(sources).toContainEqual(
+      expect.objectContaining({
+        source: "budget",
+        label: "Rozpočet obce (Monitor státní pokladny)",
+        applies: false,
+        reason: "chybí IČO obce",
+      }),
+    );
+    expect(sources).toContainEqual(
+      expect.objectContaining({ source: "wikipedia", applies: true }),
+    );
+  });
+
+  it("refuses an invalid year", async () => {
+    const res = await publicRoute.GET(req("/x?year=1800"), ctx({}));
+    expect(res.status).toBe(400);
+  });
+
+  it("has no download any more (POST answers 405)", () => {
+    expect((publicRoute as Record<string, unknown>).POST).toBeUndefined();
+  });
+
+  it("reports how many website documents were read", async () => {
+    const res = await crawlRoute.GET(req("/x"), ctx({}));
     expect(await res.json()).toMatchObject({
-      result: { ok: true, created: 12 },
+      job: { pagesCrawled: 14 },
+      documents: 2,
     });
   });
 
-  it("refuses an unknown source or year", async () => {
-    for (const body of [
-      { source: "horoskop", year: 2024 },
-      { source: "weather", year: 1800 },
-    ]) {
-      const res = await publicRoute.POST(
-        req("/x", { method: "POST", body: JSON.stringify(body) }),
-        ctx({}),
-      );
-      expect(res.status).toBe(400);
-    }
-    expect(fetchPublicSources).not.toHaveBeenCalled();
+  it("offers only the material origins", async () => {
+    await itemsRoute.GET(req("/x?sourceTypes=api,crawl,manual"), ctx({}));
+    const types = repo.findByMunicipality.mock.calls.map(
+      (c) => (c[1] as { sourceType: string }).sourceType,
+    );
+    expect(types).toEqual(["manual"]);
+    repo.findByMunicipality.mockClear();
+    await itemsRoute.GET(req("/x"), ctx({}));
+    expect(
+      repo.findByMunicipality.mock.calls.map(
+        (c) => (c[1] as { sourceType: string }).sourceType,
+      ),
+    ).toEqual(["upload", "external", "manual", "question", "web"]);
   });
 
   it("filters items by source types, year and text", async () => {

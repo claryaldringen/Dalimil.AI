@@ -31,39 +31,6 @@ function respond(url: string, method: string, body: unknown): Response {
   if (path.includes("/uploads/") && method === "DELETE") {
     return Response.json({ ok: true });
   }
-  if (path.endsWith("/public-data") && method === "GET") {
-    return Response.json({
-      year: 2024,
-      sources: [
-        {
-          source: "weather",
-          label: "Počasí (ČHMÚ)",
-          items: 12,
-          fetchedAt: "2025-02-03T08:00:00.000Z",
-        },
-        {
-          source: "budget",
-          label: "Rozpočet obce (Monitor státní pokladny)",
-          items: 0,
-          fetchedAt: null,
-          needs: "Obec nemá IČO.",
-        },
-      ],
-    });
-  }
-  if (path.endsWith("/public-data") && method === "POST") {
-    return Response.json({
-      result: {
-        source: "weather",
-        label: "Počasí (ČHMÚ)",
-        ok: true,
-        created: 0,
-      },
-    });
-  }
-  if (path.endsWith("/crawl")) {
-    return Response.json({ job: null, websiteUrl: null });
-  }
   return Response.json({ error: "unexpected" }, { status: 500 });
 }
 
@@ -103,9 +70,7 @@ afterEach(() => {
 });
 
 const renderMaterials = () =>
-  render(
-    <Materials municipalityId="m1" years={[2024, 2023]} defaultYear={2024} />,
-  );
+  render(<Materials municipalityId="m1" years={[2024, 2023]} />);
 
 describe("Materials", () => {
   it("shows facts and saves an inline edit", async () => {
@@ -216,36 +181,12 @@ describe("Materials", () => {
     );
   });
 
-  it("lists public data per source with the item count and offers to download again", async () => {
+  it("has exactly the tabs of what the user gave", () => {
     renderMaterials();
-    fireEvent.click(screen.getByRole("tab", { name: "Veřejná data" }));
-    const row = (await screen.findByText("Počasí (ČHMÚ)")).closest("li")!;
-    expect(within(row).getByText(/12 položek/)).toBeInTheDocument();
-    expect(within(row).getByText(/3\. 2\. 2025/)).toBeInTheDocument();
-    expect(
-      calls.some(
-        (c) => c.url === "/api/municipalities/m1/public-data?year=2024",
-      ),
-    ).toBe(true);
-
-    const budget = screen
-      .getByText("Rozpočet obce (Monitor státní pokladny)")
-      .closest("li")!;
-    expect(within(budget).getByText("Obec nemá IČO.")).toBeInTheDocument();
-
-    fireEvent.click(
-      within(row).getByRole("button", {
-        name: "Stáhnout znovu: Počasí (ČHMÚ)",
-      }),
-    );
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        url: "/api/municipalities/m1/public-data",
-        method: "POST",
-        body: { source: "weather", year: 2024 },
-      }),
-    );
-    expect(await within(row).findByText(/nic nového/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Soubory a odkazy",
+      "Fakta",
+    ]);
   });
 
   it("links a fact found on the internet to its page", async () => {

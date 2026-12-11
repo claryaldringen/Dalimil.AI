@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
+import { parseMemory } from "@/application/use-cases/website-documents-memory";
 import { getCrawlStatus } from "@/application/use-cases/get-crawl-status";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
 
@@ -12,12 +13,17 @@ export async function GET(_request: Request, { params }: Params) {
   const access = await sessionMember(id);
   if (!access.ok) return access.response;
   const container = getContainer();
-  const [job, municipality] = await Promise.all([
+  const [job, municipality, documents] = await Promise.all([
     getCrawlStatus(container, id),
     container.municipalityRepository.findById(id),
+    container.municipalitySourceRepository.findByMunicipalityAndAdapter(
+      id,
+      "website_documents",
+    ),
   ]);
   return NextResponse.json({
     websiteUrl: municipality?.websiteUrl ?? null,
+    documents: parseMemory(documents?.config, 0).read.length,
     job: job && {
       status: job.status,
       pagesCrawled: job.pagesCrawled,

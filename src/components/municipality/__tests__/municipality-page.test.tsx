@@ -129,6 +129,85 @@ describe("municipality page", () => {
     ]);
   });
 
+  it("shows the public sources and the website reading as a status", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/public-data")) {
+        return Response.json({
+          sources: [
+            {
+              source: "budget",
+              label: "Rozpočet obce (Monitor státní pokladny)",
+              applies: false,
+              reason: "chybí IČO obce",
+            },
+            {
+              source: "weather",
+              label: "Počasí (ČHMÚ)",
+              applies: true,
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/crawl")) {
+        return Response.json({
+          websiteUrl: "https://www.testovaci-obec.cz",
+          documents: 5,
+          job: {
+            status: "completed",
+            pagesCrawled: 14,
+            startedAt: "2025-02-03T08:00:00.000Z",
+            completedAt: "2025-02-03T08:05:00.000Z",
+            errorMessage: null,
+          },
+        });
+      }
+      return Response.json({});
+    });
+    await renderPage();
+
+    const list = await screen.findByRole("list", {
+      name: "Veřejná data pro psaní",
+    });
+    expect(
+      within(list).getByText(
+        "Rozpočet obce (Monitor státní pokladny) – chybí IČO obce",
+      ),
+    ).toBeInTheDocument();
+    expect(within(list).getByText("Počasí (ČHMÚ)")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Přečteno: 14 stránek a 5 dokumentů, naposledy 3. 2. 2025.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => url === "/api/municipalities/m1/public-data?year=2024",
+      ),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Načíst znovu" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/municipalities/m1/crawl",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+  });
+
+  it("says when the website was never read", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/crawl")
+        ? Response.json({
+            websiteUrl: "https://www.testovaci-obec.cz",
+            documents: 0,
+            job: null,
+          })
+        : Response.json({ sources: [] }),
+    );
+    await renderPage();
+    expect(await screen.findByText("Web se zatím nečetl.")).toBeInTheDocument();
+  });
+
   it("asks for confirmation in place and says what will be deleted", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Opustit obec" }));

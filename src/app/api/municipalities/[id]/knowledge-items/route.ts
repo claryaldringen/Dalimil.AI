@@ -3,13 +3,20 @@ import { z } from "zod";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import type { KnowledgeItem, KnowledgeSourceType } from "@/domain/entities";
-import { KNOWLEDGE_SOURCE_TYPES } from "@/domain/value-objects/knowledge-item-type";
-import { yearRange } from "@/application/use-cases/public-data-status";
+import { MATERIAL_ORIGINS } from "@/application/chronicle/materials";
 
 type Params = { params: Promise<{ id: string }> };
 
 /** At most this many items go to the page; the rest wait for a narrower search. */
 const LIMIT = 200;
+
+/** The whole calendar year, for date filters. */
+function yearRange(year: number): { from: Date; to: Date } {
+  return {
+    from: new Date(`${year}-01-01T00:00:00.000Z`),
+    to: new Date(`${year}-12-31T23:59:59.999Z`),
+  };
+}
 
 const lower = (s: string) => s.toLocaleLowerCase("cs");
 
@@ -22,7 +29,7 @@ function byDate(a: KnowledgeItem, b: KnowledgeItem): number {
 }
 
 /**
- * The municipality's materials of the given source types, optionally of one
+ * The user's materials of the given origins, optionally of one
  * year (undated ones included) and containing a text.
  */
 export async function GET(request: Request, { params }: Params) {
@@ -34,14 +41,14 @@ export async function GET(request: Request, { params }: Params) {
   const types = (search.get("sourceTypes") ?? "")
     .split(",")
     .filter((t): t is KnowledgeSourceType =>
-      (KNOWLEDGE_SOURCE_TYPES as readonly string[]).includes(t),
+      (MATERIAL_ORIGINS as readonly string[]).includes(t),
     );
   const year = Number(search.get("year")) || null;
   const q = lower(search.get("q")?.trim() ?? "");
 
   const repo = getContainer().knowledgeItemRepository;
   const lists = await Promise.all(
-    (types.length ? types : KNOWLEDGE_SOURCE_TYPES).map((sourceType) =>
+    (types.length ? types : MATERIAL_ORIGINS).map((sourceType) =>
       repo.findByMunicipality(id, {
         sourceType,
         ...(year && { dateRange: yearRange(year), includeUndated: true }),

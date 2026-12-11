@@ -6,15 +6,11 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { MaterialsFacts } from "./materials-facts";
 import { MaterialsFiles } from "./materials-files";
-import { MaterialsPublic } from "./materials-public";
-import { MaterialsWebsite } from "./materials-website";
 import { MunicipalitySection } from "./municipality-section";
 
 const TABS = [
   { id: "files", label: "Soubory a odkazy" },
   { id: "facts", label: "Fakta" },
-  { id: "public", label: "Veřejná data" },
-  { id: "website", label: "Web obce" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -22,19 +18,16 @@ type Tab = (typeof TABS)[number]["id"];
 const SEARCH_DELAY_MS = 300;
 
 /**
- * The municipality's materials in four tabs by where they came from. The
+ * The municipality's materials in two tabs by what they are. The
  * search and the year apply to every tab.
  */
 export function Materials({
   municipalityId,
   years,
-  defaultYear,
 }: {
   municipalityId: string;
   /** Years to offer in the filter, newest first. */
   years: number[];
-  /** The year public data is shown for when no year is chosen. */
-  defaultYear: number;
 }) {
   const [tab, setTab] = useState<Tab>("files");
   const [year, setYear] = useState<number | null>(null);
@@ -117,16 +110,6 @@ export function Materials({
         )}
         {tab === "facts" && (
           <MaterialsFacts municipalityId={municipalityId} filters={filters} />
-        )}
-        {tab === "public" && (
-          <MaterialsPublic
-            key={year ?? defaultYear}
-            municipalityId={municipalityId}
-            year={year ?? defaultYear}
-          />
-        )}
-        {tab === "website" && (
-          <MaterialsWebsite municipalityId={municipalityId} filters={filters} />
         )}
       </div>
     </MunicipalitySection>
