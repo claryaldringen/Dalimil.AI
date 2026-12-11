@@ -244,6 +244,9 @@ export class ChmuApiServiceImpl implements ChmuService {
       const dt = row[3] as string;
       const dateStr = dt.slice(0, 10); // "2025-01-15"
       if (!dateStr.startsWith(yearMonthPrefix)) continue;
+      // The temperature comes as the daily mean ("AVG") and as readings at
+      // fixed hours; a day's temperature is its mean.
+      if (row[1] === "T" && row[2] !== "AVG") continue;
       observations.push({
         date: dateStr,
         element: row[1] as string,

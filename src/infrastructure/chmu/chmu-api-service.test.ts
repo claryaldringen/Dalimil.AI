@@ -191,6 +191,40 @@ describe("ChmuApiServiceImpl", () => {
         quality: 0.0,
       });
     });
+
+    it("keeps the daily mean temperature, not the readings at fixed hours", async () => {
+      const row = (vtype: string, value: number) => [
+        "0-203-0-11474",
+        "T",
+        vtype,
+        "2026-11-01T00:00:00Z",
+        value,
+        "",
+        0.0,
+      ];
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            data: {
+              header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+              values: [
+                row("AVG", 5.8),
+                row("06:00", 2.1),
+                row("13:00", 9.4),
+                row("20:00", 5.9),
+              ],
+            },
+          },
+        }),
+      });
+
+      const obs = await service.fetchDailyWeather("0-203-0-11474", 2026, 11);
+
+      expect(obs).toEqual([
+        { date: "2026-11-01", element: "T", value: 5.8, quality: 0.0 },
+      ]);
+    });
   });
 
   describe("historical weather files", () => {
