@@ -161,7 +161,7 @@ type RecheckOutcome =
   | { outcome: "checked"; document: ReadDocument }
   /** Could not be downloaded: keeps its extracts, checked again in a day. */
   | { outcome: "failed"; document: ReadDocument }
-  /** Changed on the website: the entry as it was, until it is read again. */
+  /** Changed on the website: the entry as it was, for the caller to read. */
   | { outcome: "changed"; document: ReadDocument }
   | { outcome: "aborted" };
 
@@ -170,8 +170,9 @@ type RecheckOutcome =
  * website, checked a day ago or never, and not being read by another call –
  * at most MAX_RECHECKS_PER_CALL of them, and tells which changed, without
  * the model. A checked document gets a new `checkedAt`; a changed one keeps
- * its old one until it is read again, so it stays due. `left` is how many
- * due documents this call did not get to.
+ * its old one and stays due until the caller reads it again (or tries to,
+ * when the reading fails). `left` is how many due documents this call did
+ * not get to.
  */
 export async function recheckDocuments(
   deps: { crawlerService: Pick<CrawlerService, "fetchFile"> },

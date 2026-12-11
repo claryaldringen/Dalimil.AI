@@ -431,8 +431,32 @@ describe("readWebsiteDocuments", () => {
 
       expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
       expect(deleteMany).not.toHaveBeenCalled();
-      expect(memory()?.read).toEqual([entry]);
-      expect(memory()?.checkedAt).toEqual({ "2024": OLD });
+      const [kept] = memory()?.read as (typeof entry)[];
+      expect(kept).toMatchObject({ url: doc(1).url, year: 2024, hash: "h1" });
+      expect(Date.now() - Date.parse(kept.checkedAt)).toBeLessThan(DAY);
+    });
+
+    it("does not read again the same day a document that failed to read", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      hashWebsiteDocument.mockResolvedValue("h2");
+      readWebsiteDocument.mockResolvedValue({
+        ok: false,
+        error: "Dokument se nepodařilo přečíst.",
+      });
+      const { tool, memory } = setup({
+        memory: {
+          read: [{ url: doc(1).url, year: 2024, hash: "h1", checkedAt: OLD }],
+          checkedAt: { "2024": OLD },
+        },
+      });
+
+      await tool.execute!({}, call);
+      // Even when the year is due again, the document itself is not.
+      (memory()?.checkedAt as Record<string, string>)["2024"] = OLD;
+      await tool.execute!({}, call);
+
+      expect(hashWebsiteDocument).toHaveBeenCalledTimes(1);
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
     });
 
     it("checks a bounded number of documents per call, the rest in the next", async () => {

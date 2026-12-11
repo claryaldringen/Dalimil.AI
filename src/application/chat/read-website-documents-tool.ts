@@ -102,8 +102,9 @@ export function createReadWebsiteDocumentsTool(
           url: d.url,
           label: listed.get(d.url) ?? d.url,
           again: true,
+          hash: d.hash,
         })),
-        ...unread.map((d) => ({ ...d, again: false })),
+        ...unread.map((d) => ({ ...d, again: false, hash: null })),
       ].filter((d) => !busy(d.url));
       const batch = abortSignal?.aborted
         ? []
@@ -153,18 +154,16 @@ export function createReadWebsiteDocumentsTool(
 
       // A failed document is remembered too: it would fail again and keep
       // the documents after it unread. A changed one that failed keeps its
-      // old hash and check, so it stays due and is read again.
-      const readDocuments = outcomes
-        .filter(({ d, r }) => r.ok || !d.again)
-        .map(({ r, d }) => ({
-          url: d.url,
-          year: ctx.year,
-          hash: r.ok ? r.hash : null,
-          checkedAt: now.toISOString(),
-        }));
-      const readAgain = outcomes.filter(({ d, r }) => d.again && r.ok).length;
+      // old hash (and extracts), so it is read again the next day.
+      const readDocuments = outcomes.map(({ r, d }) => ({
+        url: d.url,
+        year: ctx.year,
+        hash: r.ok ? r.hash : d.hash,
+        checkedAt: now.toISOString(),
+      }));
+      const readAgain = outcomes.filter(({ d }) => d.again).length;
       // Nothing of the year is due once every due document was checked and
-      // every changed one read again.
+      // every changed one read again (or tried).
       const stillDue = recheck
         ? recheck.left + recheck.changed.length - readAgain
         : 0;
