@@ -43,10 +43,13 @@ export const PUBLIC_SOURCE_TIMEOUT_MS = 45_000;
 /** A source that failed is not tried again for this long (stable paging). */
 export const FAILED_SOURCE_RETRY_MS = 5 * 60 * 1000;
 /**
- * ČHMÚ serves an older year in one file per station, up to ~46 MB, which
- * may take two minutes to download; a station that does not measure the
- * temperature needs a second station's file. So weather gets room for two
- * such downloads – a ČHMÚ that is down holds the writer longer.
+ * ČHMÚ serves an older year in one file per station, up to ~46 MB (~95 s at
+ * its ~0.5 MB/s); a station that does not measure the temperature needs the
+ * station metadata (~10 MB) and a second station's file too – ~70 MB for
+ * Račice's 2024, ~140 s. A slower download is not lost with the attempt: the
+ * ČHMÚ client gives a download up only when it stalls, the retry joins it,
+ * and a later load finds its year kept. A ČHMÚ that is down holds the writer
+ * longer.
  */
 export const WEATHER_TIMEOUT_MS = 270_000;
 /**

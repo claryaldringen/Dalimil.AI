@@ -5,12 +5,20 @@ import type {
   WeatherObservation,
   HydroObservation,
   HydroYear,
+  MeasuredPeriod,
 } from "@/domain/services/chmu-service";
 
 const BASE_URL = "https://opendata.chmi.cz";
 const TIMEOUT_MS = 15_000;
-/** A station's historical weather file is large: up to ~46 MB (Lány). */
-const HISTORICAL_TIMEOUT_MS = 120_000;
+/**
+ * A large file – a station's historical weather (up to ~46 MB, Lány) or
+ * the station metadata (~10 MB) – is given up only when no bytes came for
+ * this long: at ČHMÚ's ~0.5 MB/s a slow but progressing download finishes,
+ * however long it takes, and the reads waiting for it share it.
+ */
+const STALL_TIMEOUT_MS = 30_000;
+/** The station metadata is kept this long. */
+const METADATA_KEPT_MS = 24 * 60 * 60 * 1000;
 /**
  * Station-years of historical weather kept in memory, reduced to the
  * readings used (~250 KB each).
@@ -148,11 +156,23 @@ export class ChmuApiServiceImpl implements ChmuService {
   private historicalWeather = new RecentlyUsed<ByMonth<WeatherObservation>>(
     STATION_YEARS_KEPT,
   );
-  /** Station files being downloaded, shared by the reads waiting for them. */
+  /**
+   * Station files being downloaded, shared by the reads waiting for them –
+   * also a retry of the weather, or a later load, that comes while one runs.
+   * Nothing a reader does stops them; only a stall does.
+   */
   private historicalDownloads = new Map<
     string,
     Promise<Map<number, ByMonth<WeatherObservation>>>
   >();
+  /** When each station measured the daily mean temperature, for a day. */
+  private temperaturePeriods: {
+    at: number;
+    periods: ReadonlyMap<string, MeasuredPeriod[]>;
+  } | null = null;
+  private temperaturePeriodsDownload: Promise<
+    ReadonlyMap<string, MeasuredPeriod[]>
+  > | null = null;
   /** Water stations' years: ČHMÚ serves a station's whole year at once. */
   private hydroYears = new RecentlyUsed<HydroYear>(HYDRO_YEARS_KEPT);
 
@@ -173,6 +193,53 @@ export class ChmuApiServiceImpl implements ChmuService {
   private async fetchJson<T>(url: string, timeoutMs?: number): Promise<T> {
     const res = await this.fetchOk(url, timeoutMs);
     return res.json() as Promise<T>;
+  }
+
+  /**
+   * A large JSON file, given up only when it stalls (STALL_TIMEOUT_MS
+   * without bytes, the response included).
+   */
+  private async fetchLargeJson<T>(url: string): Promise<T> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stallAfter = () => {
+      clearTimeout(timer);
+      timer = setTimeout(
+        () =>
+          controller.abort(
+            new Error(
+              `CHMU API: nothing for ${STALL_TIMEOUT_MS / 1000} s from ${url}`,
+            ),
+          ),
+        STALL_TIMEOUT_MS,
+      );
+    };
+    stallAfter();
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { "User-Agent": "DalimilAI/1.0 (obecni-kronika)" },
+      });
+      if (!res.ok) {
+        throw new ChmuHttpError(
+          res.status,
+          `CHMU API error: ${res.status} for ${url}`,
+        );
+      }
+      if (!res.body) throw new Error(`CHMU API: no body for ${url}`);
+      const chunks: Uint8Array[] = [];
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        stallAfter();
+      }
+      clearTimeout(timer);
+      return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async fetchText(url: string): Promise<string> {
@@ -354,8 +421,8 @@ export class ChmuApiServiceImpl implements ChmuService {
     let download = this.historicalDownloads.get(stationId);
     if (!download) {
       const url = `${BASE_URL}/meteorology/climate/historical/data/daily/dly-${stationId}.json`;
-      download = this.fetchJson<ChmuResponse>(url, HISTORICAL_TIMEOUT_MS).then(
-        (data) => weatherByYear(usedReadings(data)),
+      download = this.fetchLargeJson<ChmuResponse>(url).then((data) =>
+        weatherByYear(usedReadings(data)),
       );
       this.historicalDownloads.set(stationId, download);
       // Shared only while it runs: its file is not kept whole.
@@ -367,6 +434,40 @@ export class ChmuApiServiceImpl implements ChmuService {
     const months = byYear.get(year) ?? new Map();
     this.historicalWeather.set(key, months);
     return months;
+  }
+
+  /**
+   * When each station measured the daily mean temperature, from ČHMÚ's
+   * station metadata (~10 MB): downloaded once a day, shared by the reads
+   * waiting for it.
+   */
+  async fetchTemperaturePeriods(): Promise<
+    ReadonlyMap<string, MeasuredPeriod[]>
+  > {
+    const kept = this.temperaturePeriods;
+    if (kept && Date.now() - kept.at < METADATA_KEPT_MS) return kept.periods;
+
+    if (!this.temperaturePeriodsDownload) {
+      const url = `${BASE_URL}/meteorology/climate/historical/metadata/meta2.json`;
+      const download = this.fetchLargeJson<ChmuResponse>(url).then((data) => {
+        const periods = temperaturePeriods(data);
+        this.temperaturePeriods = { at: Date.now(), periods };
+        return periods;
+      });
+      this.temperaturePeriodsDownload = download;
+      download
+        .finally(() => {
+          if (this.temperaturePeriodsDownload === download) {
+            this.temperaturePeriodsDownload = null;
+          }
+        })
+        .catch(() => {});
+    }
+    try {
+      return await this.temperaturePeriodsDownload;
+    } catch (err) {
+      throw downloadError(err, "Station metadata not available");
+    }
   }
 
   /**
@@ -454,6 +555,32 @@ function weatherByMonth(
   const byMonth: ByMonth<WeatherObservation> = new Map();
   for (const reading of readings) addToMonth(byMonth, reading.date, reading);
   return byMonth;
+}
+
+/**
+ * The periods each station measured the daily mean temperature in, from
+ * ČHMÚ's station metadata (meta2.json).
+ */
+function temperaturePeriods(data: ChmuResponse): Map<string, MeasuredPeriod[]> {
+  // header: OBS_TYPE,WSI,BEGIN_DATE,END_DATE,EG_EL_ABBREVIATION,NAME,
+  //         UN_DESCRIPTION,HEIGHT,SCHEDULE
+  const periods = new Map<string, MeasuredPeriod[]>();
+  for (const row of data.data.data.values) {
+    if (row[0] !== "DLY" || row[4] !== "T") continue;
+    // The chronicle takes the daily mean, not readings at fixed hours.
+    if (!String(row[8]).split(",").includes("AVG")) continue;
+    const station = row[1] as string;
+    const to = row[3] as string;
+    const period = {
+      from: row[2] as string,
+      // "3999-12-31…": still measuring.
+      to: to.startsWith("3999") ? null : to,
+    };
+    const list = periods.get(station);
+    if (list) list.push(period);
+    else periods.set(station, [period]);
+  }
+  return periods;
 }
 
 /** Readings by year, and in it by month. */

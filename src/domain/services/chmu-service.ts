@@ -27,6 +27,12 @@ export interface WeatherObservation {
   quality: number;
 }
 
+/** A period a station measured something in. */
+export interface MeasuredPeriod {
+  from: string; // ISO date-time
+  to: string | null; // ISO date-time; null while it still measures it
+}
+
 export interface HydroObservation {
   date: string; // ISO date
   level: number | null; // cm
@@ -65,6 +71,11 @@ export interface ChmuService {
     year: number,
     month: number,
   ): Promise<WeatherObservation[]>;
+  /**
+   * When each station (by id) measured the daily mean temperature, from
+   * ČHMÚ's station metadata. Fails with status 404 when ČHMÚ has none.
+   */
+  fetchTemperaturePeriods(): Promise<ReadonlyMap<string, MeasuredPeriod[]>>;
   /** Fails with status 404 when ČHMÚ has nothing of the station's year. */
   fetchHydroYear(stationId: string, year: number): Promise<HydroYear>;
 }

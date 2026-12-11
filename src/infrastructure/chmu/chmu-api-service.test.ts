@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ChmuApiServiceImpl } from "./chmu-api-service";
 
 // Mock global fetch
@@ -13,6 +14,54 @@ const METADATA_LISTING = `<html><body>
 <a href="meta1-20261206.json">meta1-20261206.json</a>
 <a href="meta2-20261207.json">meta2-20261207.json</a>
 </body></html>`;
+
+/** A large ČHMÚ file, read as a stream like the real one. */
+const jsonFile = (body: unknown) => new Response(JSON.stringify(body));
+
+/**
+ * A response whose body sends `parts` one by one, `everyMs` apart, then
+ * ends – or, with `end: false`, goes quiet. It fails when the request is
+ * aborted, like a real download.
+ */
+function trickle(
+  parts: string[],
+  everyMs: number,
+  signal: AbortSignal | undefined,
+  { end = true } = {},
+) {
+  const encoder = new TextEncoder();
+  let sent = 0;
+  let closed = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal?.addEventListener("abort", () => {
+        if (!closed) controller.error(signal.reason);
+        closed = true;
+      });
+      const next = () => {
+        if (closed) return;
+        if (sent < parts.length) {
+          controller.enqueue(encoder.encode(parts[sent++]));
+          setTimeout(next, everyMs);
+        } else if (end) {
+          closed = true;
+          controller.close();
+        }
+      };
+      setTimeout(next, everyMs);
+    },
+  });
+  return new Response(body);
+}
+
+/** A JSON body cut into `count` parts. */
+function cut(body: unknown, count: number): string[] {
+  const text = JSON.stringify(body);
+  const size = Math.ceil(text.length / count);
+  return Array.from({ length: count }, (_, i) =>
+    text.slice(i * size, (i + 1) * size),
+  );
+}
 
 function mockMetadataListing() {
   mockFetch.mockResolvedValueOnce({
@@ -233,17 +282,14 @@ describe("ChmuApiServiceImpl", () => {
       mockFetch.mockImplementation(async (url: string) =>
         url.includes("/recent/")
           ? { ok: false, status: 404 }
-          : {
-              ok: true,
-              json: async () => ({
+          : jsonFile({
+              data: {
                 data: {
-                  data: {
-                    header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
-                    values: [],
-                  },
+                  header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+                  values: [],
                 },
-              }),
-            },
+              },
+            }),
       );
     }
     const historicalDownloads = (station: string) =>
@@ -300,20 +346,17 @@ describe("ChmuApiServiceImpl", () => {
       mockFetch.mockImplementation(async (url: string) => {
         if (url.includes("/recent/")) return { ok: false, status: 404 };
         await downloaded;
-        return {
-          ok: true,
-          json: async () => ({
+        return jsonFile({
+          data: {
             data: {
-              data: {
-                header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
-                values: [
-                  ["A", "SRA", "SUM", "2010-01-04T00:00:00Z", 4, "", 0],
-                  ["A", "SRA", "SUM", "2011-03-05T00:00:00Z", 6, "", 0],
-                ],
-              },
+              header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+              values: [
+                ["A", "SRA", "SUM", "2010-01-04T00:00:00Z", 4, "", 0],
+                ["A", "SRA", "SUM", "2011-03-05T00:00:00Z", 6, "", 0],
+              ],
             },
-          }),
-        };
+          },
+        });
       });
 
       const reads = Promise.all([
@@ -339,10 +382,7 @@ describe("ChmuApiServiceImpl", () => {
       mockFetch.mockImplementation(async (url: string) =>
         url.includes("/recent/")
           ? { ok: false, status: 503 }
-          : {
-              ok: true,
-              json: async () => ({ data: { data: { values: [] } } }),
-            },
+          : jsonFile({ data: { data: { values: [] } } }),
       );
       const error = await service
         .fetchDailyWeather("A", 2026, 1)
@@ -357,10 +397,7 @@ describe("ChmuApiServiceImpl", () => {
         if (url.includes("/recent/")) {
           throw new DOMException("The operation timed out.", "TimeoutError");
         }
-        return {
-          ok: true,
-          json: async () => ({ data: { data: { values: [] } } }),
-        };
+        return jsonFile({ data: { data: { values: [] } } });
       });
       const error = await service
         .fetchDailyWeather("A", 2026, 1)
@@ -383,29 +420,26 @@ describe("ChmuApiServiceImpl", () => {
       mockFetch.mockImplementation(async (url: string) =>
         url.includes("/recent/")
           ? { ok: false, status: 404 }
-          : {
-              ok: true,
-              json: async () => ({
+          : jsonFile({
+              data: {
                 data: {
-                  data: {
-                    header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
-                    values: [
-                      row("T", "AVG", "2024-01-01T00:00:00Z", 2),
-                      row("T", "07:00", "2024-01-01T00:00:00Z", -1),
-                      row("TMA", "MAX", "2024-01-01T00:00:00Z", 5),
-                      row("TMI", "MIN", "2024-01-01T00:00:00Z", -3),
-                      row("SRA", "SUM", "2024-01-01T00:00:00Z", 4),
-                      row("SNO", "07:00", "2024-01-01T00:00:00Z", 10),
-                      row("Fmax", "MAX", "2024-01-01T00:00:00Z", 20),
-                      row("P", "AVG", "2024-01-01T00:00:00Z", 980),
-                      row("H", "07:00", "2024-01-01T00:00:00Z", 80),
-                      row("SRA", "SUM", "2024-02-03T00:00:00Z", 7),
-                      row("SRA", "SUM", "2023-01-05T00:00:00Z", 9),
-                    ],
-                  },
+                  header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+                  values: [
+                    row("T", "AVG", "2024-01-01T00:00:00Z", 2),
+                    row("T", "07:00", "2024-01-01T00:00:00Z", -1),
+                    row("TMA", "MAX", "2024-01-01T00:00:00Z", 5),
+                    row("TMI", "MIN", "2024-01-01T00:00:00Z", -3),
+                    row("SRA", "SUM", "2024-01-01T00:00:00Z", 4),
+                    row("SNO", "07:00", "2024-01-01T00:00:00Z", 10),
+                    row("Fmax", "MAX", "2024-01-01T00:00:00Z", 20),
+                    row("P", "AVG", "2024-01-01T00:00:00Z", 980),
+                    row("H", "07:00", "2024-01-01T00:00:00Z", 80),
+                    row("SRA", "SUM", "2024-02-03T00:00:00Z", 7),
+                    row("SRA", "SUM", "2023-01-05T00:00:00Z", 9),
+                  ],
                 },
-              }),
-            },
+              },
+            }),
       );
 
       const january = await service.fetchDailyWeather("0-203-0-11433", 2024, 1);
@@ -429,13 +463,76 @@ describe("ChmuApiServiceImpl", () => {
       expect(historicalDownloads("0-203-0-11433")).toBe(1);
     });
 
-    it("gives a station's file two minutes to download", async () => {
-      const timeout = vi.spyOn(AbortSignal, "timeout");
-      serveHistoricalFiles();
-      await service.fetchDailyWeather("A", 2010, 1);
-      // The recent month first, then the station's file.
-      expect(timeout.mock.calls).toEqual([[15_000], [120_000]]);
-      timeout.mockRestore();
+    describe("a slow download", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+      const file = {
+        data: {
+          data: {
+            header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+            values: [["A", "SRA", "SUM", "2010-01-04T00:00:00Z", 4, "", 0]],
+          },
+        },
+      };
+
+      it("goes on as long as the station's file keeps coming", async () => {
+        // Ten parts 20 s apart: over three minutes, never 30 s without bytes.
+        mockFetch.mockImplementation(
+          async (url: string, init?: { signal?: AbortSignal }) =>
+            url.includes("/recent/")
+              ? { ok: false, status: 404 }
+              : trickle(cut(file, 10), 20_000, init?.signal),
+        );
+        const read = service.fetchDailyWeather("A", 2010, 1);
+        await vi.advanceTimersByTimeAsync(220_000);
+        expect((await read).map((o) => o.value)).toEqual([4]);
+      });
+
+      it("gives up a station's file that sends nothing for 30 seconds", async () => {
+        mockFetch.mockImplementation(
+          async (url: string, init?: { signal?: AbortSignal }) =>
+            url.includes("/recent/")
+              ? { ok: false, status: 404 }
+              : trickle(cut(file, 10).slice(0, 2), 1_000, init?.signal, {
+                  end: false,
+                }),
+        );
+        const read = service
+          .fetchDailyWeather("A", 2010, 1)
+          .catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(5_000);
+        const error = await read;
+        expect(error).toBeInstanceOf(Error);
+        // An outage, not missing data.
+        expect((error as { status?: number }).status).toBeUndefined();
+      });
+
+      it("lets a read that comes later join the running download", async () => {
+        mockFetch.mockImplementation(
+          async (url: string, init?: { signal?: AbortSignal }) =>
+            url.includes("/recent/")
+              ? { ok: false, status: 404 }
+              : trickle(cut(file, 10), 20_000, init?.signal),
+        );
+        const first = service.fetchDailyWeather("A", 2010, 1);
+        // A retry of the weather, two minutes into the download.
+        await vi.advanceTimersByTimeAsync(120_000);
+        const retry = service.fetchDailyWeather("A", 2010, 1);
+        await vi.advanceTimersByTimeAsync(100_000);
+        expect((await first).map((o) => o.value)).toEqual([4]);
+        expect((await retry).map((o) => o.value)).toEqual([4]);
+        expect(
+          mockFetch.mock.calls.filter(([url]) =>
+            String(url).includes("/historical/"),
+          ),
+        ).toHaveLength(1);
+      });
     });
 
     it("says ČHMÚ has no data for the station (HTTP 404)", async () => {
@@ -458,6 +555,123 @@ describe("ChmuApiServiceImpl", () => {
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(Error);
       expect((error as { status?: number }).status).not.toBe(404);
+    });
+  });
+
+  describe("fetchTemperaturePeriods", () => {
+    const META2 =
+      "https://opendata.chmi.cz/meteorology/climate/historical/metadata/meta2.json";
+    const row = (
+      obsType: string,
+      station: string,
+      from: string,
+      to: string,
+      element: string,
+      schedule: string,
+    ) => [obsType, station, from, to, element, "Teplota", "°C", 2.0, schedule];
+    const metadata = {
+      data: {
+        type: "DataCollection",
+        data: {
+          header:
+            "OBS_TYPE,WSI,BEGIN_DATE,END_DATE,EG_EL_ABBREVIATION,NAME,UN_DESCRIPTION,HEIGHT,SCHEDULE",
+          values: [
+            row(
+              "DLY",
+              "L",
+              "2010-04-01T00:00:00Z",
+              "2017-12-31T23:59:00Z",
+              "T",
+              "AVG,06:00,13:00,20:00",
+            ),
+            row(
+              "DLY",
+              "L",
+              "2018-01-01T00:00:00Z",
+              "3999-12-31T23:59:00Z",
+              "T",
+              "AVG,06:00,13:00,20:00",
+            ),
+            // Not the daily mean, or not the temperature.
+            row(
+              "DLY",
+              "M",
+              "1990-01-01T00:00:00Z",
+              "3999-12-31T23:59:00Z",
+              "T",
+              "06:00,13:00,20:00",
+            ),
+            row(
+              "DLY",
+              "M",
+              "1990-01-01T00:00:00Z",
+              "3999-12-31T23:59:00Z",
+              "TMA",
+              "20:00",
+            ),
+            row(
+              "10M",
+              "N",
+              "1990-01-01T00:00:00Z",
+              "3999-12-31T23:59:00Z",
+              "T",
+              "10M",
+            ),
+          ],
+        },
+      },
+    };
+
+    it("reads when each station measured the daily mean temperature", async () => {
+      mockFetch.mockResolvedValue(jsonFile(metadata));
+
+      const periods = await service.fetchTemperaturePeriods();
+
+      expect(mockFetch.mock.calls[0][0]).toBe(META2);
+      expect([...periods.entries()]).toEqual([
+        [
+          "L",
+          [
+            { from: "2010-04-01T00:00:00Z", to: "2017-12-31T23:59:00Z" },
+            // Still measuring.
+            { from: "2018-01-01T00:00:00Z", to: null },
+          ],
+        ],
+      ]);
+    });
+
+    it("downloads the metadata once a day, shared by the reads waiting for it", async () => {
+      vi.useFakeTimers();
+      try {
+        mockFetch.mockImplementation(async () => jsonFile(metadata));
+        await Promise.all([
+          service.fetchTemperaturePeriods(),
+          service.fetchTemperaturePeriods(),
+        ]);
+        await service.fetchTemperaturePeriods();
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+        await service.fetchTemperaturePeriods();
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the status of a failed download, and tries again", async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 503 });
+      const error = await service
+        .fetchTemperaturePeriods()
+        .catch((e: unknown) => e);
+      expect((error as { status?: number }).status).toBe(503);
+
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+      const missing = await service
+        .fetchTemperaturePeriods()
+        .catch((e: unknown) => e);
+      expect((missing as { status?: number }).status).toBe(404);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });
 
