@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CrawlJobRepository } from "@/domain/repositories/crawl-job-repository";
 import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
@@ -165,9 +166,27 @@ export async function findYearDocuments(
   return { read: true, documents };
 }
 
+/** SHA-256 of a document's bytes: tells a document that changed on the website. */
+function documentHash(buffer: Buffer): string {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
 /**
- * Downloads one document and saves what it says as materials from the
- * municipality's website, with the document's address as their source.
+ * Downloads a document only to tell whether it changed since it was read:
+ * its hash, or null when it cannot be downloaded.
+ */
+export async function hashWebsiteDocument(
+  deps: { crawlerService: Pick<CrawlerService, "fetchFile"> },
+  url: string,
+): Promise<string | null> {
+  const file = await deps.crawlerService.fetchFile(url);
+  return file ? documentHash(file.buffer) : null;
+}
+
+/**
+ * Downloads one document and saves what it says as the municipality
+ * website's extracts, with the document's address as their source; returns
+ * the hash of the document it read.
  */
 export async function readWebsiteDocument(
   deps: {
@@ -187,9 +206,12 @@ export async function readWebsiteDocument(
     /** The chronicle year the document is read for. */
     year: number;
   },
-): Promise<{ ok: true; items: number } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; items: number; hash: string } | { ok: false; error: string }
+> {
   const file = await deps.crawlerService.fetchFile(input.url);
   if (!file) return { ok: false, error: "Dokument se nepodařilo stáhnout." };
+  const hash = documentHash(file.buffer);
 
   const extension =
     new URL(input.url).pathname.split(".").pop()?.toLowerCase() ?? "";
@@ -206,7 +228,7 @@ export async function readWebsiteDocument(
       mimeType,
       HELPER_MODEL_ID,
     );
-    if (!text.trim()) return { ok: true, items: 0 };
+    if (!text.trim()) return { ok: true, items: 0, hash };
 
     const { items } = await deps.documentProcessorService.processDocument(
       HELPER_MODEL_ID,
@@ -226,7 +248,7 @@ export async function readWebsiteDocument(
         metadata: { ...item.metadata, fileName: input.label },
       })),
     );
-    return { ok: true, items: items.length };
+    return { ok: true, items: items.length, hash };
   } catch (e) {
     console.error(
       `[website-documents] Reading ${input.url} failed:`,

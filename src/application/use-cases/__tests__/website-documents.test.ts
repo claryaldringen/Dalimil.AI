@@ -1,6 +1,14 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import type { WebsiteDocumentLink } from "@/domain/services/crawler-service";
-import { findYearDocuments, readWebsiteDocument } from "../website-documents";
+import {
+  findYearDocuments,
+  hashWebsiteDocument,
+  readWebsiteDocument,
+} from "../website-documents";
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(Buffer.from(text)).digest("hex");
 
 function page(url: string, title: string | null = null) {
   return {
@@ -224,6 +232,7 @@ describe("readWebsiteDocument", () => {
     expect(await readWebsiteDocument(deps, input)).toEqual({
       ok: true,
       items: 1,
+      hash: sha256("%PDF"),
     });
     expect(createMany).toHaveBeenCalledWith([
       expect.objectContaining({
@@ -270,5 +279,43 @@ describe("readWebsiteDocument", () => {
       error: "Dokument se nepodařilo stáhnout.",
     });
     expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it("tells the hash of a document that says nothing", async () => {
+    const { deps, extractText } = reader({
+      buffer: Buffer.from("%PDF-empty"),
+      mimeType: "application/pdf",
+    });
+    extractText.mockResolvedValueOnce({ text: " ", method: "parse" });
+    expect(await readWebsiteDocument(deps, input)).toEqual({
+      ok: true,
+      items: 0,
+      hash: sha256("%PDF-empty"),
+    });
+  });
+});
+
+describe("hashWebsiteDocument", () => {
+  it("downloads the document only to hash it", async () => {
+    const fetchFile = vi.fn(async () => ({
+      buffer: Buffer.from("%PDF"),
+      mimeType: "application/pdf",
+    }));
+    expect(
+      await hashWebsiteDocument(
+        { crawlerService: { fetchFile } },
+        "https://obec.cz/f/zapis-3.pdf",
+      ),
+    ).toBe(sha256("%PDF"));
+    expect(fetchFile).toHaveBeenCalledWith("https://obec.cz/f/zapis-3.pdf");
+  });
+
+  it("says nothing when the document cannot be downloaded", async () => {
+    expect(
+      await hashWebsiteDocument(
+        { crawlerService: { fetchFile: async () => null } },
+        "https://obec.cz/f/zapis-3.pdf",
+      ),
+    ).toBeNull();
   });
 });
