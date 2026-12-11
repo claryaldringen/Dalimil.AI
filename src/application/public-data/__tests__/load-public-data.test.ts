@@ -4,6 +4,7 @@ import type { ActivityItem } from "@/lib/activity";
 import { PUBLIC_SOURCES } from "../types";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
+  FAILED_SOURCE_RETRY_MS,
   PUBLIC_DATA_CACHE_MS,
   PUBLIC_SOURCE_TIMEOUT_MS,
   WEATHER_TIMEOUT_MS,
@@ -268,14 +269,57 @@ describe("loadPublicData", () => {
     expect(fetchByTitle).toHaveBeenCalledTimes(wikipediaCalls * 2);
   });
 
-  it("does not cache a failure", async () => {
+  it("remembers a failure for 5 minutes without trying again", async () => {
+    const { deps, fetchPosts } = makeDeps();
+    fetchPosts.mockRejectedValue(new Error("down"));
+    const first = await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchPosts).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(NOW.getTime() + FAILED_SOURCE_RETRY_MS - 1);
+    const reports: ActivityItem[] = [];
+    const second = await loadPublicData(deps, {
+      municipality,
+      year: 2024,
+      report: (i) => reports.push(i),
+    });
+    expect(fetchPosts).toHaveBeenCalledTimes(2);
+    expect(second.failed).toEqual(first.failed);
+    expect(reports.filter((r) => r.label.includes("Munipolis"))).toEqual([
+      expect.objectContaining({ state: "failed", note: "down" }),
+    ]);
+  });
+
+  it("tries a failed source again after 5 minutes, and a success clears it", async () => {
     const { deps, fetchPosts } = makeDeps();
     fetchPosts.mockRejectedValueOnce(new Error("a"));
     fetchPosts.mockRejectedValueOnce(new Error("b"));
     await loadPublicData(deps, { municipality, year: 2024 });
     fetchPosts.mockResolvedValue([]);
+    vi.setSystemTime(NOW.getTime() + FAILED_SOURCE_RETRY_MS);
     const data = await loadPublicData(deps, { municipality, year: 2024 });
     expect(fetchPosts).toHaveBeenCalledTimes(3);
+    expect(data.failed).toEqual([]);
+    clearPublicDataCache();
+    const again = await loadPublicData(deps, { municipality, year: 2024 });
+    expect(again.failed).toEqual([]);
+  });
+
+  it("does not remember an aborted load as a failure", async () => {
+    const { deps, fetchPosts } = makeDeps();
+    fetchPosts.mockImplementation(() => new Promise(() => {}));
+    const controller = new AbortController();
+    const pending = loadPublicData(deps, {
+      municipality,
+      year: 2024,
+      abortSignal: controller.signal,
+    });
+    const assertion = expect(pending).rejects.toThrow("zrušeno");
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort(new Error("zrušeno"));
+    await assertion;
+    fetchPosts.mockReset();
+    fetchPosts.mockResolvedValue([]);
+    const data = await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchPosts).toHaveBeenCalledTimes(1);
     expect(data.failed).toEqual([]);
   });
 

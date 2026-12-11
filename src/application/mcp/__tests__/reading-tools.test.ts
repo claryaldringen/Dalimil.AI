@@ -387,28 +387,66 @@ describe("MCP reading tools", () => {
     expect(text.indexOf("Zápis")).toBeLessThan(text.indexOf("Z webu"));
     expect(text.indexOf("Z webu")).toBeLessThan(text.indexOf("Wimbledon"));
     expect(result.total).toBe(3);
-    // the fake municipality cannot read the weather; Wikipedia did not fail
-    expect(result.failedPublicSources).not.toContain(
-      "Události v ČR a ve světě (Wikipedie)",
-    );
+    // the fake municipality has no weather station
+    expect(result.failedPublicSources).toEqual(["Počasí (ČHMÚ)"]);
   });
 
-  it("names the public sources that failed on page 1 only", async () => {
+  it("names the failed public sources on every page", async () => {
     vi.mocked(fetchByTitle).mockRejectedValue(new Error("down"));
     const f = fakeContainer();
-    const first = await call(
-      readingTools(context(f.container)),
-      "read_materials",
-      { chronicleId: "e1" },
-    );
-    expect(first.failedPublicSources).toContain(
-      "Události v ČR a ve světě (Wikipedie)",
-    );
-    const second = await call(
-      readingTools(context(f.container)),
-      "read_materials",
-      { chronicleId: "e1", page: 2 },
-    );
-    expect(second.failedPublicSources).toBeUndefined();
+    const labels = ["Události v ČR a ve světě (Wikipedie)", "Počasí (ČHMÚ)"];
+    for (const page of [1, 2]) {
+      const result = await call(
+        readingTools(context(f.container)),
+        "read_materials",
+        { chronicleId: "e1", page },
+      );
+      expect((result.failedPublicSources as string[]).sort()).toEqual(
+        [...labels].sort(),
+      );
+    }
+  });
+
+  it("keeps the pages stable when a failed source recovers meanwhile", async () => {
+    const wiki = {
+      url: "https://cs.wikipedia.org/wiki/2025",
+      extract: `== Události ==
+=== Česko ===
+13. července – Tenistka vyhrála Wimbledon.
+== Narození ==`,
+    } as Awaited<ReturnType<typeof fetchByTitle>>;
+    // the first load tries twice and fails; later calls would succeed
+    vi.mocked(fetchByTitle)
+      .mockRejectedValueOnce(new Error("down"))
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue(wiki);
+    const f = fakeContainer({
+      items: Array.from({ length: 40 }, (_, i) =>
+        knowledgeItem({
+          id: `k${i}`,
+          title: `Položka ${i}`,
+          content: "x".repeat(2_000),
+          sourceType: "upload",
+        }),
+      ),
+    });
+    const tools = readingTools(context(f.container));
+    const first = await call(tools, "read_materials", { chronicleId: "e1" });
+    expect(first.pages).toBeGreaterThan(1);
+    const texts = [first.text as string];
+    for (let page = 2; page <= (first.pages as number); page++) {
+      const next = await call(tools, "read_materials", {
+        chronicleId: "e1",
+        page,
+      });
+      expect(next.total).toBe(first.total);
+      expect(next.pages).toBe(first.pages);
+      texts.push(next.text as string);
+    }
+    const all = texts.join("\n\n");
+    for (let i = 0; i < 40; i++) {
+      expect(all.match(new RegExp(`Položka ${i}\\b`, "g"))).toHaveLength(1);
+    }
+    expect(all).not.toContain("Wimbledon");
   });
 });

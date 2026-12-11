@@ -34,6 +34,8 @@ import {
 
 export const PUBLIC_DATA_CACHE_MS = 24 * 60 * 60 * 1000;
 export const PUBLIC_SOURCE_TIMEOUT_MS = 45_000;
+/** A source that failed is not tried again for this long (stable paging). */
+export const FAILED_SOURCE_RETRY_MS = 5 * 60 * 1000;
 /** ČHMÚ serves a 10–15 MB file per station, so weather gets longer. */
 export const WEATHER_TIMEOUT_MS = 150_000;
 /** Munipolis only serves its latest posts. */
@@ -116,9 +118,12 @@ export function lacksMunicipalityCode(status: PublicSourceStatus): boolean {
 
 const cache = new Map<string, { at: number; entries: PublicDataEntry[] }>();
 
+const failures = new Map<string, { at: number; error: string }>();
+
 /** For tests. */
 export function clearPublicDataCache(): void {
   cache.clear();
+  failures.clear();
 }
 
 function readSource(
@@ -238,6 +243,11 @@ export async function loadPublicData(
         });
         return { status, entries: hit.entries };
       }
+      const failure = failures.get(key);
+      if (failure && Date.now() - failure.at < FAILED_SOURCE_RETRY_MS) {
+        report?.({ ...shown, state: "failed", note: failure.error });
+        return { status, error: failure.error };
+      }
       report?.({ ...shown, state: "running" });
       try {
         const entries = await readWithRetry(
@@ -248,6 +258,7 @@ export async function loadPublicData(
           abortSignal,
         );
         cache.set(key, { at: Date.now(), entries });
+        failures.delete(key);
         report?.({
           ...shown,
           state: "done",
@@ -260,6 +271,7 @@ export async function loadPublicData(
           throw abortSignal.reason;
         }
         const error = shortError("[loadPublicData]", status.source, e);
+        failures.set(key, { at: Date.now(), error });
         report?.({ ...shown, state: "failed", note: error });
         return { status, error };
       }
