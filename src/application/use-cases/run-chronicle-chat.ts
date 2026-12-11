@@ -12,6 +12,7 @@ import {
 } from "ai";
 import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
+import type { StopOutcome } from "@/lib/turn-running";
 import { listSections } from "@/lib/markdown-sections";
 import { CHAT_MODEL_ID } from "@/lib/constants";
 import {
@@ -101,13 +102,13 @@ export function isChronicleTurnRunning(entryId: string): boolean {
 
 /**
  * Stops Dalimil's answer in this chronicle's conversation (the user's Stop);
- * what he said and did so far is kept. False when he is not answering; the
- * turn of `messageId`, if it begins in a few seconds, then begins stopped.
+ * what he said and did so far is kept. When he is not answering `messageId`,
+ * its turn, if it begins in a few seconds, begins stopped (`StopOutcome`).
  */
 export function stopChronicleTurn(
   entryId: string,
   messageId?: string,
-): boolean {
+): StopOutcome {
   return chronicleTurns.stop(entryId, messageId);
 }
 

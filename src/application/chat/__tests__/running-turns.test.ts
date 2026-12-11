@@ -42,7 +42,7 @@ describe("turn registry", () => {
     const other = turns.begin("e2")!;
     expect(turn.signal.aborted).toBe(false);
 
-    expect(turns.stop("e1")).toBe(true);
+    expect(turns.stop("e1")).toBe("turn");
     expect(turn.signal.aborted).toBe(true);
     expect(other.signal.aborted).toBe(false);
     // Stopped, it still holds the conversation until it has wound down
@@ -55,11 +55,11 @@ describe("turn registry", () => {
 
   it("stops nothing when no turn runs", () => {
     const turns = createTurnRegistry();
-    expect(turns.stop("e1")).toBe(false);
+    expect(turns.stop("e1")).toBe("none");
 
     const ended = turns.begin("e1")!;
     ended.end();
-    expect(turns.stop("e1")).toBe(false);
+    expect(turns.stop("e1")).toBe("none");
     expect(ended.signal.aborted).toBe(false);
   });
 
@@ -71,7 +71,7 @@ describe("turn registry", () => {
 
   it("starts stopped the turn of a message stopped before its turn began", () => {
     const turns = createTurnRegistry();
-    expect(turns.stop("e1", "m1")).toBe(false);
+    expect(turns.stop("e1", "m1")).toBe("early");
     expect(turns.begin("e1", "m1")!.signal.aborted).toBe(true);
   });
 
@@ -96,13 +96,13 @@ describe("turn registry", () => {
   it("stops the running turn when the stop names its message or none", () => {
     const turns = createTurnRegistry();
     const turn = turns.begin("e1", "m1")!;
-    expect(turns.stop("e1", "m1")).toBe(true);
+    expect(turns.stop("e1", "m1")).toBe("turn");
     expect(turn.signal.aborted).toBe(true);
     turn.end();
 
     // A page waiting for the turn does not know its message.
     const next = turns.begin("e1", "m2")!;
-    expect(turns.stop("e1")).toBe(true);
+    expect(turns.stop("e1")).toBe("turn");
     expect(next.signal.aborted).toBe(true);
   });
 
@@ -111,7 +111,7 @@ describe("turn registry", () => {
     // must not end the turn the first tab is waiting for.
     const turns = createTurnRegistry();
     const running = turns.begin("e1", "m1")!;
-    expect(turns.stop("e1", "m2")).toBe(false);
+    expect(turns.stop("e1", "m2")).toBe("other-turn");
     expect(running.signal.aborted).toBe(false);
     running.end();
 

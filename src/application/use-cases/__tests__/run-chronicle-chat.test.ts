@@ -476,7 +476,7 @@ describe("runChronicleChat", () => {
     ) => unknown;
     // The user presses Stop while Dalimil rewrites the chapter.
     ai.streamChapter.mockImplementationOnce((...args: unknown[]) => {
-      expect(stopChronicleTurn("e1")).toBe(true);
+      expect(stopChronicleTurn("e1")).toBe("turn");
       return write(...args);
     });
     const calls = model.doStreamCalls.length;
@@ -499,7 +499,7 @@ describe("runChronicleChat", () => {
     const reply = getStored().find((r) => r.role === "assistant");
     expect(JSON.stringify(reply?.message)).toContain("tool-writeSection");
     expect(isChronicleTurnRunning("e1")).toBe(false);
-    expect(stopChronicleTurn("e1")).toBe(false);
+    expect(stopChronicleTurn("e1")).toBe("none");
   });
 
   const message = (id: string): ChronicleUIMessage => ({
@@ -511,7 +511,7 @@ describe("runChronicleChat", () => {
   it("stops a turn whose Stop came before it began", async () => {
     const { entry, container, getStored } = fakeContainer();
     // Stop pressed while the message was still on its way.
-    expect(stopChronicleTurn("e1", "u1")).toBe(false);
+    expect(stopChronicleTurn("e1", "u1")).toBe("early");
 
     const turn = await runChronicleChat(container, {
       entryId: "e1",

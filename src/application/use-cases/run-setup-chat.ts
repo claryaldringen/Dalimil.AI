@@ -21,6 +21,7 @@ import {
   withoutEmptyReplies,
 } from "@/lib/chat-parts";
 import { SETUP_CLIENT_TOOLS, type SetupUIMessage } from "@/lib/setup-chat";
+import type { StopOutcome } from "@/lib/turn-running";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { buildSetupChatSystemPrompt } from "@/infrastructure/ai/prompts/setup-chat-system";
 import {
@@ -119,11 +120,11 @@ export function setupConversationMovedTo(
 
 /**
  * Stops Dalimil's answer in the user's new-chronicle conversation (the
- * user's Stop); what he said and did so far is kept. False when he is not
- * answering; the turn of `messageId`, if it begins in a few seconds, then
- * begins stopped.
+ * user's Stop); what he said and did so far is kept. When he is not
+ * answering `messageId`, its turn, if it begins in a few seconds, begins
+ * stopped (`StopOutcome`).
  */
-export function stopSetupTurn(userId: string, messageId?: string): boolean {
+export function stopSetupTurn(userId: string, messageId?: string): StopOutcome {
   return setupTurns.stop(userId, messageId);
 }
 

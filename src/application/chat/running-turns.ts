@@ -8,6 +8,7 @@
  */
 
 import { consumeStream } from "ai";
+import type { StopOutcome } from "@/lib/turn-running";
 
 /** Thrown when a conversation gets a new turn while one is running. */
 export class TurnInProgressError extends Error {
@@ -35,12 +36,12 @@ export interface TurnRegistry {
    * Stops the running turn when it answers `messageId`, or whatever turn
    * runs when no message is named (a page waiting for the turn); the turn
    * keeps the conversation until it has wound down and saved what it said.
-   * Otherwise false, and a stop for `messageId` waits a little for that
-   * message's turn: the Stop button can be pressed while the message is
-   * still on its way to the server, and another message's turn may still be
-   * running (the message then gets a 409).
+   * Otherwise a stop for `messageId` waits a little for that message's turn:
+   * the Stop button can be pressed while the message is still on its way to
+   * the server (`early`), and another message's turn may still be running
+   * (`other-turn`: it goes on, and the message then gets a 409).
    */
-  stop(key: string, messageId?: string): boolean;
+  stop(key: string, messageId?: string): StopOutcome;
 }
 
 export function createTurnRegistry(
@@ -98,10 +99,11 @@ export function createTurnRegistry(
       const running = isRunning(key) ? started.get(key) : undefined;
       if (running && (!messageId || running.messageId === messageId)) {
         running.controller.abort();
-        return true;
+        return "turn";
       }
-      if (messageId) earlyStops.set(key, { messageId, at: now() });
-      return false;
+      if (!messageId) return "none";
+      earlyStops.set(key, { messageId, at: now() });
+      return running ? "other-turn" : "early";
     },
   };
 }

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 let signedIn = true;
 const stopSetupTurn = vi.hoisted(() =>
-  vi.fn((_userId: string, _messageId?: string) => true),
+  vi.fn((_userId: string, _messageId?: string): string => "turn"),
 );
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => (signedIn ? { user: { id: "u1" } } : null),
@@ -30,7 +30,8 @@ describe("POST /api/setup/chat/stop", () => {
 
   it("stops Dalimil's answer in the user's new-chronicle conversation", async () => {
     const res = await stop();
-    expect(res.status).toBe(204);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ stopped: "turn" });
     expect(stopSetupTurn).toHaveBeenCalledWith("u1", undefined);
   });
 
@@ -39,9 +40,17 @@ describe("POST /api/setup/chat/stop", () => {
     expect(stopSetupTurn).toHaveBeenCalledWith("u1", "k1");
   });
 
-  it("answers 204 also when Dalimil is not answering", async () => {
-    stopSetupTurn.mockReturnValueOnce(false);
-    expect((await stop()).status).toBe(204);
+  it("says when it only noted the stop for the message's turn", async () => {
+    stopSetupTurn.mockReturnValueOnce("other-turn");
+    const res = await stop(JSON.stringify({ messageId: "k1" }));
+    expect(await res.json()).toEqual({ stopped: "other-turn" });
+  });
+
+  it("says when Dalimil is not answering", async () => {
+    stopSetupTurn.mockReturnValueOnce("none");
+    const res = await stop();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ stopped: "none" });
   });
 
   it("refuses without a session", async () => {

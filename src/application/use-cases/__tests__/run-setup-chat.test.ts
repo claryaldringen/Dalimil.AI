@@ -303,7 +303,7 @@ describe("runSetupChat", () => {
     // The user presses Stop while the register is searched.
     fake.aresService.searchMunicipalities.mockImplementationOnce(async () => {
       await new Promise((r) => setTimeout(r, 10));
-      expect(stopSetupTurn("user-1")).toBe(true);
+      expect(stopSetupTurn("user-1")).toBe("turn");
       return [KALISTE];
     });
 
@@ -320,13 +320,13 @@ describe("runSetupChat", () => {
     // Dalimil is not asked for his next step, but his search is kept.
     expect(streamCall).toBe(1);
     expect(JSON.stringify(stored()[1])).toContain("tool-searchMunicipality");
-    expect(stopSetupTurn("user-1")).toBe(false);
+    expect(stopSetupTurn("user-1")).toBe("none");
   });
 
   it("stops a turn whose Stop came before it began", async () => {
     script = [() => textStep("Dobrý den, jsem Dalimil.")];
     const { container, stored } = fakeContainer({});
-    expect(stopSetupTurn("user-1", "k1")).toBe(false);
+    expect(stopSetupTurn("user-1", "k1")).toBe("early");
 
     await (
       await runSetupChat(container, input(kickoff))

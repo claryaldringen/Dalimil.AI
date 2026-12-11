@@ -6,7 +6,9 @@ const entries: Record<string, { id: string; municipalityId: string }> = {
 };
 let memberOf = ["m1"];
 let signedIn = true;
-const stopChronicleTurn = vi.hoisted(() => vi.fn((_id: string) => true));
+const stopChronicleTurn = vi.hoisted(() =>
+  vi.fn((_id: string, _messageId?: string): string => "turn"),
+);
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => (signedIn ? { user: { id: "u1" } } : null),
 }));
@@ -45,7 +47,8 @@ describe("POST /api/chronicle/entries/[id]/chat/stop", () => {
 
   it("stops Dalimil's answer in the chronicle's conversation", async () => {
     const res = await stop("e1");
-    expect(res.status).toBe(204);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ stopped: "turn" });
     expect(stopChronicleTurn).toHaveBeenCalledWith("e1", undefined);
   });
 
@@ -58,9 +61,23 @@ describe("POST /api/chronicle/entries/[id]/chat/stop", () => {
     expect(stopChronicleTurn).toHaveBeenLastCalledWith("e1", undefined);
   });
 
-  it("answers 204 also when Dalimil is not answering", async () => {
-    stopChronicleTurn.mockReturnValueOnce(false);
-    expect((await stop("e1")).status).toBe(204);
+  it("says when it only noted the stop for the message's turn", async () => {
+    // Another message's turn runs: the message named gets refused.
+    stopChronicleTurn.mockReturnValueOnce("other-turn");
+    const res = await stop("e1", JSON.stringify({ messageId: "u7" }));
+    expect(await res.json()).toEqual({ stopped: "other-turn" });
+
+    // Nothing runs yet: the message's turn begins stopped.
+    stopChronicleTurn.mockReturnValueOnce("early");
+    const early = await stop("e1", JSON.stringify({ messageId: "u7" }));
+    expect(await early.json()).toEqual({ stopped: "early" });
+  });
+
+  it("says when Dalimil is not answering", async () => {
+    stopChronicleTurn.mockReturnValueOnce("none");
+    const res = await stop("e1");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ stopped: "none" });
   });
 
   it("does not stop a chronicle of another municipality", async () => {
