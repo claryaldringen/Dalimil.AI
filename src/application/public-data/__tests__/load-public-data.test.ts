@@ -303,6 +303,56 @@ describe("loadPublicData", () => {
     expect(again.failed).toEqual([]);
   });
 
+  it("reads weather again once the station data is filled in", async () => {
+    const { deps, fetchDailyWeather } = makeDeps();
+    const bare = { ...municipality, context: {} } as unknown as Municipality;
+    const missing = vi.mocked(
+      deps.municipalitySourceRepository.findByMunicipalityAndAdapter,
+    );
+    missing.mockResolvedValue(null);
+    const first = await loadPublicData(deps, {
+      municipality: bare,
+      year: 2024,
+    });
+    expect(first.failed.map((f) => f.source)).toContain("weather");
+    missing.mockResolvedValue({
+      id: "s1",
+      config: { stationId: "ST1" },
+    } as never);
+    const second = await loadPublicData(deps, { municipality, year: 2024 });
+    expect(second.failed.map((f) => f.source)).not.toContain("weather");
+    expect(fetchDailyWeather).toHaveBeenCalled();
+  });
+
+  it("does not serve a cached budget after the IČO changes", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    await loadPublicData(deps, { municipality, year: 2024 });
+    const calls = fetchBudgetsForIcos.mock.calls.length;
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(calls);
+    await loadPublicData(deps, {
+      municipality: { ...municipality, ico: "99999999" } as Municipality,
+      year: 2024,
+    });
+    expect(fetchBudgetsForIcos.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("keeps Wikipedia cached across a change of codes", async () => {
+    const { deps } = makeDeps();
+    await loadPublicData(deps, { municipality, year: 2024 });
+    const calls = vi.mocked(fetchByTitle).mock.calls.length;
+    await loadPublicData(deps, {
+      municipality: {
+        ...municipality,
+        ico: "1",
+        cisObce: "2",
+        nutsOkres: "CZ0999",
+      } as Municipality,
+      year: 2024,
+    });
+    expect(fetchByTitle).toHaveBeenCalledTimes(calls);
+  });
+
   it("does not remember an aborted load as a failure", async () => {
     const { deps, fetchPosts } = makeDeps();
     fetchPosts.mockImplementation(() => new Promise(() => {}));

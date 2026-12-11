@@ -118,6 +118,37 @@ export function lacksMunicipalityCode(status: PublicSourceStatus): boolean {
 
 const cache = new Map<string, { at: number; entries: PublicDataEntry[] }>();
 
+/**
+ * The cache key of a source: the municipality and year plus the municipality
+ * fields that source's reader uses, so data filled in later (codes, location)
+ * is read fresh instead of served from a stale success or failure.
+ */
+function sourceKey(
+  source: PublicSource,
+  municipality: Municipality,
+  year: number,
+): string {
+  const m = municipality;
+  const ctx = (m.context ?? {}) as { lat?: number; lon?: number };
+  const used: unknown[] = (() => {
+    switch (source) {
+      case "weather":
+        return [ctx.lat, ctx.lon];
+      case "elections":
+        return [m.cisObce, m.nutsOkres];
+      case "budget":
+        return [m.ico];
+      case "population":
+        return [m.cisObce];
+      case "munipolis":
+        return [m.munipolisSlug];
+      default:
+        return [];
+    }
+  })();
+  return JSON.stringify([source, m.id, year, ...used]);
+}
+
 const failures = new Map<string, { at: number; error: string }>();
 
 /** For tests. */
@@ -233,7 +264,7 @@ export async function loadPublicData(
     applicable.map(async (status): Promise<Outcome> => {
       const href = sourceHref(status.source, year, municipality);
       const shown = { label: status.label, ...(href && { href }) };
-      const key = `${status.source}:${municipality.id}:${year}`;
+      const key = sourceKey(status.source, municipality, year);
       const hit = cache.get(key);
       if (hit && Date.now() - hit.at < PUBLIC_DATA_CACHE_MS) {
         report?.({
