@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
+import { keepAlive } from "@/app/api/_lib/keep-alive";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import { env } from "@/lib/env";
@@ -11,6 +12,7 @@ import {
   runSetupChat,
 } from "@/application/use-cases/run-setup-chat";
 import { InvalidChatMessageError } from "@/application/chat/merge-incoming-message";
+import { TurnInProgressError } from "@/application/chat/running-turns";
 import type { SetupUIMessage } from "@/lib/setup-chat";
 
 // Confirming a new municipality or its website starts background work in
@@ -58,14 +60,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const stream = await runSetupChat(getContainer(), {
+    // The turn is not tied to this request: it runs on when the page
+    // closes, and only the Stop button (`chat/stop`) ends it early.
+    const turn = await runSetupChat(getContainer(), {
       userId: session.user.id,
       message: parsed.data.message as unknown as SetupUIMessage,
-      abortSignal: request.signal,
       scheduleBackground: (task) => after(task),
     });
-    return createUIMessageStreamResponse({ stream });
+    keepAlive(turn.done);
+    return createUIMessageStreamResponse({ stream: turn.stream });
   } catch (error) {
+    if (error instanceof TurnInProgressError) {
+      return NextResponse.json(
+        {
+          error:
+            "Dalimil ještě odpovídá na předchozí zprávu. Počkejte, až ji dopíše.",
+        },
+        { status: 409 },
+      );
+    }
     if (error instanceof SetupLimitError) {
       return NextResponse.json({ error: limitMessage() }, { status: 429 });
     }

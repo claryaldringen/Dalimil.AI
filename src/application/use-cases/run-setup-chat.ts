@@ -26,6 +26,13 @@ import {
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
+import {
+  createTurnRegistry,
+  readToEnd,
+  TurnInProgressError,
+  type ChatTurn,
+  type RunningTurn,
+} from "@/application/chat/running-turns";
 import { listMunicipalities } from "./list-municipalities";
 
 /**
@@ -72,9 +79,20 @@ const generateMessageId = createIdGenerator({ prefix: "msg", size: 16 });
 export interface RunSetupChatInput {
   userId: string;
   message: SetupUIMessage;
-  abortSignal: AbortSignal;
   /** Runs work after the response (`after` from the route). */
   scheduleBackground: (task: () => Promise<void>) => void;
+}
+
+/** The user's new-chronicle conversation being answered, by user id. */
+const setupTurns = createTurnRegistry();
+
+/**
+ * Stops Dalimil's answer in the user's new-chronicle conversation (the
+ * user's Stop); what he said and did so far is kept. False when he is not
+ * answering.
+ */
+export function stopSetupTurn(userId: string): boolean {
+  return setupTurns.stop(userId);
 }
 
 /** The user's stored setup conversation, in order. */
@@ -99,15 +117,36 @@ function countUserMessages(messages: SetupUIMessage[]): number {
     .length;
 }
 
+/**
+ * Starts a turn. It runs to its end – and saves the conversation – whether
+ * or not the page reads its stream; only `stopSetupTurn` ends it early. One
+ * turn at a time: a second one could create the chronicle twice.
+ */
 export async function runSetupChat(
   container: Container,
   input: RunSetupChatInput,
-): Promise<ReadableStream> {
+): Promise<ChatTurn> {
   if (!isAiConfigured()) throw new AiNotConfiguredError();
 
   const user = await container.userRepository.findById(input.userId);
   if (!user) throw new NotFoundError("User", input.userId);
 
+  const turn = setupTurns.begin(user.id);
+  if (!turn) throw new TurnInProgressError();
+  try {
+    return readToEnd(await startSetupTurn(container, input, user, turn));
+  } catch (e) {
+    turn.end();
+    throw e;
+  }
+}
+
+async function startSetupTurn(
+  container: Container,
+  input: RunSetupChatInput,
+  user: { id: string },
+  turn: RunningTurn,
+): Promise<ReadableStream> {
   const history = await loadSetupConversation(container, user.id);
   const messages = mergeIncomingMessage(history, input.message, {
     clientTools: SETUP_CLIENT_TOOLS,
@@ -178,7 +217,8 @@ export async function runSetupChat(
         messages: await toModelMessages(messages, { tools, describeUploads }),
         tools,
         stopWhen: stepCountIs(MAX_SETUP_STEPS),
-        abortSignal: input.abortSignal,
+        // The turn's own signal: a closed page does not abort it.
+        abortSignal: turn.signal,
         maxRetries: 2,
       });
       writer.merge(result.toUIMessageStream({ sendReasoning: false }));
@@ -210,6 +250,8 @@ export async function runSetupChat(
         }
       } catch (e) {
         console.error("[setup-chat] failed to save conversation", e);
+      } finally {
+        turn.end();
       }
     },
   });

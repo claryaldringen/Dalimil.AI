@@ -75,9 +75,12 @@ const { startNewChronicleDraft } = await import("../start-new-chronicle-draft");
 const {
   runSetupChat,
   loadSetupConversation,
+  stopSetupTurn,
   SetupLimitError,
   AiNotConfiguredError,
 } = await import("../run-setup-chat");
+const { TurnInProgressError } =
+  await import("@/application/chat/running-turns");
 
 const KALISTE = {
   ico: "00248363",
@@ -187,7 +190,8 @@ function fakeContainer(opts: {
   };
 }
 
-async function drain(stream: ReadableStream) {
+/** Reads the turn as the page does, to its end. */
+async function drain({ stream }: { stream: ReadableStream }) {
   const [forChunks, forMessages] = stream.tee();
   const chunks: { type: string; data?: unknown }[] = [];
   const done = (async () => {
@@ -218,7 +222,6 @@ function input(message: SetupUIMessage) {
   return {
     userId: "user-1",
     message,
-    abortSignal: new AbortController().signal,
     scheduleBackground: vi.fn(),
   };
 }
@@ -258,6 +261,64 @@ describe("runSetupChat", () => {
 
     await new Promise((r) => setTimeout(r, 20));
     expect(stored()).toEqual([kickoff]);
+  });
+
+  it("finishes the turn and saves Dalimil's answer when the page stops reading", async () => {
+    script = [() => textStep("Dobrý den, jsem Dalimil.")];
+    const { container, stored } = fakeContainer({});
+
+    const turn = await runSetupChat(container, input(kickoff));
+    await turn.stream.cancel();
+    await turn.done;
+
+    expect(stored()).toHaveLength(2);
+    expect(JSON.stringify(stored()[1])).toContain("Dobrý den, jsem Dalimil.");
+  });
+
+  it("refuses a second turn while Dalimil is still answering", async () => {
+    script = [
+      () => textStep("Dobrý den, jsem Dalimil."),
+      () => textStep("Ano?"),
+    ];
+    const { container } = fakeContainer({});
+
+    const turn = await runSetupChat(container, input(kickoff));
+    await expect(
+      runSetupChat(container, input(kickoff)),
+    ).rejects.toBeInstanceOf(TurnInProgressError);
+    await turn.done;
+
+    // Its end frees the conversation.
+    await drain(await runSetupChat(container, input(kickoff)));
+  });
+
+  it("stops the turn on the user's Stop and keeps what Dalimil did so far", async () => {
+    script = [
+      () => toolStep("searchMunicipality", { name: "Kaliště" }),
+      () => textStep("Našel jsem Kaliště."),
+    ];
+    const { container, fake, stored } = fakeContainer({});
+    // The user presses Stop while the register is searched.
+    fake.aresService.searchMunicipalities.mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      expect(stopSetupTurn("user-1")).toBe(true);
+      return [KALISTE];
+    });
+
+    const turn = await runSetupChat(
+      container,
+      input({
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Kaliště" }],
+      }),
+    );
+    await turn.done;
+
+    // Dalimil is not asked for his next step, but his search is kept.
+    expect(streamCall).toBe(1);
+    expect(JSON.stringify(stored()[1])).toContain("tool-searchMunicipality");
+    expect(stopSetupTurn("user-1")).toBe(false);
   });
 
   it("leaves out empty replies saved before", async () => {
