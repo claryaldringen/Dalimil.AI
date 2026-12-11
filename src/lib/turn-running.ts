@@ -15,3 +15,9 @@ export const TURN_RUNNING_CODE = "turn-running";
  * - `none`: nothing to stop.
  */
 export type StopOutcome = "turn" | "early" | "other-turn" | "none";
+
+/**
+ * How long a Stop that came before its message's turn waits for that turn
+ * (`early`): a turn of the message begun within this time begins stopped.
+ */
+export const PENDING_STOP_MS = 10_000;

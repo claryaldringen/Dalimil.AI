@@ -8,7 +8,7 @@
  */
 
 import { consumeStream } from "ai";
-import type { StopOutcome } from "@/lib/turn-running";
+import { PENDING_STOP_MS, type StopOutcome } from "@/lib/turn-running";
 
 /** Thrown when a conversation gets a new turn while one is running. */
 export class TurnInProgressError extends Error {
@@ -50,7 +50,7 @@ export function createTurnRegistry(
   // A turn that never said it ended (a crashed stream) frees its
   // conversation after the longest a turn may run.
   const maxMs = options.maxMs ?? 60 * 60 * 1000;
-  const pendingStopMs = options.pendingStopMs ?? 10_000;
+  const pendingStopMs = options.pendingStopMs ?? PENDING_STOP_MS;
   const now = options.now ?? Date.now;
   const started = new Map<
     string,

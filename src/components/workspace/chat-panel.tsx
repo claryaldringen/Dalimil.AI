@@ -56,7 +56,7 @@ import {
   replyStoppedAfterStep,
   shouldSendAutomatically,
 } from "@/lib/chat-continuation";
-import type { StopOutcome } from "@/lib/turn-running";
+import { PENDING_STOP_MS, type StopOutcome } from "@/lib/turn-running";
 import { CHAT_LOAD_FAILED, chatErrorText, turnMayRunOn } from "./chat-error";
 import { ChoiceCard } from "./choice-card";
 import { ActivityTrail } from "./activity-trail";
@@ -595,6 +595,14 @@ export function ChatPanel({
     messages: UIMessage[];
     stopped: boolean;
   } | null>(null);
+  /**
+   * The user's message stopped before its turn began (`early`): its request
+   * may still reach the server and begin stopped, storing it. Until then
+   * (`until`) the page does not take it for refused and put it back.
+   */
+  const stoppedBeforeTurn = useRef<{ messageId: string; until: number } | null>(
+    null,
+  );
   /** What running tools go through, by tool call (data-activity). */
   const [liveActivity, setLiveActivity] = useState<
     Record<string, ActivityItem[]>
@@ -756,6 +764,7 @@ export function ChatPanel({
       setWaitingForTurn(false);
       setStopping(false);
       setLostTurn(null);
+      stoppedBeforeTurn.current = null;
       const current = latest.current.messages;
       const move = loaded.movedTo;
       if (move && current.some((m) => m.id === move.messageId)) {
@@ -812,10 +821,11 @@ export function ChatPanel({
   ]);
 
   // Waiting for a turn that runs on the server: settle it once it ends –
-  // a stopped one is asked about soon, it winds down in a moment. Asked
-  // again while offline, so a dropped connection settles once back; after
-  // `MAX_FAILED_LOADS` failed loads in a row the page stops asking and
-  // offers "Zkusit znovu".
+  // a stopped one is asked about soon, it winds down in a moment. A message
+  // stopped before its turn began is waited for while its request may still
+  // come (`stoppedBeforeTurn`). Asked again while offline, so a dropped
+  // connection settles once back; after `MAX_FAILED_LOADS` failed loads in
+  // a row the page stops asking and offers "Zkusit znovu".
   useEffect(() => {
     if (!waitingForTurn || !reloadMessages) return;
     let done = false;
@@ -834,6 +844,14 @@ export function ChatPanel({
       }
       failed = 0;
       if (next.turnRunning) return;
+      const held = stoppedBeforeTurn.current;
+      if (
+        held &&
+        Date.now() < held.until &&
+        !next.messages.some((m) => m.id === held.messageId)
+      ) {
+        return;
+      }
       finish();
       settleTurn(next);
     };
@@ -970,7 +988,9 @@ export function ChatPanel({
   // waits until the stopped turn has wound down and shows what it stored
   // (or follows it where it moved the conversation). When another message's
   // turn runs (another tab), the user's message only gets refused: it goes
-  // back into the box at once, and that turn goes on.
+  // back into the box at once, and that turn goes on. Until the server says
+  // which, and when its turn may still begin stopped (`early`, or the Stop
+  // did not get through), the message is held as stopped before its turn.
   const stopTurn = () => {
     const sent = status === "submitted" ? messages.at(-1) : undefined;
     const init: RequestInit = sent
@@ -991,7 +1011,11 @@ export function ChatPanel({
     setStopping(true);
     setWaitingForTurn(true);
     if (sent?.role !== "user") return;
+    const held = { messageId: sent.id, until: Date.now() + PENDING_STOP_MS };
+    stoppedBeforeTurn.current = held;
     void outcome.then((stopped) => {
+      if (stopped === "early" || stopped === undefined) return;
+      if (stoppedBeforeTurn.current === held) stoppedBeforeTurn.current = null;
       if (stopped !== "other-turn") return;
       clearError();
       setWaitingForTurn(false);

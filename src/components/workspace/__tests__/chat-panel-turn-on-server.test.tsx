@@ -557,6 +557,65 @@ describe("ChatPanel's Stop, without making the user wait", () => {
     expect((box as HTMLTextAreaElement).value).toBe("");
     expect(chatPosts()).toHaveLength(1);
   });
+
+  /** Sends "Doplň i výročí." and presses Stop before any answer comes. */
+  async function sendAndStopEarly(reload: Reload) {
+    stopOutcome = "early";
+    chatAnswers = [onItsWay];
+    renderPanel([question, reply], reload);
+    const box = screen.getByLabelText("Zpráva pro Dalimila");
+    fireEvent.change(box, { target: { value: "Doplň i výročí." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    const stop = await screen.findByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    return box as HTMLTextAreaElement;
+  }
+
+  it("does not put back a message whose request reaches the server late", async () => {
+    // The message's request comes after the first checks; its turn then
+    // begins stopped and stores it.
+    let arrived = false;
+    const reload = vi.fn<Reload>().mockImplementation(async () => {
+      if (!arrived) return { messages: [question, reply], turnRunning: false };
+      const body = JSON.parse(String(chatPosts()[0][1]?.body));
+      const sent = { ...body.message, metadata: { stopped: true } };
+      return { messages: [question, reply, sent], turnRunning: false };
+    });
+    const box = await sendAndStopEarly(reload);
+
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(box.value).toBe("");
+    expect(screen.getByText("Dalimil se zastavuje…")).toBeTruthy();
+
+    arrived = true;
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(screen.queryByText("Dalimil se zastavuje…")).toBeNull();
+    expect(box.value).toBe("");
+    const shown = screen
+      .getAllByText("Doplň i výročí.")
+      .filter((el) => el.tagName !== "TEXTAREA");
+    expect(shown).toHaveLength(1);
+    expect(chatPosts()).toHaveLength(1);
+  });
+
+  it("puts the message back once its request can no longer come", async () => {
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    const box = await sendAndStopEarly(reload);
+
+    await act(() => vi.advanceTimersByTimeAsync(9_000));
+    expect(box.value).toBe("");
+    expect(screen.getByText("Dalimil se zastavuje…")).toBeTruthy();
+
+    // Past the server's 10 s for a stop that came first: settled as before.
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS + 1_000));
+    expect(screen.queryByText("Dalimil se zastavuje…")).toBeNull();
+    expect(box.value).toBe("Doplň i výročí.");
+    expect(chatPosts()).toHaveLength(1);
+  });
 });
 
 describe("ChatPanel when the conversation cannot be loaded", () => {
