@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CsuPopulationService } from "../csu-population-service";
+import {
+  CsuNotPublishedError,
+  CsuPopulationService,
+} from "../csu-population-service";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -11,8 +14,14 @@ describe("CsuPopulationService", () => {
       "fetch",
       vi.fn(async () => new Response(page)),
     );
-    await expect(
-      new CsuPopulationService().fetchAllPopulationData(2025),
-    ).rejects.toThrow("ČSÚ zatím nezveřejnil počet obyvatel obcí za rok 2025.");
+    const error = await new CsuPopulationService()
+      .fetchAllPopulationData(2025)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CsuNotPublishedError);
+    // As a missing file: the readers match on the status, not the message.
+    expect(error).toMatchObject({
+      status: 404,
+      message: "ČSÚ zatím nezveřejnil počet obyvatel obcí za rok 2025.",
+    });
   });
 });

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
+import { forgetPublicData } from "@/application/public-data/load-public-data";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -58,6 +59,10 @@ export async function POST(request: Request, { params }: Params) {
       lastFetchAt: null,
       lastError: null,
     });
+  }
+  // The weather read from the old station (or none) is not served again.
+  if (parsed.data.type === "chmu_weather") {
+    forgetPublicData(municipalityId, "weather");
   }
 
   return NextResponse.json({ source });

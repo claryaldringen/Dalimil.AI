@@ -31,3 +31,10 @@ export interface PublicDataEntry {
   sourceUrl: string | null;
   tags: string[];
 }
+
+/**
+ * A reader's answer that the source has nothing for the municipality for a
+ * reason that is not an outage (the municipality has no ČHMÚ station): the
+ * writer gets the reason, nothing is retried or reported as failed.
+ */
+export class SourceUnavailableError extends Error {}

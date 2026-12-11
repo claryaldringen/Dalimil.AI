@@ -1,5 +1,6 @@
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type { Municipality } from "@/domain/entities";
+import { isNotPublished } from "../public-data/not-published";
 import type { PublicDataEntry } from "../public-data/types";
 import {
   ELECTION_TYPES,
@@ -107,7 +108,7 @@ async function readElectionTypes(
       }
     } catch (err) {
       // Not published yet (e.g. this year before the vote): nothing, not a failure.
-      if ((err as { status?: number } | null)?.status === 404) {
+      if (isNotPublished(err)) {
         tally.answered += 1;
         console.log(
           `[readElectionResults] ${electionType.id} ${year} not published`,

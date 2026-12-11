@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
+import { forgetPublicData } from "@/application/public-data/load-public-data";
 import { isPrivateUrl } from "@/lib/url-safety";
 import { AI_MODEL_OPTIONS, DEFAULT_WRITING_MODEL_ID } from "@/lib/constants";
 
@@ -46,6 +47,9 @@ const updateSchema = z
   })
   .partial()
   .strict();
+
+/** Fields the public data is read by. */
+const PUBLIC_DATA_FIELDS = ["munipolisSlug", "cisObce", "nutsOkres"];
 
 /** The first problem, in Czech when the field has its own message. */
 function firstError(error: z.ZodError): string {
@@ -102,6 +106,11 @@ export async function PATCH(request: Request, { params }: Params) {
   const container = getContainer();
   const before = await container.municipalityRepository.findById(id);
   const municipality = await container.municipalityRepository.update(id, data);
+
+  // Public data read with the old codes is not served again.
+  if (PUBLIC_DATA_FIELDS.some((field) => field in data)) {
+    forgetPublicData(id);
+  }
 
   // A new website is read right away (in the background).
   if (data.websiteUrl && data.websiteUrl !== before?.websiteUrl) {

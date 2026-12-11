@@ -1,5 +1,6 @@
 import type { Municipality } from "@/domain/entities";
 import type { BudgetService, MunicipalityBudget } from "@/domain/services";
+import { isNotPublished } from "./not-published";
 import type { PublicDataEntry } from "./types";
 
 const formatCzk = (n: number) =>
@@ -47,17 +48,27 @@ function hasBudgetFigures(budget: MunicipalityBudget | undefined) {
   );
 }
 
-/** The municipality's budget summary of the year; none when it has no figures. */
+/**
+ * The municipality's budget summary of the year; none when it has no figures
+ * or Monitor has no extract for the year (before it is published, or a year
+ * before Monitor's extracts).
+ */
 export async function readBudget(
   deps: { budgetService: BudgetService },
   municipality: Municipality,
   year: number,
 ): Promise<PublicDataEntry[]> {
   if (!municipality.ico) return [];
-  const budgets = await deps.budgetService.fetchBudgetsForIcos(
-    [municipality.ico],
-    year,
-  );
+  let budgets: Map<string, MunicipalityBudget>;
+  try {
+    budgets = await deps.budgetService.fetchBudgetsForIcos(
+      [municipality.ico],
+      year,
+    );
+  } catch (e) {
+    if (isNotPublished(e)) return [];
+    throw e;
+  }
   const budget = budgets.get(municipality.ico);
   if (!budget || !hasBudgetFigures(budget)) return [];
   return [budgetEntry(municipality.ico, budget, year)];

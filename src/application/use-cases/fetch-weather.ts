@@ -5,7 +5,10 @@ import type {
   MeteoStation,
 } from "@/domain/services/chmu-service";
 import type { Municipality } from "@/domain/entities";
-import type { PublicDataEntry } from "../public-data/types";
+import {
+  SourceUnavailableError,
+  type PublicDataEntry,
+} from "../public-data/types";
 
 interface ReadWeatherDeps {
   chmuService: ChmuService;
@@ -74,13 +77,15 @@ async function findClimateStation(
   return null;
 }
 
-/** Shown to the user (and Dalimil) when the weather cannot be fetched. */
-const NO_WEATHER_STATION =
-  "K obci se nepodařilo najít meteorologickou stanici ČHMÚ, počasí proto chybí.";
+/** What the writer is told when the municipality has no station. */
+const NO_WEATHER_STATION = "obec nemá stanici ČHMÚ";
 
 /**
  * The municipality's weather station: the chosen one, or else the nearest
- * one, which is saved as the municipality's choice.
+ * one, which is saved as the municipality's choice. Without one – none
+ * chosen on purpose, no location to look for one, or none on ČHMÚ's list –
+ * the weather is unavailable, which is not an outage; a list that cannot be
+ * downloaded is one.
  */
 async function weatherStation(
   deps: ReadWeatherDeps,
@@ -93,20 +98,17 @@ async function weatherStation(
     );
   const config = source?.config as { stationId?: string } | undefined;
   if (source && config?.stationId) return { stationId: config.stationId };
-  if (source) throw new Error(NO_WEATHER_STATION);
+  if (source) throw new SourceUnavailableError(NO_WEATHER_STATION);
 
   const { lat, lon } = (municipality.context ?? {}) as {
     lat?: number;
     lon?: number;
   };
-  if (lat == null || lon == null) throw new Error(NO_WEATHER_STATION);
-  const nearest = await deps.chmuService
-    .findNearestMeteoStation(lat, lon)
-    .catch((e: unknown) => {
-      console.error("[weather] nearest station lookup failed:", e);
-      return null;
-    });
-  if (!nearest) throw new Error(NO_WEATHER_STATION);
+  if (lat == null || lon == null) {
+    throw new SourceUnavailableError(NO_WEATHER_STATION);
+  }
+  const nearest = await deps.chmuService.findNearestMeteoStation(lat, lon);
+  if (!nearest) throw new SourceUnavailableError(NO_WEATHER_STATION);
 
   const chosen = { stationId: nearest.id, stationName: nearest.name };
   await deps.municipalitySourceRepository.create({

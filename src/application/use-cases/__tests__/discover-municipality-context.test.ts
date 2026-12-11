@@ -7,6 +7,11 @@ vi.mock("@/infrastructure/csu-elections/lookup-municipality-code", () => ({
   lookupMunicipalityCode,
 }));
 
+const forgetPublicData = vi.hoisted(() => vi.fn());
+vi.mock("@/application/public-data/load-public-data", () => ({
+  forgetPublicData,
+}));
+
 const { discoverMunicipalityContext } =
   await import("../discover-municipality-context");
 
@@ -106,5 +111,11 @@ describe("discoverMunicipalityContext", () => {
       contextDiscoveryStep: null,
       contextDiscoveryDetail: null,
     });
+  });
+
+  it("forgets the public data read before the codes and the station were found", async () => {
+    const deps = fakes();
+    await discoverMunicipalityContext(deps as never, "m1");
+    expect(forgetPublicData).toHaveBeenCalledWith("m1");
   });
 });

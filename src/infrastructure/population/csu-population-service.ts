@@ -25,6 +25,15 @@ const loadCsvParseSync = () => import("csv-parse/sync").then((m) => m.parse);
 const PRODUCT_PAGE = "https://csu.gov.cz/produkty/pohyb-obyvatel";
 
 /**
+ * The product page does not list the year's file: not published yet, or not
+ * a year ČSÚ publishes. Carries status 404 like a missing file, which is
+ * what the readers match on.
+ */
+export class CsuNotPublishedError extends Error {
+  readonly status = 404;
+}
+
+/**
  * Implementation of PopulationService using ČSÚ (Czech Statistical Office) open data.
  *
  * Scrapes the product page to find the CSV download link for the requested year,
@@ -71,8 +80,7 @@ export class CsuPopulationService implements PopulationService {
     );
     const match = html.match(pattern);
     if (!match) {
-      // Shown to the user: the year's file is not on the page yet.
-      throw new Error(
+      throw new CsuNotPublishedError(
         `ČSÚ zatím nezveřejnil počet obyvatel obcí za rok ${year}.`,
       );
     }

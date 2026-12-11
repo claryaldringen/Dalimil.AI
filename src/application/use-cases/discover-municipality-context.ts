@@ -4,6 +4,7 @@ import type { ContextDiscoveryService } from "@/domain/services/context-discover
 import type { ChmuService } from "@/domain/services/chmu-service";
 import { lookupMunicipalityCode } from "@/infrastructure/csu-elections/lookup-municipality-code";
 import { HELPER_MODEL_ID } from "@/lib/constants";
+import { forgetPublicData } from "../public-data/load-public-data";
 
 interface Dependencies {
   municipalityRepository: MunicipalityRepository;
@@ -172,7 +173,9 @@ export async function discoverMunicipalityContext(
       }
     }
 
-    // Done
+    // Done: public data read before the codes, the location and the
+    // station were found is not served again.
+    forgetPublicData(municipalityId);
     await deps.municipalityRepository.update(municipalityId, {
       contextDiscoveryStep: null,
       contextDiscoveryDetail: null,

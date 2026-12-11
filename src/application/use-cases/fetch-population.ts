@@ -1,4 +1,5 @@
 import type { Municipality } from "@/domain/entities";
+import { isNotPublished } from "../public-data/not-published";
 import type { PublicDataEntry } from "../public-data/types";
 import type {
   PopulationService,
@@ -34,16 +35,25 @@ function populationEntry(data: PopulationData, year: number): PublicDataEntry {
   };
 }
 
-/** The municipality's population movement in the year, from ČSÚ. */
+/**
+ * The municipality's population movement in the year, from ČSÚ; none when
+ * ČSÚ has not published the year (yet).
+ */
 export async function readPopulation(
   deps: { populationService: PopulationService },
   municipality: Municipality,
   year: number,
 ): Promise<PublicDataEntry[]> {
   if (!municipality.cisObce) return [];
-  const data = await deps.populationService.fetchPopulationData(
-    municipality.cisObce,
-    year,
-  );
+  let data: PopulationData;
+  try {
+    data = await deps.populationService.fetchPopulationData(
+      municipality.cisObce,
+      year,
+    );
+  } catch (e) {
+    if (isNotPublished(e)) return [];
+    throw e;
+  }
   return [populationEntry(data, year)];
 }

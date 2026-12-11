@@ -1,5 +1,6 @@
-import { createWriteStream, createReadStream } from "node:fs";
-import { mkdir, unlink, readdir } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdir, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -14,6 +15,19 @@ import type {
 } from "@/domain/services/budget-service";
 
 const BASE_URL = "https://monitor.statnipokladna.gov.cz";
+
+/**
+ * A failed download from Monitor, carrying the response status: 404 when
+ * Monitor has no extract for the year (not yet, or not any more).
+ */
+export class MonitorHttpError extends Error {
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`Failed to download budget data: HTTP ${status} (${url})`);
+  }
+}
 
 /**
  * Implementation of BudgetService using Monitor Státní Pokladny open data.
@@ -81,15 +95,12 @@ export class StatniPokladnaService implements BudgetService {
     const url = `${BASE_URL}/data/extrakty/csv/FinM/${year}_12_Data_CSUIS_FINM.zip`;
 
     const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(
-        `Failed to download budget data: ${response.status} ${response.statusText} (${url})`,
-      );
-    }
+    if (!response.ok) throw new MonitorHttpError(response.status, url);
 
     const dir = join(tmpdir(), "dalimil-budget");
     await mkdir(dir, { recursive: true });
-    const zipPath = join(dir, `finm_${year}.zip`);
+    // Its own file per call: two downloads at once must not share one.
+    const zipPath = join(dir, `finm_${year}_${randomUUID()}.zip`);
 
     const body = response.body;
     if (!body) throw new Error("Empty response body");

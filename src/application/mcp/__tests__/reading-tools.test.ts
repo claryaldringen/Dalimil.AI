@@ -387,7 +387,7 @@ describe("MCP reading tools", () => {
     expect(text.indexOf("Zápis")).toBeLessThan(text.indexOf("Z webu"));
     expect(text.indexOf("Z webu")).toBeLessThan(text.indexOf("Wimbledon"));
     expect(result.total).toBe(3);
-    // the fake municipality has no weather station
+    // the fake container has no ČHMÚ service, so the weather fails
     expect(result.failedPublicSources).toEqual(["Počasí (ČHMÚ)"]);
   });
 

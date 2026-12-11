@@ -11,6 +11,7 @@ const update = vi.fn(async (_id: string, data: Record<string, unknown>) => ({
   ...data,
 }));
 const startWebsiteCrawl = vi.hoisted(() => vi.fn(async () => {}));
+const forgetPublicData = vi.hoisted(() => vi.fn());
 
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => ({ user: { id: "u1" } }),
@@ -21,6 +22,9 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
   startWebsiteCrawl,
+}));
+vi.mock("@/application/public-data/load-public-data", () => ({
+  forgetPublicData,
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
@@ -48,6 +52,22 @@ describe("/api/municipalities/[id]", () => {
     memberOf = ["m1"];
     update.mockClear();
     startWebsiteCrawl.mockClear();
+    forgetPublicData.mockClear();
+  });
+
+  it("forgets the public data read with the old codes", async () => {
+    for (const body of [
+      { cisObce: "548111" },
+      { nutsOkres: "CZ0633" },
+      { munipolisSlug: "obecracice" },
+    ]) {
+      forgetPublicData.mockClear();
+      expect((await patch(body)).status).toBe(200);
+      expect(forgetPublicData).toHaveBeenCalledWith("m1");
+    }
+    forgetPublicData.mockClear();
+    await patch({ websiteUrl: "https://www.testovaci-obec.cz" });
+    expect(forgetPublicData).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a municipality the user does not belong to", async () => {

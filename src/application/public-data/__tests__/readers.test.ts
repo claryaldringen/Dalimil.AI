@@ -11,6 +11,7 @@ import { readElectionResults } from "../../use-cases/fetch-election-results";
 import { readBudget } from "../read-budget";
 import { readPopulation } from "../../use-cases/fetch-population";
 import { readMunipolis } from "../../use-cases/fetch-munipolis";
+import { SourceUnavailableError } from "../types";
 
 vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
   fetchByTitle: vi.fn(),
@@ -234,22 +235,55 @@ describe("readWeather", () => {
     );
   });
 
-  it("says the weather is missing without sending the user elsewhere", async () => {
-    await expect(
+  it("says the municipality has no station, which is not an outage", async () => {
+    const noStation = (
+      found: object | null,
+      context: object | null = municipality.context as object,
+    ) =>
       readWeather(
         {
-          chmuService: { findNearestMeteoStation: vi.fn() } as never,
+          chmuService: {
+            findNearestMeteoStation: vi.fn(async () => null),
+          } as never,
           municipalitySourceRepository: {
-            findByMunicipalityAndAdapter: vi.fn(async () => null),
+            findByMunicipalityAndAdapter: vi.fn(async () => found),
             create: vi.fn(),
           } as never,
         },
-        { ...municipality, context: null },
+        { ...municipality, context } as Municipality,
         2024,
-      ),
-    ).rejects.toThrow(
-      "K obci se nepodařilo najít meteorologickou stanici ČHMÚ, počasí proto chybí.",
-    );
+      );
+    // No location to look for one, none near, or none chosen on purpose.
+    for (const reading of [
+      noStation(null, null),
+      noStation(null),
+      noStation({ id: "s1", config: {} }),
+    ]) {
+      const error = await reading.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(SourceUnavailableError);
+      expect((error as Error).message).toBe("obec nemá stanici ČHMÚ");
+    }
+  });
+
+  it("fails, and is tried again, when the station list cannot be downloaded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = await readWeather(
+      {
+        chmuService: {
+          findNearestMeteoStation: vi.fn(async () => {
+            throw new Error("CHMU API error: 503");
+          }),
+        } as never,
+        municipalitySourceRepository: {
+          findByMunicipalityAndAdapter: vi.fn(async () => null),
+          create: vi.fn(),
+        } as never,
+      },
+      municipality,
+      2024,
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(SourceUnavailableError);
   });
 });
 
@@ -404,6 +438,37 @@ describe("readBudget", () => {
     expect(entries[0].content).toContain("Daň:");
   });
 
+  it("returns nothing when Monitor has no file for the year (HTTP 404)", async () => {
+    const notPublished = Object.assign(new Error("HTTP 404"), { status: 404 });
+    await expect(
+      readBudget(
+        {
+          budgetService: {
+            fetchBudgetsForIcos: async () => {
+              throw notPublished;
+            },
+          } as never,
+        },
+        municipality,
+        2026,
+      ),
+    ).resolves.toEqual([]);
+    const outage = Object.assign(new Error("HTTP 503"), { status: 503 });
+    await expect(
+      readBudget(
+        {
+          budgetService: {
+            fetchBudgetsForIcos: async () => {
+              throw outage;
+            },
+          } as never,
+        },
+        municipality,
+        2026,
+      ),
+    ).rejects.toBe(outage);
+  });
+
   it("returns nothing for a budget without figures", async () => {
     const empty = { ...budget, totalRevenue: 0, totalExpenditure: 0 };
     const entries = await readBudget(
@@ -452,6 +517,39 @@ describe("readPopulation", () => {
       tags: ["obyvatelstvo", "csu"],
     });
     expect(entries[0].content).toContain("Počet obyvatel k 1. 1. 2024: 1000");
+  });
+
+  it("returns nothing when ČSÚ has not published the year", async () => {
+    const notPublished = Object.assign(new Error("nezveřejnil"), {
+      status: 404,
+    });
+    await expect(
+      readPopulation(
+        {
+          populationService: {
+            fetchPopulationData: async () => {
+              throw notPublished;
+            },
+          } as never,
+        },
+        municipality,
+        2026,
+      ),
+    ).resolves.toEqual([]);
+    const outage = new Error("Failed to load ČSÚ product page: 503");
+    await expect(
+      readPopulation(
+        {
+          populationService: {
+            fetchPopulationData: async () => {
+              throw outage;
+            },
+          } as never,
+        },
+        municipality,
+        2026,
+      ),
+    ).rejects.toBe(outage);
   });
 });
 

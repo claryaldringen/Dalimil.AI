@@ -4,11 +4,13 @@ import type { ActivityItem } from "@/lib/activity";
 import { PUBLIC_SOURCES } from "../types";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
+  BUDGET_TIMEOUT_MS,
   FAILED_SOURCE_RETRY_MS,
   PUBLIC_DATA_CACHE_MS,
   PUBLIC_SOURCE_TIMEOUT_MS,
   WEATHER_TIMEOUT_MS,
   clearPublicDataCache,
+  forgetPublicData,
   formatPublicData,
   loadPublicData,
   publicDataAsItems,
@@ -314,14 +316,156 @@ describe("loadPublicData", () => {
       municipality: bare,
       year: 2024,
     });
-    expect(first.failed.map((f) => f.source)).toContain("weather");
+    expect(first.unavailable.map((f) => f.source)).toContain("weather");
     missing.mockResolvedValue({
       id: "s1",
       config: { stationId: "ST1" },
     } as never);
     const second = await loadPublicData(deps, { municipality, year: 2024 });
-    expect(second.failed.map((f) => f.source)).not.toContain("weather");
+    expect(second.unavailable.map((f) => f.source)).not.toContain("weather");
     expect(fetchDailyWeather).toHaveBeenCalled();
+  });
+
+  it("treats a budget Monitor has not published as nothing for the year", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    fetchBudgetsForIcos.mockRejectedValue(
+      Object.assign(new Error("HTTP 404"), { status: 404 }),
+    );
+    const data = await loadPublicData(deps, { municipality, year: 2025 });
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+    expect(data.failed).toEqual([]);
+    expect(formatPublicData(data)).toContain(
+      "## Rozpočet obce (Monitor státní pokladny): pro rok 2025 nic",
+    );
+    // Cached like any other result.
+    await loadPublicData(deps, { municipality, year: 2025 });
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a population ČSÚ has not published as nothing for the year", async () => {
+    const { deps, fetchPopulationData } = makeDeps();
+    fetchPopulationData.mockRejectedValue(
+      Object.assign(new Error("ČSÚ zatím nezveřejnil"), { status: 404 }),
+    );
+    const data = await loadPublicData(deps, { municipality, year: 2025 });
+    expect(fetchPopulationData).toHaveBeenCalledTimes(1);
+    expect(data.failed).toEqual([]);
+    expect(formatPublicData(data)).toContain(
+      "## Počet obyvatel (ČSÚ): pro rok 2025 nic",
+    );
+    await loadPublicData(deps, { municipality, year: 2025 });
+    expect(fetchPopulationData).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the municipality has no weather station, without a failure or a retry", async () => {
+    const { deps, fetchDailyWeather } = makeDeps();
+    const lookup = vi.mocked(
+      deps.municipalitySourceRepository.findByMunicipalityAndAdapter,
+    );
+    lookup.mockResolvedValue(null);
+    const bare = { ...municipality, context: {} } as unknown as Municipality;
+    const reported: ActivityItem[] = [];
+    const data = await loadPublicData(deps, {
+      municipality: bare,
+      year: 2024,
+      report: (item) => reported.push(item),
+    });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(fetchDailyWeather).not.toHaveBeenCalled();
+    expect(data.failed).toEqual([]);
+    expect(data.unavailable).toEqual([
+      {
+        source: "weather",
+        label: "Počasí (ČHMÚ)",
+        reason: "obec nemá stanici ČHMÚ",
+      },
+    ]);
+    const text = formatPublicData(data);
+    expect(text).toContain("## Počasí (ČHMÚ): obec nemá stanici ČHMÚ");
+    expect(text).not.toContain("nepodařilo");
+    expect(reported.filter((i) => i.label === "Počasí (ČHMÚ)").at(-1)).toEqual(
+      expect.objectContaining({
+        state: "done",
+        note: "obec nemá stanici ČHMÚ",
+      }),
+    );
+
+    // Cached, with the same block for the writer.
+    const again = await loadPublicData(deps, {
+      municipality: bare,
+      year: 2024,
+    });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(formatPublicData(again)).toBe(text);
+  });
+
+  it("lets the budget take longer than the other sources", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    fetchBudgetsForIcos.mockImplementation(
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve(new Map()), 100_000)),
+    );
+    const pending = loadPublicData(deps, { municipality, year: 2024 });
+    await vi.advanceTimersByTimeAsync(100_000);
+    const data = await pending;
+    expect(BUDGET_TIMEOUT_MS).toBe(120_000);
+    expect(PUBLIC_SOURCE_TIMEOUT_MS).toBeLessThan(100_000);
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+    expect(data.failed).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives up on the budget after twice the budget timeout", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    fetchBudgetsForIcos.mockImplementation(() => new Promise(() => {}));
+    const pending = loadPublicData(deps, { municipality, year: 2024 });
+    await vi.advanceTimersByTimeAsync(2 * BUDGET_TIMEOUT_MS);
+    const data = await pending;
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(2);
+    expect(data.failed.map((f) => f.source)).toEqual(["budget"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("reads a source once for two loads at the same time", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    fetchBudgetsForIcos.mockImplementation(
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve(new Map()), 1000)),
+    );
+    const first = loadPublicData(deps, { municipality, year: 2024 });
+    const second = loadPublicData(deps, { municipality, year: 2024 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const [a, b] = await Promise.all([first, second]);
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchByTitle)).toHaveBeenCalledTimes(1);
+    expect(a.failed).toEqual([]);
+    expect(b.entries).toEqual(a.entries);
+  });
+
+  it("goes on reading for the other load when one load is aborted", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    fetchBudgetsForIcos.mockImplementation(
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve(new Map()), 1000)),
+    );
+    const controller = new AbortController();
+    const aborted = loadPublicData(deps, {
+      municipality,
+      year: 2024,
+      abortSignal: controller.signal,
+    });
+    const assertion = expect(aborted).rejects.toThrow("zrušeno");
+    const other = loadPublicData(deps, { municipality, year: 2024 });
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort(new Error("zrušeno"));
+    await assertion;
+    await vi.advanceTimersByTimeAsync(1000);
+    const data = await other;
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+    expect(data.failed).toEqual([]);
+    // The read went on and was cached.
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
   });
 
   it("does not serve a cached budget after the IČO changes", async () => {
@@ -533,6 +677,55 @@ describe("loadPublicData", () => {
   });
 });
 
+describe("forgetPublicData", () => {
+  it("forgets what was read for the municipality, or only for one source", async () => {
+    const { deps, fetchDailyWeather, fetchBudgetsForIcos } = makeDeps();
+    await loadPublicData(deps, { municipality, year: 2024 });
+    const weatherCalls = fetchDailyWeather.mock.calls.length;
+
+    forgetPublicData("m1", "weather");
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchDailyWeather.mock.calls.length).toBe(2 * weatherCalls);
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+
+    forgetPublicData("other");
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(1);
+
+    forgetPublicData("m1");
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets a failure, so the source is tried again at once", async () => {
+    const { deps, fetchPosts } = makeDeps();
+    fetchPosts.mockRejectedValue(new Error("down"));
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchPosts).toHaveBeenCalledTimes(2);
+    forgetPublicData("m1", "munipolis");
+    fetchPosts.mockResolvedValue([]);
+    const data = await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchPosts).toHaveBeenCalledTimes(3);
+    expect(data.failed).toEqual([]);
+  });
+
+  it("does not let a read in flight before forgetting fill the cache", async () => {
+    const { deps, fetchBudgetsForIcos } = makeDeps();
+    fetchBudgetsForIcos.mockImplementation(
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve(new Map()), 1000)),
+    );
+    const before = loadPublicData(deps, { municipality, year: 2024 });
+    await vi.advanceTimersByTimeAsync(10);
+    forgetPublicData("m1", "budget");
+    const after = loadPublicData(deps, { municipality, year: 2024 });
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([before, after]);
+    // The load after forgetting read anew, not the read in flight.
+    expect(fetchBudgetsForIcos).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("formatPublicData", () => {
   const entry = (source: "wikipedia" | "weather" | "elections") => ({
     source,
@@ -550,6 +743,7 @@ describe("formatPublicData", () => {
       year: 2024,
       entries: [entry("weather"), entry("wikipedia")],
       failed: [{ source: "budget", label: "Rozpočet", error: "výpadek" }],
+      unavailable: [],
       notApplicable: [
         { source: "munipolis", label: "Hlášení", applies: false, reason: "x" },
       ],
@@ -574,6 +768,7 @@ describe("formatPublicData", () => {
         year: 2024,
         entries: [],
         failed: [],
+        unavailable: [],
         notApplicable: PUBLIC_SOURCES.map((source) => ({
           source,
           label: source,
@@ -614,6 +809,7 @@ describe("publicDataAsItems", () => {
         },
       ],
       failed: [],
+      unavailable: [],
       notApplicable: [],
     });
     expect(items.map((i) => i.id)).toEqual([
