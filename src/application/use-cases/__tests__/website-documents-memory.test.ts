@@ -44,6 +44,23 @@ describe("parseMemory", () => {
       ),
     ).toEqual({ read: [hashed], checkedAt: {} });
   });
+
+  it("keeps the marks of a document that failed to read or cannot be read", () => {
+    const failed = entry(1, { hash: null, readFailed: true });
+    const unsupported = entry(2, { hash: null, unsupported: true });
+    expect(
+      parseMemory(
+        {
+          read: [
+            failed,
+            unsupported,
+            { ...entry(3), readFailed: "yes", unsupported: 1 },
+          ],
+        },
+        2024,
+      ).read,
+    ).toEqual([failed, unsupported, entry(3)]);
+  });
 });
 
 describe("isDue", () => {
@@ -171,6 +188,34 @@ describe("recheckDocuments", () => {
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({ href: url(1), state: "failed" }),
     );
+  });
+
+  it("gives a due document that failed to read to be read again, without downloading it", async () => {
+    const fetchFile = vi.fn();
+    const failed = entry(1, { hash: null, readFailed: true });
+    const today = entry(2, {
+      hash: null,
+      readFailed: true,
+      checkedAt: NOW.toISOString(),
+    });
+    const result = await recheckDocuments(
+      { crawlerService: { fetchFile } },
+      [failed, today],
+      { now: NOW, listed: listed(1, 2), busy: () => false, report: () => {} },
+    );
+    expect(fetchFile).not.toHaveBeenCalled();
+    expect(result).toEqual({ checked: [], changed: [failed], left: 0 });
+  });
+
+  it("never checks a document of a type it cannot read", async () => {
+    const fetchFile = vi.fn();
+    const result = await recheckDocuments(
+      { crawlerService: { fetchFile } },
+      [entry(1, { hash: null, unsupported: true })],
+      { now: NOW, listed: listed(1), busy: () => false, report: () => {} },
+    );
+    expect(fetchFile).not.toHaveBeenCalled();
+    expect(result).toEqual({ checked: [], changed: [], left: 0 });
   });
 
   it("downloads nothing once aborted and leaves the documents due", async () => {

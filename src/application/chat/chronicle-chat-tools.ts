@@ -55,6 +55,7 @@ import {
   createActivityReporter,
   itemCount,
   shortUrl,
+  withoutActivity,
   type ActivityReporter,
 } from "./activity-reporter";
 import {
@@ -99,13 +100,6 @@ export const FAILED_SOURCES =
 /** `failedSources` for a tool's result, only when a source did not answer. */
 function failedSourcesOf(failedSources: string[]) {
   return failedSources.length > 0 ? { failedSources } : {};
-}
-
-/** A tool's result for the model: the activity trail is only for the user. */
-function withoutActivity({ output }: { output: unknown }) {
-  const { activity: _activity, ...rest } = output as Record<string, unknown>;
-  void _activity;
-  return { type: "json" as const, value: rest as never };
 }
 
 /**

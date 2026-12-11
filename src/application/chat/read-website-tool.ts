@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Container } from "@/container";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
 import { isStaleCrawl } from "@/application/use-cases/stale-crawl";
-import { createActivityReporter } from "./activity-reporter";
+import { createActivityReporter, withoutActivity } from "./activity-reporter";
 
 /** How long readWebsite waits for the crawl before Dalimil goes on. */
 export const READ_WEBSITE_LIMIT_MS = 300_000;
@@ -153,13 +153,6 @@ export function createReadWebsiteTool(
       };
     },
     // The page list is for the user; the model needs only the count.
-    toModelOutput: ({ output }) => {
-      const { activity: _activity, ...rest } = output as Record<
-        string,
-        unknown
-      >;
-      void _activity;
-      return { type: "json", value: rest as never };
-    },
+    toModelOutput: withoutActivity,
   });
 }

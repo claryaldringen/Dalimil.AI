@@ -207,7 +207,8 @@ export async function readWebsiteDocument(
     year: number;
   },
 ): Promise<
-  { ok: true; items: number; hash: string } | { ok: false; error: string }
+  | { ok: true; items: number; hash: string }
+  | { ok: false; error: string; unsupported?: true }
 > {
   const file = await deps.crawlerService.fetchFile(input.url);
   if (!file) return { ok: false, error: "Dokument se nepodařilo stáhnout." };
@@ -219,7 +220,11 @@ export async function readWebsiteDocument(
     ? file.mimeType
     : MIME_BY_EXTENSION[extension];
   if (!mimeType) {
-    return { ok: false, error: "Tento typ dokumentu neumím přečíst." };
+    return {
+      ok: false,
+      error: "Tento typ dokumentu neumím přečíst.",
+      unsupported: true,
+    };
   }
 
   try {

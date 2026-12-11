@@ -11,9 +11,14 @@ import {
   loadMemory,
   recheckDocuments,
   rememberDocuments,
+  type ReadDocument,
 } from "@/application/use-cases/website-documents-memory";
 import { mapConcurrent } from "@/lib/concurrent";
-import { createActivityReporter, itemCount } from "./activity-reporter";
+import {
+  createActivityReporter,
+  itemCount,
+  withoutActivity,
+} from "./activity-reporter";
 
 /** Most documents one call reads (each takes the helper model a while). */
 export const MAX_DOCUMENTS_PER_CALL = 8;
@@ -130,7 +135,7 @@ export function createReadWebsiteDocumentsTool(
             });
             // The new extracts replace the year's old ones, once they are
             // saved; the document's extracts for other years stay.
-            if (r.ok && d.again) {
+            if (r.ok && d.again && d.hash !== null) {
               await c.knowledgeItemRepository.deleteMany(
                 ctx.municipalityId,
                 yearItems
@@ -154,13 +159,21 @@ export function createReadWebsiteDocumentsTool(
 
       // A failed document is remembered too: it would fail again and keep
       // the documents after it unread. A changed one that failed keeps its
-      // old hash (and extracts), so it is read again the next day.
-      const readDocuments = outcomes.map(({ r, d }) => ({
-        url: d.url,
-        year: ctx.year,
-        hash: r.ok ? r.hash : d.hash,
-        checkedAt: now.toISOString(),
-      }));
+      // old hash (and extracts), so it is read again the next day; one never
+      // read is marked so, and read again the next day too – unless its
+      // type cannot be read.
+      const readDocuments = outcomes.map(({ r, d }): ReadDocument => {
+        const entry = {
+          url: d.url,
+          year: ctx.year,
+          checkedAt: now.toISOString(),
+        };
+        if (r.ok) return { ...entry, hash: r.hash };
+        if (d.hash !== null) return { ...entry, hash: d.hash };
+        return r.unsupported
+          ? { ...entry, hash: null, unsupported: true }
+          : { ...entry, hash: null, readFailed: true };
+      });
       const readAgain = outcomes.filter(({ d }) => d.again).length;
       // Nothing of the year is due once every due document was checked and
       // every changed one read again (or tried).
@@ -209,13 +222,6 @@ export function createReadWebsiteDocumentsTool(
       };
     },
     // The document list is for the user; the model needs the outcome.
-    toModelOutput: ({ output }) => {
-      const { activity: _activity, ...rest } = output as Record<
-        string,
-        unknown
-      >;
-      void _activity;
-      return { type: "json", value: rest as never };
-    },
+    toModelOutput: withoutActivity,
   });
 }

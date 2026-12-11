@@ -27,10 +27,14 @@ const NEVER = new Date(0).toISOString();
 export interface ReadDocument {
   url: string;
   year: number;
-  /** SHA-256 of the file; null when read before hashes or when it failed. */
+  /** SHA-256 of the file; null when read before hashes or never read. */
   hash: string | null;
   /** When it was last read or checked (ISO). */
   checkedAt: string;
+  /** Its reading failed and it was never read: read again when due. */
+  readFailed?: true;
+  /** Its type cannot be read: never read or checked again. */
+  unsupported?: true;
 }
 
 export interface DocumentsMemory {
@@ -71,6 +75,8 @@ export function parseMemory(config: unknown, year: number): DocumentsMemory {
       year: d.year,
       hash: typeof d.hash === "string" ? d.hash : null,
       checkedAt: typeof d.checkedAt === "string" ? d.checkedAt : NEVER,
+      ...(d.readFailed === true && { readFailed: true }),
+      ...(d.unsupported === true && { unsupported: true }),
     });
   }
   return {
@@ -80,6 +86,11 @@ export function parseMemory(config: unknown, year: number): DocumentsMemory {
         ? (checkedAt as Record<string, string>)
         : {},
   };
+}
+
+/** Whether the document was read, not only tried. */
+export function wasRead(d: ReadDocument): boolean {
+  return !d.readFailed && !d.unsupported;
 }
 
 /** Whether a check made at `checkedAt` is a day old, or unknown. */
@@ -161,7 +172,10 @@ type RecheckOutcome =
   | { outcome: "checked"; document: ReadDocument }
   /** Could not be downloaded: keeps its extracts, checked again in a day. */
   | { outcome: "failed"; document: ReadDocument }
-  /** Changed on the website: the entry as it was, for the caller to read. */
+  /**
+   * Changed on the website, or never read because its reading failed: the
+   * entry as it was, for the caller to read.
+   */
   | { outcome: "changed"; document: ReadDocument }
   | { outcome: "aborted" };
 
@@ -171,8 +185,9 @@ type RecheckOutcome =
  * at most MAX_RECHECKS_PER_CALL of them, and tells which changed, without
  * the model. A checked document gets a new `checkedAt`; a changed one keeps
  * its old one and stays due until the caller reads it again (or tries to,
- * when the reading fails). `left` is how many due documents this call did
- * not get to.
+ * when the reading fails). A due document whose reading failed is given to
+ * be read again without a download; one whose type cannot be read is never
+ * checked. `left` is how many due documents this call did not get to.
  */
 export async function recheckDocuments(
   deps: { crawlerService: Pick<CrawlerService, "fetchFile"> },
@@ -189,6 +204,7 @@ export async function recheckDocuments(
   const now = options.now.toISOString();
   const due = remembered.filter(
     (d) =>
+      !d.unsupported &&
       options.listed.has(d.url) &&
       isDue(d.checkedAt, options.now) &&
       !options.busy(d.url),
@@ -198,6 +214,8 @@ export async function recheckDocuments(
     async (d): Promise<RecheckOutcome> => {
       // The crawler cannot stop a download: none starts once aborted.
       if (options.abortSignal?.aborted) return { outcome: "aborted" };
+      // Never read: the reading downloads it anyway.
+      if (d.readFailed) return { outcome: "changed", document: d };
       // One row per document once it is checked: a changed one shows up
       // when it is read again.
       const row = { label: options.listed.get(d.url) ?? d.url, href: d.url };

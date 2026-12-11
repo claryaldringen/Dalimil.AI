@@ -1,7 +1,10 @@
 import { NextResponse, after } from "next/server";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
-import { parseMemory } from "@/application/use-cases/website-documents-memory";
+import {
+  parseMemory,
+  wasRead,
+} from "@/application/use-cases/website-documents-memory";
 import { getCrawlStatus } from "@/application/use-cases/get-crawl-status";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
 
@@ -23,9 +26,13 @@ export async function GET(_request: Request, { params }: Params) {
   ]);
   return NextResponse.json({
     websiteUrl: municipality?.websiteUrl ?? null,
-    // Distinct documents: the memory has one entry per URL and year.
-    documents: new Set(parseMemory(documents?.config, 0).read.map((d) => d.url))
-      .size,
+    // Distinct documents that were read: the memory has one entry per URL
+    // and year, also for a document that failed or cannot be read.
+    documents: new Set(
+      parseMemory(documents?.config, 0)
+        .read.filter(wasRead)
+        .map((d) => d.url),
+    ).size,
     job: job && {
       status: job.status,
       pagesCrawled: job.pagesCrawled,

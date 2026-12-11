@@ -206,6 +206,25 @@ describe("readWebsiteDocuments", () => {
     expect(again).toMatchObject({ alreadyRead: 1, read: [], remaining: 0 });
   });
 
+  it("keeps the document list out of what the model reads", () => {
+    const { tool } = setup();
+    const forModel = tool.toModelOutput!({
+      toolCallId: "t1",
+      input: {},
+      output: {
+        ok: true,
+        found: 1,
+        read: [{ document: "Zápis č. 1", items: 2 }],
+        activity: [{ label: "Řádek stopy", state: "done" }],
+      } as never,
+    });
+    expect(JSON.stringify(forModel)).not.toContain("Řádek stopy");
+    expect(forModel).toMatchObject({
+      type: "json",
+      value: { ok: true, found: 1 },
+    });
+  });
+
   it("asks for the website to be read first", async () => {
     findYearDocuments.mockResolvedValue({ read: false, documents: [] });
     expect(await setup().tool.execute!({}, call)).toMatchObject({
@@ -433,7 +452,108 @@ describe("readWebsiteDocuments", () => {
       expect(deleteMany).not.toHaveBeenCalled();
       const [kept] = memory()?.read as (typeof entry)[];
       expect(kept).toMatchObject({ url: doc(1).url, year: 2024, hash: "h1" });
+      expect(kept).not.toHaveProperty("readFailed");
       expect(Date.now() - Date.parse(kept.checkedAt)).toBeLessThan(DAY);
+      // Nothing of the year is left to check until the next day.
+      const gate = (memory()?.checkedAt as Record<string, string>)["2024"];
+      expect(Date.now() - Date.parse(gate)).toBeLessThan(DAY);
+    });
+
+    it("reads a document whose first read failed again on the next day's check", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      readWebsiteDocument.mockResolvedValueOnce({
+        ok: false,
+        error: "Dokument se nepodařilo stáhnout.",
+      });
+      const { tool, memory } = setup();
+
+      await tool.execute!({}, call);
+      const [failed] = memory()?.read as Record<string, unknown>[];
+      expect(failed).toMatchObject({
+        url: doc(1).url,
+        year: 2024,
+        hash: null,
+        readFailed: true,
+      });
+
+      // The same day it waits.
+      await tool.execute!({}, call);
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+
+      // A day later it is read again, without a separate download to check it.
+      failed.checkedAt = OLD;
+      (memory()?.checkedAt as Record<string, string>)["2024"] = OLD;
+      readWebsiteDocument.mockResolvedValueOnce({
+        ok: true,
+        items: 2,
+        hash: "h1",
+      });
+      const result = (await tool.execute!({}, call)) as Record<string, unknown>;
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(2);
+      expect(hashWebsiteDocument).not.toHaveBeenCalled();
+      expect(result.read).toEqual([{ document: doc(1).label, items: 2 }]);
+      expect(memory()?.read).toEqual([
+        {
+          url: doc(1).url,
+          year: 2024,
+          hash: "h1",
+          checkedAt: expect.any(String),
+        },
+      ]);
+    });
+
+    it("keeps a document that fails to read again marked, and checks the year again the next day", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      readWebsiteDocument.mockResolvedValue({
+        ok: false,
+        error: "Dokument se nepodařilo přečíst.",
+      });
+      const { tool, memory } = setup({
+        memory: {
+          read: [
+            {
+              url: doc(1).url,
+              year: 2024,
+              hash: null,
+              checkedAt: OLD,
+              readFailed: true,
+            },
+          ],
+          checkedAt: { "2024": OLD },
+        },
+      });
+
+      await tool.execute!({}, call);
+
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+      const [kept] = memory()?.read as Record<string, unknown>[];
+      expect(kept).toMatchObject({ hash: null, readFailed: true });
+      expect(Date.now() - Date.parse(kept.checkedAt as string)).toBeLessThan(
+        DAY,
+      );
+      const gate = (memory()?.checkedAt as Record<string, string>)["2024"];
+      expect(Date.now() - Date.parse(gate)).toBeLessThan(DAY);
+    });
+
+    it("does not try again a document of a type it cannot read", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      readWebsiteDocument.mockResolvedValue({
+        ok: false,
+        error: "Tento typ dokumentu neumím přečíst.",
+        unsupported: true,
+      });
+      const { tool, memory } = setup();
+
+      await tool.execute!({}, call);
+      const [entry] = memory()?.read as Record<string, unknown>[];
+      expect(entry).toMatchObject({ hash: null, unsupported: true });
+      expect(entry).not.toHaveProperty("readFailed");
+
+      entry.checkedAt = OLD;
+      (memory()?.checkedAt as Record<string, string>)["2024"] = OLD;
+      await tool.execute!({}, call);
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+      expect(hashWebsiteDocument).not.toHaveBeenCalled();
     });
 
     it("does not read again the same day a document that failed to read", async () => {

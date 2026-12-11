@@ -204,6 +204,26 @@ describe("/api/municipalities/[id] materials", () => {
     });
   });
 
+  it("counts only the website documents that were read", async () => {
+    const entry = (url: string, extra: object = {}) => ({
+      url,
+      year: 2024,
+      hash: null,
+      checkedAt: "2025-01-01T00:00:00.000Z",
+      ...extra,
+    });
+    readDocuments = [
+      entry("https://a.cz/a.pdf", { hash: "h1" }),
+      entry("https://a.cz/b.pdf", { readFailed: true }),
+      entry("https://a.cz/c.dwg", { unsupported: true }),
+      // Read for 2023, failed for 2024: read once.
+      entry("https://a.cz/d.pdf", { year: 2023, hash: "h4" }),
+      entry("https://a.cz/d.pdf", { readFailed: true }),
+    ];
+    const res = await crawlRoute.GET(req("/x"), ctx({}));
+    expect(await res.json()).toMatchObject({ documents: 2 });
+  });
+
   it("answers 404 for public data of a missing municipality", async () => {
     municipalityExists = false;
     const res = await publicRoute.GET(req("/x?year=2024"), ctx({}));

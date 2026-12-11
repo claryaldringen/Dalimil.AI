@@ -26,6 +26,13 @@ export function createActivityReporter(
 
 export type ActivityReporter = ReturnType<typeof createActivityReporter>;
 
+/** A tool's result for the model: the activity trail is only for the user. */
+export function withoutActivity({ output }: { output: unknown }) {
+  const { activity: _activity, ...rest } = output as Record<string, unknown>;
+  void _activity;
+  return { type: "json" as const, value: rest as never };
+}
+
 /** "12 položek", "1 položka", "3 položky". */
 export function itemCount(n: number): string {
   return czechPlural(n, "položka", "položky", "položek");
