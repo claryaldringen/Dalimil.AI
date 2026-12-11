@@ -55,6 +55,36 @@ export function replyBrokeOff(messages: UIMessage[]): boolean {
   return !metadata?.source;
 }
 
+/** The text the user wrote in a message (none in a hidden trigger). */
+export function messageText(message: UIMessage): string {
+  return message.parts
+    .flatMap((p) => (p.type === "text" ? [p.text] : []))
+    .join("\n\n");
+}
+
+/**
+ * Whether the stored conversation got further than the one shown: more
+ * messages, or a last message with more text or more parts (a tool's
+ * result). A reply cut off by a server error is stored as far as the page
+ * saw it, so it is not.
+ */
+export function storedGotFurther(
+  stored: UIMessage[],
+  shown: UIMessage[],
+): boolean {
+  const progress = (messages: UIMessage[]) => {
+    const last = messages.at(-1);
+    return [
+      messages.length,
+      last ? messageText(last).length : 0,
+      last?.parts.length ?? 0,
+    ];
+  };
+  const [a, b] = [progress(stored), progress(shown)];
+  const i = a.findIndex((n, k) => n !== b[k]);
+  return i !== -1 && a[i] > b[i];
+}
+
 /** Whether `messages` already hold a trigger of this kind. */
 export function hasTrigger(
   messages: UIMessage[],

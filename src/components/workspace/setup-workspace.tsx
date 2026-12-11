@@ -101,14 +101,20 @@ export function SetupWorkspace({
     [refresh],
   );
 
-  const handleTurnFinished = useCallback(() => {
-    const id = nextEntryId.current;
-    nextEntryId.current = null;
-    // The sidebar lists the new chronicle being set up, then the created one.
-    void refresh().then(() => {
-      if (id) router.push(`/chronicle/${id}`);
-    });
-  }, [refresh, router]);
+  const handleTurnFinished = useCallback(
+    ({ completed }: { completed: boolean }) => {
+      const id = nextEntryId.current;
+      nextEntryId.current = null;
+      // The sidebar lists the new chronicle being set up, then the created
+      // one. After an error or Stop the conversation may not have moved into
+      // the chronicle yet (the chronicle would then never start): the chat
+      // follows it there once it has (`onConversationMoved`).
+      void refresh().then(() => {
+        if (id && completed) router.push(`/chronicle/${id}`);
+      });
+    },
+    [refresh, router],
+  );
 
   // For waiting on a turn that runs on without the page.
   const reloadMessages = useCallback(async () => {

@@ -62,9 +62,9 @@ describe("ChatPanel opened while Dalimil is still answering", () => {
     renderPanel(true, reload);
 
     expect(screen.getByText("Dalimil ještě dokončuje odpověď…")).toBeTruthy();
-    expect(
-      (screen.getByLabelText("Odeslat") as HTMLButtonElement).disabled,
-    ).toBe(true);
+    // Nothing can be sent meanwhile; the turn can be stopped.
+    expect(screen.queryByLabelText("Odeslat")).toBeNull();
+    expect(screen.getByLabelText("Zastavit")).toBeTruthy();
 
     await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
     expect(screen.queryByText("Přečetl jsem deset dokumentů.")).toBeNull();

@@ -40,7 +40,9 @@ import {
   type ChatTrigger,
   type OfferChoicesInput,
   type OfferChoicesOutput,
+  messageText,
   replyBrokeOff,
+  storedGotFurther,
   waitsForUser,
 } from "@/lib/chat-parts";
 import {
@@ -121,7 +123,12 @@ export interface ChatPanelProps {
   clientTools?: readonly string[];
   approvals?: Record<string, ApprovalConfig>;
   onData?: (part: { type: string; data: unknown }) => void;
-  onTurnFinished?: () => void;
+  /**
+   * A turn ended in this page. `completed` is false after an error or Stop:
+   * the turn may still be winding down on the server, and what it did (a
+   * chronicle founded, the conversation moved) may not be stored yet.
+   */
+  onTurnFinished?: (turn: { completed: boolean }) => void;
   onClientToolCall?: (toolName: string, input: unknown) => Promise<unknown>;
   footnote?: string;
   /**
@@ -557,10 +564,14 @@ export function ChatPanel({
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
-  /** A turn begun before this page opened is still running on the server. */
-  const [waitingForTurn, setWaitingForTurn] = useState(
-    () => turnRunning && replyBrokeOff(initialMessages),
-  );
+  /**
+   * A turn runs on the server without this page reading it: begun before the
+   * page opened (also one that continues Dalimil's reply, after a choice or
+   * an approval), or one whose answer the page lost or stopped.
+   */
+  const [waitingForTurn, setWaitingForTurn] = useState(turnRunning);
+  /** The user stopped the turn waited for: show what it stored, no more. */
+  const [stopping, setStopping] = useState(false);
   /** What running tools go through, by tool call (data-activity). */
   const [liveActivity, setLiveActivity] = useState<
     Record<string, ActivityItem[]>
@@ -662,7 +673,8 @@ export function ChatPanel({
       }
       callbacks.current.onData?.(part);
     },
-    onFinish: () => callbacks.current.onTurnFinished?.(),
+    onFinish: ({ isAbort, isError }) =>
+      callbacks.current.onTurnFinished?.({ completed: !isAbort && !isError }),
     // The page lost the answer, but the turn runs on on the server: wait
     // for it instead of showing the error (the poll below settles it).
     onError: (e) => {
@@ -673,20 +685,23 @@ export function ChatPanel({
   const streaming = status === "submitted" || status === "streaming";
   /** Dalimil is answering: in this page or, begun earlier, on the server. */
   const busy = streaming || waitingForTurn;
-  const latest = useRef({ messages, busy });
+  const latest = useRef({ messages, busy, stopping });
   useEffect(() => {
-    latest.current = { messages, busy };
+    latest.current = { messages, busy, stopping };
   });
 
   // A turn that ran on on the server has ended: follow the conversation
   // where the turn moved it, or show what it stored – with the user's last
   // message sent again after it when the turn did not store it (refused
   // with 409, or lost on the way), and asked again when no reply was stored.
+  // A turn the user stopped is not asked again, and a message it refused
+  // goes back into the box.
   const settleTurn = useCallback(
     (loaded: LoadedConversation) => {
       clearError();
       setWaitingForTurn(false);
-      const current = latest.current.messages;
+      setStopping(false);
+      const { messages: current, stopping: stopped } = latest.current;
       const move = loaded.movedTo;
       if (move && current.some((m) => m.id === move.messageId)) {
         callbacks.current.onConversationMoved?.(move.entryId);
@@ -697,6 +712,16 @@ export function ChatPanel({
         lastUser && !loaded.messages.some((m) => m.id === lastUser.id)
           ? lastUser
           : null;
+      if (stopped) {
+        setMessages(loaded.messages);
+        const text = unsent ? messageText(unsent) : "";
+        if (text) {
+          setInput((typed) =>
+            [text, typed.trim()].filter(Boolean).join("\n\n"),
+          );
+        }
+        return;
+      }
       const next = unsent ? [...loaded.messages, unsent] : loaded.messages;
       setMessages(next);
       if (replyBrokeOff(next)) void regenerate();
@@ -756,17 +781,35 @@ export function ChatPanel({
   // After a failed turn: an answer the server has not taken yet (an approval
   // or the browser's location) is sent again as it is. Otherwise the failed
   // turn may have run on and stored its reply: show it, wait for it while it
-  // runs, and ask again only when no reply was stored.
+  // runs, follow it where it moved the conversation, and ask again only when
+  // no reply was stored – or, after a server error, when the stored reply
+  // got no further than the one cut off here.
   const retry = async () => {
     stickToBottom.current = true;
     if (shouldSendAutomatically(messages, answeredInBrowser)) {
       void sendMessage();
       return;
     }
+    const failure = error;
     const loaded = await reloadMessages?.().catch(() => null);
-    if (!loaded) void regenerate();
-    else if (loaded.turnRunning) setWaitingForTurn(true);
-    else settleTurn(loaded);
+    if (!loaded) {
+      void regenerate();
+      return;
+    }
+    if (loaded.turnRunning) {
+      setWaitingForTurn(true);
+      return;
+    }
+    const move = loaded.movedTo;
+    const moved = move && messages.some((m) => m.id === move.messageId);
+    const serverFailed = failure && !turnMayRunOn(failure);
+    if (
+      !moved &&
+      serverFailed &&
+      !storedGotFurther(loaded.messages, messages)
+    ) {
+      void regenerate();
+    } else settleTurn(loaded);
   };
 
   const respondToApproval = (
@@ -790,7 +833,10 @@ export function ChatPanel({
   // The turn runs on on the server without the page: stop it there (it
   // keeps what Dalimil said so far), and stop reading it here. Before his
   // answer starts the turn may not have begun yet: the Stop names the
-  // message sent, and its turn then begins stopped.
+  // message sent, and its turn then begins stopped. A page that only waits
+  // for the turn names none: it stops whatever turn runs. Then the page
+  // waits until the stopped turn has wound down and shows what it stored
+  // (or follows it where it moved the conversation).
   const stopTurn = () => {
     const sent = messages.at(-1)?.id;
     const init: RequestInit =
@@ -800,7 +846,11 @@ export function ChatPanel({
     void fetch(`${api}/stop`, init).catch(() => {
       // Offline: the turn just runs to its end.
     });
-    void stop();
+    if (streaming) void stop();
+    if (reloadMessages) {
+      setStopping(true);
+      setWaitingForTurn(true);
+    }
   };
 
   // Waiting for something outside the chat (e.g. the website being read):
@@ -1097,7 +1147,9 @@ export function ChatPanel({
           {waitingForTurn ? (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
               <Loader2 className="size-4 animate-spin" />
-              Dalimil ještě dokončuje odpověď…
+              {stopping
+                ? "Dalimil se zastavuje…"
+                : "Dalimil ještě dokončuje odpověď…"}
             </div>
           ) : (
             busy &&
@@ -1241,7 +1293,7 @@ export function ChatPanel({
               placeholder="Napište Dalimilovi…"
               className="placeholder:text-muted-foreground max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-relaxed outline-none"
             />
-            {streaming ? (
+            {streaming || waitingForTurn ? (
               <Button
                 type="button"
                 size="icon"

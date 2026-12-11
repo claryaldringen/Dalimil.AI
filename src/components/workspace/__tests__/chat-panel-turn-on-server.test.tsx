@@ -79,18 +79,51 @@ function answer(text: string): Response {
   );
 }
 
+/** Dalimil starts answering, then the server fails (an error chunk). */
+function brokenAnswer(text: string): Response {
+  const chunks = [
+    { type: "start", messageId: "a2" },
+    { type: "start-step" },
+    { type: "text-start", id: "x" },
+    { type: "text-delta", id: "x", delta: text },
+    { type: "error", errorText: "Omlouvám se, něco se pokazilo." },
+  ];
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const c of chunks) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(c)}\n\n`));
+        }
+        controller.close();
+      },
+    }),
+    {
+      headers: {
+        "content-type": "text/event-stream",
+        "x-vercel-ai-ui-message-stream": "v1",
+      },
+    },
+  );
+}
+
 /** What the chat endpoint answers, one per request. */
 let chatAnswers: (() => Response | Promise<Response>)[] = [];
 
 const chatPosts = () =>
   vi.mocked(fetch).mock.calls.filter(([url]) => url === API);
+const stopPosts = () =>
+  vi.mocked(fetch).mock.calls.filter(([url]) => url === `${API}/stop`);
 const postedText = (i: number) =>
   JSON.stringify(JSON.parse(String(chatPosts()[i][1]?.body)).message);
 
 function renderPanel(
   initialMessages: UIMessage[],
   reloadMessages: Reload,
-  onConversationMoved?: (entryId: string) => void,
+  options: {
+    onConversationMoved?: (entryId: string) => void;
+    turnRunning?: boolean;
+  } = {},
 ) {
   return render(
     <ChatPanel
@@ -99,7 +132,8 @@ function renderPanel(
       uploadsEnabled={false}
       toolLabels={CHAT_TOOL_LABELS}
       reloadMessages={reloadMessages}
-      onConversationMoved={onConversationMoved}
+      onConversationMoved={options.onConversationMoved}
+      turnRunning={options.turnRunning}
     />,
   );
 }
@@ -211,7 +245,7 @@ describe("ChatPanel when the server goes on without the page", () => {
       turnRunning: false,
       movedTo: { entryId: "e9", messageId: "u1" },
     });
-    renderPanel([question], reload, moved);
+    renderPanel([question], reload, { onConversationMoved: moved });
 
     await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
     expect(moved).toHaveBeenCalledWith("e9");
@@ -238,7 +272,7 @@ describe("ChatPanel when the server goes on without the page", () => {
       turnRunning: false,
       movedTo: { entryId: "e1", messageId: "u0" },
     });
-    renderPanel([kickoff], reload, moved);
+    renderPanel([kickoff], reload, { onConversationMoved: moved });
 
     await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
     expect(await screen.findByText("Dobrý den, jsem Dalimil.")).toBeTruthy();
@@ -301,5 +335,100 @@ describe("ChatPanel when the server goes on without the page", () => {
       expect(await screen.findByText("Úvod jsem přepsal.")).toBeTruthy();
       expect(chatPosts()).toHaveLength(2);
     });
+
+    it("asks again after a server error when the stored reply got no further", async () => {
+      chatAnswers = [
+        () => brokenAnswer("Úvod jsem"),
+        () => answer("Úvod jsem přepsal."),
+      ];
+      // The server stored the reply as far as it got.
+      const cutOff: UIMessage = {
+        id: "a2",
+        role: "assistant",
+        parts: [{ type: "text", text: "Úvod jsem" }],
+      };
+      const reload = vi
+        .fn<Reload>()
+        .mockResolvedValue({
+          messages: [question, cutOff],
+          turnRunning: false,
+        });
+      renderPanel([question], reload);
+
+      const retry = await screen.findByRole("button", {
+        name: "Zkusit znovu",
+      });
+      await act(async () => retry.click());
+
+      expect(await screen.findByText("Úvod jsem přepsal.")).toBeTruthy();
+      expect(chatPosts()).toHaveLength(2);
+    });
+  });
+});
+
+describe("ChatPanel's Stop for a turn it only waits for", () => {
+  it("stops the turn on the server and does not ask again", async () => {
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValueOnce({ messages: [question], turnRunning: true })
+      .mockResolvedValue({ messages: [question], turnRunning: false });
+    renderPanel([question], reload, { turnRunning: true });
+
+    const stop = screen.getByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    expect(stopPosts()).toEqual([[`${API}/stop`, { method: "POST" }]]);
+    expect(screen.getByText("Dalimil se zastavuje…")).toBeTruthy();
+
+    // Once the stopped turn has wound down, the page shows what it stored.
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 2));
+    expect(screen.queryByText("Dalimil se zastavuje…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Odeslat" })).toBeTruthy();
+    expect(chatPosts()).toHaveLength(0);
+  });
+
+  it("puts a message the server refused back into the box", async () => {
+    chatAnswers = [turnRunning];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValueOnce({ messages: [question, reply], turnRunning: true })
+      .mockResolvedValue({ messages: [question, reply], turnRunning: false });
+    renderPanel([question, reply], reload);
+
+    const box = screen.getByLabelText("Zpráva pro Dalimila");
+    fireEvent.change(box, { target: { value: "Doplň i výročí." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    const stop = await screen.findByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 2));
+    expect((box as HTMLTextAreaElement).value).toBe("Doplň i výročí.");
+    expect(chatPosts()).toHaveLength(1);
+  });
+});
+
+describe("ChatPanel opened while a turn continues Dalimil's reply", () => {
+  it("waits for it although his reply is the last message", async () => {
+    // The user clicked a choice; the turn goes on with the same reply.
+    const asked: UIMessage = {
+      id: "a1",
+      role: "assistant",
+      parts: [{ type: "text", text: "Kterou variantu chcete?" }],
+    };
+    const continued: UIMessage = {
+      ...asked,
+      parts: [...asked.parts, { type: "text", text: "Beru první variantu." }],
+    };
+    const reload = vi.fn<Reload>().mockResolvedValue({
+      messages: [question, continued],
+      turnRunning: false,
+    });
+    renderPanel([question, asked], reload, { turnRunning: true });
+
+    expect(screen.getByText(WAITING)).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(screen.getByText("Beru první variantu.")).toBeTruthy();
+    expect(chatPosts()).toHaveLength(0);
   });
 });
