@@ -12,6 +12,8 @@ vi.mock("@/application/use-cases/website-documents", () => ({
 
 const { createReadWebsiteDocumentsTool, MAX_DOCUMENTS_PER_CALL } =
   await import("../read-website-documents-tool");
+const { MAX_RECHECKS_PER_CALL } =
+  await import("@/application/use-cases/website-documents-memory");
 
 const doc = (n: number) => ({
   url: `https://obec.cz/f/zapis-${n}.pdf`,
@@ -247,7 +249,7 @@ describe("readWebsiteDocuments", () => {
       ]);
     });
 
-    it("checks a remembered document again and leaves an unchanged one be", async () => {
+    it("checks a remembered document and does not read it again unchanged", async () => {
       findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
       hashWebsiteDocument.mockResolvedValue("h1");
       const { tool, written, deleteMany, memory } = setup({
@@ -309,6 +311,10 @@ describe("readWebsiteDocuments", () => {
       );
       expect(deleteMany).toHaveBeenCalledTimes(1);
       expect(deleteMany).toHaveBeenCalledWith("m1", ["i1", "i4"]);
+      // The old extracts go only once the new ones are saved.
+      expect(deleteMany.mock.invocationCallOrder[0]).toBeGreaterThan(
+        readWebsiteDocument.mock.invocationCallOrder[0],
+      );
       expect(result).toMatchObject({ read: [{ items: 3 }], remaining: 0 });
       expect(memory()?.read).toEqual([
         {
@@ -321,7 +327,7 @@ describe("readWebsiteDocuments", () => {
       ]);
     });
 
-    it("gives a document remembered before hashes its hash without reading it", async () => {
+    it("hashes a document remembered as a bare address without reading it", async () => {
       findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
       hashWebsiteDocument.mockResolvedValue("h1");
       const { tool, memory } = setup({ memory: { read: [doc(1).url] } });
@@ -406,6 +412,141 @@ describe("readWebsiteDocuments", () => {
       expect(readWebsiteDocument).not.toHaveBeenCalled();
       // Not checked: the next call checks again.
       expect(memory()?.checkedAt).toEqual({ "2024": OLD });
+    });
+
+    it("keeps the old extracts and hash when a changed document fails to read", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      hashWebsiteDocument.mockResolvedValue("h2");
+      readWebsiteDocument.mockResolvedValue({
+        ok: false,
+        error: "Dokument se nepodařilo přečíst.",
+      });
+      const entry = { url: doc(1).url, year: 2024, hash: "h1", checkedAt: OLD };
+      const { tool, deleteMany, memory } = setup({
+        items: [{ id: "i1", sourceUrl: doc(1).url, metadata: { year: 2024 } }],
+        memory: { read: [entry], checkedAt: { "2024": OLD } },
+      });
+
+      await tool.execute!({}, call);
+
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+      expect(deleteMany).not.toHaveBeenCalled();
+      expect(memory()?.read).toEqual([entry]);
+      expect(memory()?.checkedAt).toEqual({ "2024": OLD });
+    });
+
+    it("checks a bounded number of documents per call, the rest in the next", async () => {
+      const remembered = Array.from(
+        { length: MAX_RECHECKS_PER_CALL + 3 },
+        (_, i) => doc(i + 1),
+      );
+      findYearDocuments.mockResolvedValue({
+        read: true,
+        documents: remembered,
+      });
+      hashWebsiteDocument.mockResolvedValue("h1");
+      const { tool, memory } = setup({
+        memory: {
+          read: remembered.map((d) => ({
+            url: d.url,
+            year: 2024,
+            hash: "h1",
+            checkedAt: OLD,
+          })),
+        },
+      });
+
+      const first = await tool.execute!({}, call);
+
+      expect(hashWebsiteDocument).toHaveBeenCalledTimes(MAX_RECHECKS_PER_CALL);
+      expect(first).toMatchObject({ remaining: 3 });
+      expect((first as { note: string }).note).toMatch(
+        /readWebsiteDocuments again/,
+      );
+      expect(memory()?.checkedAt).toEqual({});
+
+      hashWebsiteDocument.mockClear();
+      const second = await tool.execute!({}, call);
+
+      // Only the documents still due.
+      expect(hashWebsiteDocument.mock.calls.map(([, url]) => url)).toEqual(
+        remembered.slice(MAX_RECHECKS_PER_CALL).map((d) => d.url),
+      );
+      expect(second).toMatchObject({ remaining: 0 });
+      const checked = memory()?.checkedAt as Record<string, string>;
+      expect(Date.now() - Date.parse(checked["2024"])).toBeLessThan(DAY);
+    });
+
+    it("does not download a document no longer listed on the website", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      hashWebsiteDocument.mockResolvedValue("h1");
+      const gone = { url: doc(5).url, year: 2024, hash: "h5", checkedAt: OLD };
+      const { tool, deleteMany, memory } = setup({
+        items: [{ id: "i5", sourceUrl: doc(5).url, metadata: { year: 2024 } }],
+        memory: {
+          read: [
+            { url: doc(1).url, year: 2024, hash: "h1", checkedAt: OLD },
+            gone,
+          ],
+          checkedAt: { "2024": OLD },
+        },
+      });
+
+      await tool.execute!({}, call);
+
+      expect(hashWebsiteDocument).toHaveBeenCalledTimes(1);
+      expect(hashWebsiteDocument).toHaveBeenCalledWith(
+        expect.anything(),
+        doc(1).url,
+      );
+      expect(deleteMany).not.toHaveBeenCalled();
+      expect(memory()?.read).toContainEqual(gone);
+    });
+
+    it("does not count as already read a changed document it reads again", async () => {
+      findYearDocuments.mockResolvedValue({
+        read: true,
+        documents: [doc(1), doc(2)],
+      });
+      hashWebsiteDocument.mockImplementation(async (_c, url: string) =>
+        url === doc(1).url ? "h2" : "h1",
+      );
+      readWebsiteDocument.mockResolvedValue({ ok: true, items: 1, hash: "h2" });
+      const { tool } = setup({
+        memory: {
+          read: [
+            { url: doc(1).url, year: 2024, hash: "h1", checkedAt: OLD },
+            { url: doc(2).url, year: 2024, hash: "h1", checkedAt: OLD },
+          ],
+        },
+      });
+
+      expect(await tool.execute!({}, call)).toMatchObject({
+        found: 2,
+        alreadyRead: 1,
+        read: [{ document: "Zápis č. 1", items: 1 }],
+      });
+    });
+
+    it("does not call the website's extracts materials to the model", async () => {
+      let finish: () => void = () => {};
+      readWebsiteDocument.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ ok: true, items: 1, hash: "h" });
+          }),
+      );
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      const reader = setup().tool;
+      expect(reader.description).not.toMatch(/material/i);
+
+      const first = reader.execute!({}, call);
+      await vi.waitFor(() => expect(readWebsiteDocument).toHaveBeenCalled());
+      const second = await setup().tool.execute!({}, call);
+      finish();
+      await first;
+
+      expect((second as { note: string }).note).not.toMatch(/material/i);
     });
   });
 });
