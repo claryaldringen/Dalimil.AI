@@ -320,6 +320,17 @@ describe("readWeather", () => {
       expect(repository.update).not.toHaveBeenCalled();
     });
 
+    it("does not remember a station the metadata chose when its data gave no temperature", async () => {
+      const repository = sources();
+      // The metadata says Lány measured the temperature all year, but its
+      // files hold only the precipitation.
+      const service = chmu({ ST1: precipitationOnly, ST2: precipitationOnly });
+      const [january] = await read(service, repository);
+      expect(asked(service)).toContain("ST2");
+      expect(january.content).not.toContain("Teplota ze stanice");
+      expect(repository.mergeConfigIf).not.toHaveBeenCalled();
+    });
+
     it("reads the weather when the station cannot be remembered", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       const repository = sources();

@@ -348,6 +348,7 @@ async function readWeatherMonths(
     : null;
   let rememberedGave = false;
   let found: FoundStation | null | undefined;
+  let foundGave = false;
 
   for (const month of ALL_MONTHS) {
     // Fetch from configured station
@@ -408,7 +409,10 @@ async function readWeatherMonths(
             year,
             month,
           );
-          if (temperature.length > 0) temperatureFrom = found.station;
+          if (temperature.length > 0) {
+            foundGave = true;
+            temperatureFrom = found.station;
+          }
         }
       }
       observations.push(...temperature);
@@ -454,9 +458,11 @@ async function readWeatherMonths(
     });
   }
 
-  // The station found is remembered when there was none, or in place of
-  // one that gave no temperature all year (a month's gap keeps it).
-  if (found?.rememberable && (!remembered || !rememberedGave)) {
+  // The station found is remembered when it gave the temperature of a month
+  // of the read (what ČHMÚ's metadata says is not enough), and only when
+  // there was none or in place of one that gave no temperature all year (a
+  // month's gap keeps it).
+  if (found?.rememberable && foundGave && (!remembered || !rememberedGave)) {
     await rememberTemperatureStation(
       deps.municipalitySourceRepository,
       municipality.id,
