@@ -46,3 +46,6 @@ next-env.d.ts
 
 # files users upload (local storage in development)
 /.uploads/
+
+# Git worktrees for isolated feature work
+.worktrees/
