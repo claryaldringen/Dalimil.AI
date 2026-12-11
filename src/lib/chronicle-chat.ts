@@ -60,6 +60,11 @@ export const CHAT_TOOL_LABELS: Record<
     running: "Zjišťuji, jaké podklady máme…",
     done: "Přehled podkladů",
   },
+  // No longer a tool; kept so that past conversations still read well.
+  fetchPublicData: {
+    running: "Stahuji veřejná data…",
+    done: "Veřejná data stažena",
+  },
   saveFacts: { running: "Ukládám informace…", done: "Informace uloženy" },
   removeFacts: {
     running: "Odstraňuji chybné údaje…",

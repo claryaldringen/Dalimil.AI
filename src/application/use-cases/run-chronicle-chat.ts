@@ -24,10 +24,8 @@ import { buildChronicleChatTools } from "@/application/chat/chronicle-chat-tools
 import { mergeIncomingMessage } from "@/application/chat/merge-incoming-message";
 import { toModelMessages } from "@/application/chat/to-model-messages";
 import { createUploadDescriber } from "@/application/chat/describe-uploads";
-import {
-  lacksMunicipalityCode,
-  publicSourcesFor,
-} from "@/application/public-data/load-public-data";
+import { lacksMunicipalityCode } from "@/application/public-data/load-public-data";
+import { publicSourcesForChat } from "@/application/chat/chat-public-sources";
 import {
   createTurnRegistry,
   TurnInProgressError,
@@ -78,13 +76,14 @@ const chronicleTurns = createTurnRegistry();
 
 /**
  * The public sources the writer cannot get until the municipality has its IČO
- * or ČSÚ code, as "label: reason".
+ * or ČSÚ code, as "label: reason" – not the ČSÚ code while context discovery
+ * may still find it.
  */
 function unavailablePublicData(
   municipality: Municipality,
   year: number,
 ): string[] {
-  return publicSourcesFor(municipality, year)
+  return publicSourcesForChat(municipality, year)
     .filter((s) => !s.applies && lacksMunicipalityCode(s))
     .map((s) => `${s.label}: ${s.reason}`);
 }

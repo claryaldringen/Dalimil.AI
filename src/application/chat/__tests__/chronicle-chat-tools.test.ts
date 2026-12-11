@@ -711,6 +711,13 @@ describe("guidance in the tools", () => {
     expect(description("planChronicle")).not.toContain("up to a minute");
   });
 
+  it("says a search may take a few minutes while public data loads", () => {
+    expect(description("searchMaterials")).toContain(
+      "Takes up to a few minutes when the public data is not loaded yet.",
+    );
+    expect(description("searchMaterials")).toContain("failedSources");
+  });
+
   it("searches what the writer sees, public data included", () => {
     expect(description("searchMaterials")).toContain(
       "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget)",
@@ -786,6 +793,33 @@ describe("getSources tool", () => {
     });
     expect(result).not.toHaveProperty("missingPublicSources");
     expectNoDownload(publicData);
+  });
+
+  it("does not call the ČSÚ code missing while the municipality's data is still found out", async () => {
+    const { tools, municipalityRepository } = setup();
+    municipalityRepository.findById.mockResolvedValue({
+      id: "m1",
+      name: "Testov",
+      context: null,
+      contextDiscoveryStep: "fetching",
+    });
+    const result = (await tools.getSources.execute!({}, callOptions)) as {
+      publicData: { label: string; applies: boolean; reason?: string }[];
+    };
+    expect(result.publicData).toContainEqual({
+      label: "Počet obyvatel (ČSÚ)",
+      applies: true,
+    });
+    expect(result.publicData).toContainEqual({
+      label: "Výsledky voleb (ČSÚ)",
+      applies: true,
+    });
+    // The IČO comes with the municipality, not from the discovery.
+    expect(result.publicData).toContainEqual({
+      label: "Rozpočet obce (Monitor státní pokladny)",
+      applies: false,
+      reason: "chybí IČO obce",
+    });
   });
 });
 
@@ -899,6 +933,56 @@ describe("searchMaterials tool", () => {
     });
   });
 
+  it("reads only Wikipedia for the year's events", async () => {
+    vi.mocked(fetchByTitle).mockResolvedValue(WIKIPEDIA_2025);
+    const { tools, publicData } = setup();
+    await tools.searchMaterials.execute!(
+      { events: "czech-republic" },
+      callOptions,
+    );
+    expect(fetchByTitle).toHaveBeenCalledTimes(1);
+    expect(publicData.chmuService.fetchDailyWeather).not.toHaveBeenCalled();
+    expect(publicData.budgetService.fetchBudgetsForIcos).not.toHaveBeenCalled();
+    expect(
+      publicData.populationService.fetchPopulationData,
+    ).not.toHaveBeenCalled();
+    expect(publicData.munipolisService.fetchPosts).not.toHaveBeenCalled();
+  });
+
+  it("says which public source did not answer", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { tools, publicData } = setup();
+    publicData.chmuService.fetchDailyWeather.mockRejectedValue(
+      new Error("ČHMÚ neodpovídá"),
+    );
+    const result = await tools.searchMaterials.execute!(
+      { query: "počasí" },
+      callOptions,
+    );
+    warn.mockRestore();
+    expect(result).toMatchObject({
+      ok: true,
+      failedSources: ["Počasí (ČHMÚ)"],
+    });
+    const modelOutput = tools.searchMaterials.toModelOutput!({
+      toolCallId: "t1",
+      input: {},
+      output: result,
+    } as never) as { value: Record<string, unknown> };
+    expect(modelOutput.value).toHaveProperty("failedSources", [
+      "Počasí (ČHMÚ)",
+    ]);
+  });
+
+  it("says nothing about public sources when all answered", async () => {
+    const { tools } = setup();
+    const result = await tools.searchMaterials.execute!(
+      { query: "pouť" },
+      callOptions,
+    );
+    expect(result).not.toHaveProperty("failedSources");
+  });
+
   it("shows only the public sources it really downloads", async () => {
     const { tools, written } = setup();
     await tools.searchMaterials.execute!({ query: "pouť" }, callOptions);
@@ -965,6 +1049,8 @@ describe("tool set", () => {
     expect(Object.keys(tools)).not.toContain("generateChronicle");
     // Public data is loaded when the writer writes, never downloaded ahead.
     expect(Object.keys(tools)).not.toContain("fetchPublicData");
+    // …but past conversations still show what it did.
+    expect(CHAT_TOOL_LABELS.fetchPublicData.done).toBe("Veřejná data stažena");
     expect(Object.keys(tools)).toEqual(
       expect.arrayContaining([
         "useOlderChronicle",
@@ -1068,4 +1154,50 @@ describe("planChronicle tool", () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe("writing waits for the municipality's data", () => {
+  it.each(["writeChronicle", "writeSection"] as const)(
+    "%s waits for the municipality's data before writing",
+    async (name) => {
+      vi.useFakeTimers();
+      try {
+        const { tools, municipalityRepository, aiService } = setup(
+          "# Úvod\n",
+          Promise.resolve("# Úvod\n\nText."),
+        );
+        const streamChapter = (
+          aiService as { streamChapter: ReturnType<typeof vi.fn> }
+        ).streamChapter;
+        municipalityRepository.findById
+          .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: "fetching" })
+          .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: null });
+        const input =
+          name === "writeSection"
+            ? { heading: "Úvod", instructions: "Napiš úvod" }
+            : {};
+
+        const pending = (
+          tools[name].execute as unknown as (
+            input: unknown,
+            options: unknown,
+          ) => Promise<{ activity: { label: string; state: string }[] }>
+        )(input, callOptions);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchByTitle).not.toHaveBeenCalled();
+        expect(streamChapter).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(2000);
+        const result = await pending;
+
+        expect(streamChapter).toHaveBeenCalledTimes(1);
+        expect(result.activity[0]).toEqual({
+          label: "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)",
+          state: "done",
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });

@@ -288,6 +288,45 @@ describe("runChronicleChat", () => {
     expect(getStored()[0]).toMatchObject({ id: "u1", role: "user" });
     expect(getStored()[1]).toMatchObject({ role: "assistant" });
   });
+  it("does not call the ČSÚ code missing while the municipality's data is still found out", async () => {
+    const { container } = fakeContainer();
+    const municipalities = (
+      container as unknown as {
+        municipalityRepository: { findById: ReturnType<typeof vi.fn> };
+      }
+    ).municipalityRepository.findById;
+    // The turn reads the municipality first; the tools later see it done.
+    municipalities.mockResolvedValueOnce({
+      id: "m1",
+      name: "Testov",
+      aiModelId: "mock:model",
+      chronicleStyleText: null,
+      context: null,
+      contextDiscoveryStep: "fetching",
+    });
+    const calls = model.doStreamCalls.length;
+    const stream = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
+      },
+      abortSignal: new AbortController().signal,
+    });
+    const reader = stream.getReader();
+    while (!(await reader.read()).done) {
+      // drain
+    }
+
+    const firstPrompt = JSON.stringify(model.doStreamCalls[calls].prompt);
+    expect(firstPrompt).toContain(
+      "Public data the writer cannot get: Rozpočet obce (Monitor státní pokladny): chybí IČO obce.",
+    );
+    expect(firstPrompt).not.toContain("chybí kód obce ČSÚ");
+  });
+
   it("refuses a second turn while Dalimil is still answering", async () => {
     const { container } = fakeContainer();
     const input = {

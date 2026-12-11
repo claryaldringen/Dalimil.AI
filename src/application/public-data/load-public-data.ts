@@ -99,11 +99,19 @@ export function publicSourcesFor(
 }
 
 /**
+ * A source that does not apply only because the municipality lacks its ČSÚ
+ * code, which the municipality's context discovery looks up.
+ */
+export function lacksCsuCode(status: PublicSourceStatus): boolean {
+  return status.reason === NO_CSU_CODE;
+}
+
+/**
  * A source that does not apply only because the municipality lacks its IČO or
  * ČSÚ code – something its data can still get.
  */
 export function lacksMunicipalityCode(status: PublicSourceStatus): boolean {
-  return status.reason === NO_ICO || status.reason === NO_CSU_CODE;
+  return status.reason === NO_ICO || lacksCsuCode(status);
 }
 
 const cache = new Map<string, { at: number; entries: PublicDataEntry[] }>();
@@ -183,7 +191,9 @@ function entriesNote(n: number): string {
  * The municipality's public data for the year. A source that fails (after one
  * retry) or times out lands in `failed`; only the caller's abort rejects.
  * `report` follows each applicable source with its page: running while it is
- * read, then done or failed; one from the cache is done straight away.
+ * read, then done or failed (also when aborted); one from the cache is done
+ * straight away. `sources` reads only those (a search of the year's events);
+ * the writer reads every source that applies.
  */
 export async function loadPublicData(
   deps: LoadPublicDataDeps,
@@ -192,12 +202,15 @@ export async function loadPublicData(
     year: number;
     abortSignal?: AbortSignal;
     report?: (item: ActivityItem) => void;
+    sources?: PublicSource[];
   },
 ): Promise<PublicData> {
-  const { municipality, year, abortSignal, report } = input;
+  const { municipality, year, abortSignal, report, sources } = input;
   if (abortSignal?.aborted) throw abortSignal.reason;
 
-  const statuses = publicSourcesFor(municipality, year);
+  const statuses = publicSourcesFor(municipality, year).filter(
+    (s) => !sources || sources.includes(s.source),
+  );
   const applicable = statuses.filter((s) => s.applies);
   const result: PublicData = {
     year,
@@ -209,8 +222,10 @@ export async function loadPublicData(
   type Outcome =
     | { status: PublicSourceStatus; entries: PublicDataEntry[] }
     | { status: PublicSourceStatus; error: string };
-  const outcomes: Outcome[] = await Promise.all(
-    applicable.map(async (status) => {
+  // Settled, not all: an abort rejects every source in flight, and each one
+  // marks its row before the load rejects.
+  const settled = await Promise.allSettled(
+    applicable.map(async (status): Promise<Outcome> => {
       const href = sourceHref(status.source, year, municipality);
       const shown = { label: status.label, ...(href && { href }) };
       const key = `${status.source}:${municipality.id}:${year}`;
@@ -240,12 +255,22 @@ export async function loadPublicData(
         });
         return { status, entries };
       } catch (e) {
-        if (abortSignal?.aborted) throw abortSignal.reason;
+        if (abortSignal?.aborted) {
+          report?.({ ...shown, state: "failed", note: "přerušeno" });
+          throw abortSignal.reason;
+        }
         const error = shortError("[loadPublicData]", status.source, e);
         report?.({ ...shown, state: "failed", note: error });
         return { status, error };
       }
     }),
+  );
+  const rejected = settled.find(
+    (s): s is PromiseRejectedResult => s.status === "rejected",
+  );
+  if (rejected) throw rejected.reason;
+  const outcomes = settled.flatMap((s) =>
+    s.status === "fulfilled" ? [s.value] : [],
   );
 
   for (const o of outcomes) {

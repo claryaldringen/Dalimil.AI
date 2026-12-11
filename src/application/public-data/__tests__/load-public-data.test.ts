@@ -373,6 +373,70 @@ describe("loadPublicData", () => {
     expect(fetchPosts).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("leaves no source shown as being read when aborted", async () => {
+    const { deps, fetchPosts, fetchDailyWeather } = makeDeps();
+    fetchPosts.mockImplementation(() => new Promise(() => {}));
+    fetchDailyWeather.mockImplementation(() => new Promise(() => {}));
+    const controller = new AbortController();
+    const reported: ActivityItem[] = [];
+    const pending = loadPublicData(deps, {
+      municipality,
+      year: 2024,
+      abortSignal: controller.signal,
+      report: (item) => reported.push(item),
+    });
+    const assertion = expect(pending).rejects.toThrow("zrušeno");
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort(new Error("zrušeno"));
+    await assertion;
+
+    const last = new Map(reported.map((i) => [i.label, i]));
+    expect(last.get("Hlášení obce (Munipolis)")).toEqual({
+      label: "Hlášení obce (Munipolis)",
+      href: "https://kaliste.munipolis.cz",
+      state: "failed",
+      note: "přerušeno",
+    });
+    expect(last.get("Počasí (ČHMÚ)")).toMatchObject({
+      state: "failed",
+      note: "přerušeno",
+    });
+    expect([...last.values()].some((i) => i.state === "running")).toBe(false);
+  });
+
+  it("reads only the sources asked for", async () => {
+    const {
+      deps,
+      fetchDailyWeather,
+      fetchBudgetsForIcos,
+      fetchPopulationData,
+      fetchPosts,
+    } = makeDeps();
+    const reported: ActivityItem[] = [];
+    const data = await loadPublicData(deps, {
+      municipality,
+      year: 2024,
+      sources: ["wikipedia"],
+      report: (item) => reported.push(item),
+    });
+    expect(fetchByTitle).toHaveBeenCalledTimes(1);
+    expect(fetchDailyWeather).not.toHaveBeenCalled();
+    expect(fetchBudgetsForIcos).not.toHaveBeenCalled();
+    expect(fetchPopulationData).not.toHaveBeenCalled();
+    expect(fetchPosts).not.toHaveBeenCalled();
+    expect(new Set(data.entries.map((e) => e.source))).toEqual(
+      new Set(["wikipedia"]),
+    );
+    expect(new Set(reported.map((i) => i.label))).toEqual(
+      new Set(["Události v ČR a ve světě (Wikipedie)"]),
+    );
+
+    // The cache is per source: a full load reads only the others.
+    await loadPublicData(deps, { municipality, year: 2024 });
+    expect(fetchByTitle).toHaveBeenCalledTimes(1);
+    expect(fetchPosts).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("formatPublicData", () => {

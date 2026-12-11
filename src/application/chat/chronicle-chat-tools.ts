@@ -26,8 +26,13 @@ import {
 import {
   loadPublicData,
   publicDataAsItems,
-  publicSourcesFor,
+  type PublicData,
 } from "@/application/public-data/load-public-data";
+import type { PublicSource } from "@/application/public-data/types";
+import {
+  isDiscoveringContext,
+  publicSourcesForChat,
+} from "./chat-public-sources";
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { draftSection } from "@/application/chronicle/write-section";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
@@ -79,7 +84,6 @@ function emit(ctx: ChronicleChatToolContext, event: ChronicleEvent) {
   ctx.writer.write({ type: "data-chronicle", data: event, transient: true });
 }
 
-const DISCOVERY_BUSY = new Set(["fetching", "analyzing", "saving"]);
 const DISCOVERY_POLL_MS = 2000;
 const DISCOVERY_MAX_WAIT_MS = 90_000;
 const DISCOVERY_LABEL = "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)";
@@ -136,14 +140,10 @@ async function waitForContextDiscovery(
   ctx: ChronicleChatToolContext,
   activity: ActivityReporter,
 ): Promise<void> {
-  const busy = async () => {
-    const m = await ctx.container.municipalityRepository.findById(
-      ctx.municipalityId,
+  const busy = async () =>
+    isDiscoveringContext(
+      await ctx.container.municipalityRepository.findById(ctx.municipalityId),
     );
-    return Boolean(
-      m?.contextDiscoveryStep && DISCOVERY_BUSY.has(m.contextDiscoveryStep),
-    );
-  };
   if (!(await busy())) return;
   activity.report({ label: DISCOVERY_LABEL, state: "running" });
   let waited = 0;
@@ -278,7 +278,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             ok: true as const,
             materials: { total: items.length, byOrigin },
             website: { items: website.length },
-            publicData: publicSourcesFor(municipality, ctx.year).map(
+            publicData: publicSourcesForChat(municipality, ctx.year).map(
               ({ label, applies, reason }) => ({
                 label,
                 applies,
@@ -309,7 +309,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     searchMaterials: tool({
       description:
-        "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget) – for words such as a name, a place or an event – and returns the matching items with their date and source. Search here before asking the user about something these may already say. The year's events in the Czech Republic and in the world are in the public data: list them all with `events` (words narrow them) before you write about them or look for them on the internet.",
+        "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget) – for words such as a name, a place or an event – and returns the matching items with their date and source. Search here before asking the user about something these may already say. The year's events in the Czech Republic and in the world are in the public data: list them all with `events` (words narrow them) before you write about them or look for them on the internet. Takes up to a few minutes when the public data is not loaded yet. `failedSources` names public sources that are not responding now: never ask the user for what they give.",
       inputSchema: z
         .object({
           query: z
@@ -329,27 +329,31 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       execute: async ({ query, events }, { toolCallId, abortSignal }) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
         // From the loader's cache when the writer or a search had it.
-        const publicItems = async () =>
-          publicDataAsItems(
-            await loadPublicData(c, {
-              municipality: await findMunicipality(ctx),
-              year: ctx.year,
-              abortSignal,
-              report: downloadsOnly(activity.report),
-            }),
-          );
+        const loadPublic = async (sources?: PublicSource[]) =>
+          loadPublicData(c, {
+            municipality: await findMunicipality(ctx),
+            year: ctx.year,
+            abortSignal,
+            report: downloadsOnly(activity.report),
+            sources,
+          });
         let items: KnowledgeItem[];
+        let publicData: PublicData;
         if (events) {
+          // The events come from Wikipedia only: no wait for the weather.
+          publicData = await loadPublic(["wikipedia"]);
           const category = events === "czech-republic" ? "national" : "world";
-          items = (await publicItems()).filter((i) => i.category === category);
+          items = publicDataAsItems(publicData).filter(
+            (i) => i.category === category,
+          );
         } else {
-          items = (
-            await Promise.all([
-              loadYearMaterials(c, ctx.municipalityId, ctx.year),
-              loadYearWebsite(c, ctx.municipalityId, ctx.year),
-              publicItems(),
-            ])
-          ).flat();
+          const [materials, website, data] = await Promise.all([
+            loadYearMaterials(c, ctx.municipalityId, ctx.year),
+            loadYearWebsite(c, ctx.municipalityId, ctx.year),
+            loadPublic(),
+          ]);
+          publicData = data;
+          items = [...materials, ...website, ...publicDataAsItems(data)];
         }
         const result = query?.trim()
           ? searchMaterials(items, query)
@@ -363,7 +367,12 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           state: "done",
           note: result.total ? itemCount(result.total) : "nic nenalezeno",
         });
-        return { ok: true as const, ...result, activity: activity.items() };
+        return {
+          ok: true as const,
+          ...result,
+          ...failedSourcesOf(publicData.failed.map((f) => f.label)),
+          activity: activity.items(),
+        };
       },
       toModelOutput: withoutActivity,
     }),
