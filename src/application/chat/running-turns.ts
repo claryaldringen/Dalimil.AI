@@ -32,10 +32,13 @@ export interface TurnRegistry {
   begin(key: string, messageId?: string): RunningTurn | null;
   isRunning(key: string): boolean;
   /**
-   * Stops the running turn; it keeps the conversation until it has wound
-   * down and saved what it said. False when no turn runs – then a stop for
-   * `messageId` waits a little for that message's turn: the Stop button can
-   * be pressed while the message is still on its way to the server.
+   * Stops the running turn when it answers `messageId`, or whatever turn
+   * runs when no message is named (a page waiting for the turn); the turn
+   * keeps the conversation until it has wound down and saved what it said.
+   * Otherwise false, and a stop for `messageId` waits a little for that
+   * message's turn: the Stop button can be pressed while the message is
+   * still on its way to the server, and another message's turn may still be
+   * running (the message then gets a 409).
    */
   stop(key: string, messageId?: string): boolean;
 }
@@ -50,7 +53,7 @@ export function createTurnRegistry(
   const now = options.now ?? Date.now;
   const started = new Map<
     string,
-    { at: number; controller: AbortController }
+    { at: number; controller: AbortController; messageId?: string }
   >();
   /** Stops that came before their message's turn began, by conversation. */
   const earlyStops = new Map<string, { messageId: string; at: number }>();
@@ -79,7 +82,7 @@ export function createTurnRegistry(
   return {
     begin(key, messageId) {
       if (isRunning(key)) return null;
-      const turn = { at: now(), controller: new AbortController() };
+      const turn = { at: now(), controller: new AbortController(), messageId };
       if (stoppedEarly(key, messageId)) turn.controller.abort();
       started.set(key, turn);
       return {
@@ -92,12 +95,13 @@ export function createTurnRegistry(
     },
     isRunning,
     stop(key, messageId) {
-      if (!isRunning(key)) {
-        if (messageId) earlyStops.set(key, { messageId, at: now() });
-        return false;
+      const running = isRunning(key) ? started.get(key) : undefined;
+      if (running && (!messageId || running.messageId === messageId)) {
+        running.controller.abort();
+        return true;
       }
-      started.get(key)!.controller.abort();
-      return true;
+      if (messageId) earlyStops.set(key, { messageId, at: now() });
+      return false;
     },
   };
 }

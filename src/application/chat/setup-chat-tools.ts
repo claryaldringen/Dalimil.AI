@@ -54,7 +54,7 @@ export interface SetupChatToolContext {
   state: SetupChatState;
   container: Container;
   writer: UIMessageStreamWriter<SetupUIMessage>;
-  /** Runs work after the response (`after` from the route). */
+  /** Runs background work that outlives the response (the route keeps it alive). */
   scheduleBackground: (task: () => Promise<void>) => void;
 }
 

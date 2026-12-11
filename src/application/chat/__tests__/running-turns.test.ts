@@ -93,11 +93,29 @@ describe("turn registry", () => {
     expect(turns.begin("e1", "m1")!.signal.aborted).toBe(false);
   });
 
-  it("stops the running turn whatever message the stop names", () => {
+  it("stops the running turn when the stop names its message or none", () => {
     const turns = createTurnRegistry();
     const turn = turns.begin("e1", "m1")!;
-    expect(turns.stop("e1", "a1")).toBe(true);
+    expect(turns.stop("e1", "m1")).toBe(true);
     expect(turn.signal.aborted).toBe(true);
+    turn.end();
+
+    // A page waiting for the turn does not know its message.
+    const next = turns.begin("e1", "m2")!;
+    expect(turns.stop("e1")).toBe(true);
+    expect(next.signal.aborted).toBe(true);
+  });
+
+  it("does not stop another message's turn, but the turn of the message named", () => {
+    // A Stop in a second tab for a message the server will refuse (409)
+    // must not end the turn the first tab is waiting for.
+    const turns = createTurnRegistry();
+    const running = turns.begin("e1", "m1")!;
+    expect(turns.stop("e1", "m2")).toBe(false);
+    expect(running.signal.aborted).toBe(false);
+    running.end();
+
+    expect(turns.begin("e1", "m2")!.signal.aborted).toBe(true);
   });
 });
 
