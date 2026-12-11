@@ -10,8 +10,11 @@ const BASE_URL = "https://opendata.chmi.cz";
 const TIMEOUT_MS = 15_000;
 /** A station's historical weather file is large: up to ~46 MB (Lány). */
 const HISTORICAL_TIMEOUT_MS = 120_000;
-/** Historical weather files kept in memory, reduced to the readings used. */
-const HISTORICAL_FILES_KEPT = 8;
+/**
+ * Station-years of historical weather kept in memory, reduced to the
+ * readings used (~250 KB each).
+ */
+const STATION_YEARS_KEPT = 16;
 /** Water stations' years kept in memory (~32 KB a file). */
 const HYDRO_YEARS_KEPT = 16;
 
@@ -128,15 +131,21 @@ export class ChmuApiServiceImpl implements ChmuService {
   private meteoStationsCache: MeteoStation[] | null = null;
   private hydroStationsCache: HydroStation[] | null = null;
   /**
-   * Historical weather files per station (up to ~46 MB each to download),
-   * kept only as the readings the chronicle uses, by month, and only the
-   * HISTORICAL_FILES_KEPT most recently used: a year's weather reads one
+   * Historical weather by station and year ("<station> <year>"), kept only
+   * as the readings the chronicle uses, by month, and only the
+   * STATION_YEARS_KEPT most recently used: a year's weather reads one
    * station (two with a nearby climate station) month by month, and several
-   * municipalities may be written at the same time.
+   * municipalities may be written at the same time. A station's file holds
+   * all its years (up to ~46 MB to download): only the years asked for stay.
    */
   private historicalWeather = new RecentlyUsed<ByMonth<WeatherObservation>>(
-    HISTORICAL_FILES_KEPT,
+    STATION_YEARS_KEPT,
   );
+  /** Station files being downloaded, shared by the reads waiting for them. */
+  private historicalDownloads = new Map<
+    string,
+    Promise<Map<number, ByMonth<WeatherObservation>>>
+  >();
   /** A water station's year by month: ČHMÚ serves the whole year at once. */
   private hydroYears = new RecentlyUsed<ByMonth<HydroObservation>>(
     HYDRO_YEARS_KEPT,
@@ -291,27 +300,6 @@ export class ChmuApiServiceImpl implements ChmuService {
     return Array.from(byStream.values());
   }
 
-  /** The readings the chronicle uses, by month. */
-  private weatherByMonth(data: ChmuResponse): ByMonth<WeatherObservation> {
-    // header: STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY
-    const byMonth: ByMonth<WeatherObservation> = new Map();
-    for (const row of data.data.data.values) {
-      const element = row[1] as string;
-      if (!USED_ELEMENTS.has(element)) continue;
-      // The temperature comes as the daily mean ("AVG") and as readings at
-      // fixed hours; a day's temperature is its mean.
-      if (element === "T" && row[2] !== "AVG") continue;
-      const date = (row[3] as string).slice(0, 10); // "2025-01-15"
-      addToMonth(byMonth, date, {
-        date,
-        element,
-        value: row[4] as number,
-        quality: row[6] as number,
-      });
-    }
-    return byMonth;
-  }
-
   async fetchDailyWeather(
     stationId: string,
     year: number,
@@ -324,34 +312,56 @@ export class ChmuApiServiceImpl implements ChmuService {
     // Try recent data first (fast, small files)
     const recentUrl = `${BASE_URL}/meteorology/climate/recent/data/daily/${mm}/dly-${stationId}-${ym}.json`;
 
+    const failure = `Weather data not available for station ${stationId}, ${year}-${mm}`;
     try {
       const data = await this.fetchJson<ChmuResponse>(recentUrl);
-      return this.weatherByMonth(data).get(prefix) ?? [];
-    } catch {
-      // Recent not available — fall through to historical
+      return weatherByMonth(usedReadings(data)).get(prefix) ?? [];
+    } catch (err) {
+      // Only a month without a recent file (404) is in the station's file;
+      // a failed download is no answer (the month would lose its data).
+      if (!(err instanceof ChmuHttpError && err.status === 404)) {
+        throw downloadError(err, failure);
+      }
     }
 
     // Fallback: historical endpoint (single large file per station, all years)
-    const historicalUrl = `${BASE_URL}/meteorology/climate/historical/data/daily/dly-${stationId}.json`;
-
-    let historical = this.historicalWeather.get(stationId);
-    if (!historical) {
-      try {
-        const data = await this.fetchJson<ChmuResponse>(
-          historicalUrl,
-          HISTORICAL_TIMEOUT_MS,
-        );
-        historical = this.weatherByMonth(data);
-      } catch (err) {
-        throw downloadError(
-          err,
-          `Weather data not available for station ${stationId}, ${year}-${mm}`,
-        );
-      }
-      this.historicalWeather.set(stationId, historical);
+    try {
+      const historical = await this.historicalYear(stationId, year);
+      return historical.get(prefix) ?? [];
+    } catch (err) {
+      throw downloadError(err, failure);
     }
+  }
 
-    return historical.get(prefix) ?? [];
+  /**
+   * The station's year from its historical file, nothing when the file has
+   * none. The file is downloaded once for the reads waiting for it, and only
+   * the years they ask for are kept.
+   */
+  private async historicalYear(
+    stationId: string,
+    year: number,
+  ): Promise<ByMonth<WeatherObservation>> {
+    const key = `${stationId} ${year}`;
+    const kept = this.historicalWeather.get(key);
+    if (kept) return kept;
+
+    let download = this.historicalDownloads.get(stationId);
+    if (!download) {
+      const url = `${BASE_URL}/meteorology/climate/historical/data/daily/dly-${stationId}.json`;
+      download = this.fetchJson<ChmuResponse>(url, HISTORICAL_TIMEOUT_MS).then(
+        (data) => weatherByYear(usedReadings(data)),
+      );
+      this.historicalDownloads.set(stationId, download);
+      // Shared only while it runs: its file is not kept whole.
+      download
+        .finally(() => this.historicalDownloads.delete(stationId))
+        .catch(() => {});
+    }
+    const byYear = await download;
+    const months = byYear.get(year) ?? new Map();
+    this.historicalWeather.set(key, months);
+    return months;
   }
 
   async fetchDailyHydro(
@@ -378,6 +388,49 @@ export class ChmuApiServiceImpl implements ChmuService {
     }
     return byMonth.get(`${year}-${String(month).padStart(2, "0")}`) ?? [];
   }
+}
+
+/** The readings of a ČHMÚ weather file the chronicle uses. */
+function* usedReadings(data: ChmuResponse): Generator<WeatherObservation> {
+  // header: STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY
+  for (const row of data.data.data.values) {
+    const element = row[1] as string;
+    if (!USED_ELEMENTS.has(element)) continue;
+    // The temperature comes as the daily mean ("AVG") and as readings at
+    // fixed hours; a day's temperature is its mean.
+    if (element === "T" && row[2] !== "AVG") continue;
+    yield {
+      date: (row[3] as string).slice(0, 10), // "2025-01-15"
+      element,
+      value: row[4] as number,
+      quality: row[6] as number,
+    };
+  }
+}
+
+function weatherByMonth(
+  readings: Iterable<WeatherObservation>,
+): ByMonth<WeatherObservation> {
+  const byMonth: ByMonth<WeatherObservation> = new Map();
+  for (const reading of readings) addToMonth(byMonth, reading.date, reading);
+  return byMonth;
+}
+
+/** Readings by year, and in it by month. */
+function weatherByYear(
+  readings: Iterable<WeatherObservation>,
+): Map<number, ByMonth<WeatherObservation>> {
+  const byYear = new Map<number, ByMonth<WeatherObservation>>();
+  for (const reading of readings) {
+    const year = Number(reading.date.slice(0, 4));
+    let byMonth = byYear.get(year);
+    if (!byMonth) {
+      byMonth = new Map();
+      byYear.set(year, byMonth);
+    }
+    addToMonth(byMonth, reading.date, reading);
+  }
+  return byYear;
 }
 
 /** A water station's days by month, with their level and discharge. */

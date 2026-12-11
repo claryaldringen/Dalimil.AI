@@ -253,26 +253,121 @@ describe("ChmuApiServiceImpl", () => {
           String(url).endsWith(`dly-${station}.json`),
       ).length;
 
-    it("keeps only the eight most recently used station files", async () => {
+    it("keeps only the sixteen most recently used station-years", async () => {
       serveHistoricalFiles();
-      const others = ["B", "C", "D", "E", "F", "G", "H"];
+      const others = "BCDEFGHIJKLMNOP".split("");
       await service.fetchDailyWeather("A", 2010, 1);
       for (const station of others) {
         await service.fetchDailyWeather(station, 2010, 1);
       }
       // A is used again, so B is the least recently used.
       await service.fetchDailyWeather("A", 2010, 2);
-      await service.fetchDailyWeather("I", 2010, 1);
+      await service.fetchDailyWeather("Q", 2010, 1);
       expect(historicalDownloads("A")).toBe(1);
 
       await service.fetchDailyWeather("A", 2010, 3);
-      await service.fetchDailyWeather("I", 2010, 2);
+      await service.fetchDailyWeather("Q", 2010, 2);
       expect(historicalDownloads("A")).toBe(1);
-      expect(historicalDownloads("I")).toBe(1);
+      expect(historicalDownloads("Q")).toBe(1);
       expect(historicalDownloads("C")).toBe(1);
 
       await service.fetchDailyWeather("B", 2010, 2);
       expect(historicalDownloads("B")).toBe(2);
+    });
+
+    it("keeps only the year asked for, not the station's whole file", async () => {
+      serveHistoricalFiles();
+      await service.fetchDailyWeather("A", 2010, 1);
+      await service.fetchDailyWeather("A", 2010, 2);
+      expect(historicalDownloads("A")).toBe(1);
+
+      await service.fetchDailyWeather("A", 2011, 1);
+      expect(historicalDownloads("A")).toBe(2);
+    });
+
+    it("remembers that the station's file has nothing for the year", async () => {
+      serveHistoricalFiles();
+      expect(await service.fetchDailyWeather("A", 2026, 1)).toEqual([]);
+      expect(await service.fetchDailyWeather("A", 2026, 2)).toEqual([]);
+      expect(historicalDownloads("A")).toBe(1);
+    });
+
+    it("downloads a station's file once for the reads waiting for it", async () => {
+      let finish: () => void = () => {};
+      const downloaded = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      mockFetch.mockImplementation(async (url: string) => {
+        if (url.includes("/recent/")) return { ok: false, status: 404 };
+        await downloaded;
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              data: {
+                header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+                values: [
+                  ["A", "SRA", "SUM", "2010-01-04T00:00:00Z", 4, "", 0],
+                  ["A", "SRA", "SUM", "2011-03-05T00:00:00Z", 6, "", 0],
+                ],
+              },
+            },
+          }),
+        };
+      });
+
+      const reads = Promise.all([
+        service.fetchDailyWeather("A", 2010, 1),
+        service.fetchDailyWeather("A", 2010, 2),
+        service.fetchDailyWeather("A", 2011, 3),
+      ]);
+      // Let every read ask before the file arrives.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      finish();
+      const [january, february, march] = await reads;
+
+      expect(january.map((o) => o.value)).toEqual([4]);
+      expect(february).toEqual([]);
+      expect(march.map((o) => o.value)).toEqual([6]);
+      expect(historicalDownloads("A")).toBe(1);
+      // Each year asked for stays.
+      await service.fetchDailyWeather("A", 2011, 4);
+      expect(historicalDownloads("A")).toBe(1);
+    });
+
+    it("falls back to the station's file only when the month has no recent file (HTTP 404)", async () => {
+      mockFetch.mockImplementation(async (url: string) =>
+        url.includes("/recent/")
+          ? { ok: false, status: 503 }
+          : {
+              ok: true,
+              json: async () => ({ data: { data: { values: [] } } }),
+            },
+      );
+      const error = await service
+        .fetchDailyWeather("A", 2026, 1)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).toBe(503);
+      expect(historicalDownloads("A")).toBe(0);
+    });
+
+    it("fails when the recent month times out, rather than read the station's file", async () => {
+      mockFetch.mockImplementation(async (url: string) => {
+        if (url.includes("/recent/")) {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        }
+        return {
+          ok: true,
+          json: async () => ({ data: { data: { values: [] } } }),
+        };
+      });
+      const error = await service
+        .fetchDailyWeather("A", 2026, 1)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).toBeUndefined();
+      expect(historicalDownloads("A")).toBe(0);
     });
 
     it("keeps only the readings the chronicle uses, by month", async () => {
