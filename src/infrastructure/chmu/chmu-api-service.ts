@@ -12,11 +12,18 @@ const BASE_URL = "https://opendata.chmi.cz";
 const TIMEOUT_MS = 15_000;
 /**
  * A large file – a station's historical weather (up to ~46 MB, Lány) or
- * the station metadata (~10 MB) – is given up only when no bytes came for
- * this long: at ČHMÚ's ~0.5 MB/s a slow but progressing download finishes,
- * however long it takes, and the reads waiting for it share it.
+ * the station metadata (~10 MB) – is given up when no bytes came for this
+ * long: at ČHMÚ's ~0.5 MB/s a slow but progressing download finishes (up to
+ * LARGE_DOWNLOAD_CAP_MS), and the reads waiting for it share it.
  */
 const STALL_TIMEOUT_MS = 30_000;
+/**
+ * A large file still not done after this long is given up all the same: a
+ * download that trickles (a few bytes before each stall) would otherwise
+ * never end, and every read waiting for it would fail with it. Lány's
+ * ~46 MB takes about a minute; this is room for ČHMÚ at a tenth of its pace.
+ */
+const LARGE_DOWNLOAD_CAP_MS = 15 * 60 * 1000;
 /** The station metadata is kept this long. */
 const METADATA_KEPT_MS = 24 * 60 * 60 * 1000;
 /**
@@ -196,11 +203,20 @@ export class ChmuApiServiceImpl implements ChmuService {
   }
 
   /**
-   * A large JSON file, given up only when it stalls (STALL_TIMEOUT_MS
-   * without bytes, the response included).
+   * A large JSON file, given up when it stalls (STALL_TIMEOUT_MS without
+   * bytes, the response included) or is not done in LARGE_DOWNLOAD_CAP_MS.
    */
   private async fetchLargeJson<T>(url: string): Promise<T> {
     const controller = new AbortController();
+    const cap = setTimeout(
+      () =>
+        controller.abort(
+          new Error(
+            `CHMU API: ${url} not downloaded in ${LARGE_DOWNLOAD_CAP_MS / 60_000} min`,
+          ),
+        ),
+      LARGE_DOWNLOAD_CAP_MS,
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stallAfter = () => {
       clearTimeout(timer);
@@ -236,9 +252,14 @@ export class ChmuApiServiceImpl implements ChmuService {
         stallAfter();
       }
       clearTimeout(timer);
-      return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
+      clearTimeout(cap);
+      // The parts are let go as they are joined, and the joined bytes once
+      // they are text: the parse holds one copy of the file, not three.
+      const text = Buffer.concat(chunks.splice(0)).toString("utf8");
+      return JSON.parse(text) as T;
     } finally {
       clearTimeout(timer);
+      clearTimeout(cap);
     }
   }
 

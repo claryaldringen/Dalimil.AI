@@ -513,6 +513,44 @@ describe("ChmuApiServiceImpl", () => {
         expect((error as { status?: number }).status).toBeUndefined();
       });
 
+      it("gives up a station's file that trickles for 15 minutes, and a later read downloads it again", async () => {
+        // A few bytes every 29 s: never 30 s without bytes, never done.
+        mockFetch.mockImplementation(
+          async (url: string, init?: { signal?: AbortSignal }) =>
+            url.includes("/recent/")
+              ? { ok: false, status: 404 }
+              : trickle(cut(file, 60), 29_000, init?.signal, { end: false }),
+        );
+        const historical = () =>
+          mockFetch.mock.calls.filter(([url]) =>
+            String(url).includes("/historical/"),
+          );
+        let settled = false;
+        const read = service
+          .fetchDailyWeather("A", 2010, 1)
+          .catch((e: unknown) => e)
+          .finally(() => {
+            settled = true;
+          });
+        await vi.advanceTimersByTimeAsync(14 * 60_000);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(60_000 + 1_000);
+        const error = await read;
+        expect(error).toBeInstanceOf(Error);
+        // An outage, not missing data.
+        expect((error as { status?: number }).status).toBeUndefined();
+
+        // The given-up download is not shared any more: a new read starts
+        // its own.
+        const again = service
+          .fetchDailyWeather("A", 2010, 1)
+          .catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(historical()).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(15 * 60_000);
+        await again;
+      });
+
       it("lets a read that comes later join the running download", async () => {
         mockFetch.mockImplementation(
           async (url: string, init?: { signal?: AbortSignal }) =>
