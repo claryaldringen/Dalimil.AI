@@ -174,12 +174,26 @@ describe("readWeather", () => {
     ];
     const notFound = () =>
       Object.assign(new Error("CHMU API error: 404"), { status: 404 });
+    type Period = { from: string; to: string | null };
+    /** Measured the daily mean temperature since 1990, and still does. */
+    const always: Period[] = [{ from: "1990-01-01T00:00:00Z", to: null }];
     type Answer = (month: number) => Promise<unknown[]>;
-    const chmu = (answers: Record<string, Answer>) => ({
+    /**
+     * ČHMÚ answering each station's months, and its metadata saying when
+     * the stations measured the temperature (by default ST2 and ST3 always).
+     */
+    const chmu = (
+      answers: Record<string, Answer>,
+      periods: Record<string, Period[]> | Error = { ST2: always, ST3: always },
+    ) => ({
       fetchMeteoStations: vi.fn(async () => near),
       fetchDailyWeather: vi.fn(async (id: string, _y: number, m: number) =>
         answers[id] ? answers[id](m) : [],
       ),
+      fetchTemperaturePeriods: vi.fn(async () => {
+        if (periods instanceof Error) throw periods;
+        return new Map(Object.entries(periods));
+      }),
     });
     const precipitationOnly: Answer = async (m) => day(m, "SRA");
     const temperature: Answer = async (m) => day(m, "T");
@@ -204,33 +218,68 @@ describe("readWeather", () => {
         municipality,
         2024,
       );
+    const asked = (service: ReturnType<typeof chmu>) =>
+      service.fetchDailyWeather.mock.calls.map(([id]) => id);
+    const remembering = (id: string, name: string) => [
+      "m1",
+      "chmu_weather",
+      { key: "stationId", value: "ST1" },
+      { temperatureStationId: id, temperatureStationName: name },
+    ];
 
-    it("fails, to be tried again, when a station near could not be asked", async () => {
-      const service = chmu({
-        ST1: precipitationOnly,
-        ST2: async () => {
-          throw new Error("The operation was aborted due to timeout");
+    it("takes it from the nearest station that measured it all year, by ČHMÚ's metadata, without asking others", async () => {
+      const repository = sources();
+      const service = chmu(
+        { ST1: precipitationOnly, ST2: temperature, ST3: temperature },
+        {
+          ST2: [{ from: "1990-01-01T00:00:00Z", to: "2020-12-31T23:59:00Z" }],
+          ST3: always,
         },
-        ST3: precipitationOnly,
-      });
+      );
+      const [january] = await read(service, repository);
+      expect(january.content).toContain(
+        "Teplota ze stanice ČHMÚ Rakovník, 22,2 km od obce.",
+      );
+      expect(asked(service)).not.toContain("ST2");
+      expect(repository.mergeConfigIf).toHaveBeenCalledWith(
+        ...remembering("ST3", "Rakovník"),
+      );
+    });
+
+    it("prefers a station that measured it all year to a nearer one that measured part of it", async () => {
+      const service = chmu(
+        { ST1: precipitationOnly, ST2: temperature, ST3: temperature },
+        { ST2: [{ from: "2024-07-01T00:00:00Z", to: null }], ST3: always },
+      );
+      const [january] = await read(service);
+      expect(january.content).toContain("Teplota ze stanice ČHMÚ Rakovník");
+    });
+
+    it("takes a station that measured part of the year when none measured all of it, without remembering it", async () => {
+      const repository = sources();
+      const service = chmu(
+        {
+          ST1: precipitationOnly,
+          ST2: async (m) => day(m, m >= 7 ? "T" : "SRA"),
+        },
+        { ST2: [{ from: "2024-07-01T00:00:00Z", to: null }] },
+      );
+      const entries = await read(service, repository);
+      expect(entries[0].content).not.toContain("teplota");
+      expect(entries[6].content).toContain("Teplota ze stanice ČHMÚ Lány");
+      expect(repository.mergeConfigIf).not.toHaveBeenCalled();
+    });
+
+    it("fails, to be tried again, when ČHMÚ's metadata cannot be downloaded", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const service = chmu(
+        { ST1: precipitationOnly, ST2: temperature },
+        Object.assign(new Error("CHMU API error: 503"), { status: 503 }),
+      );
       const error = await read(service).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(Error);
       expect(error).not.toBeInstanceOf(SourceUnavailableError);
-    });
-
-    it("has no temperature, without failing, when every station near answered without it", async () => {
-      const repository = sources();
-      const service = chmu({
-        ST1: precipitationOnly,
-        ST2: async () => {
-          throw notFound();
-        },
-        ST3: precipitationOnly,
-      });
-      const entries = await read(service, repository);
-      expect(entries).toHaveLength(12);
-      expect(entries[0].content).not.toContain("teplota");
-      expect(repository.mergeConfigIf).not.toHaveBeenCalled();
+      expect(asked(service)).not.toContain("ST2");
     });
 
     it("fails when a month's temperature cannot be downloaded", async () => {
@@ -266,10 +315,7 @@ describe("readWeather", () => {
       expect(repository.mergeConfigIf).toHaveBeenCalledTimes(1);
       // One statement that leaves a station chosen meanwhile as it is.
       expect(repository.mergeConfigIf).toHaveBeenCalledWith(
-        "m1",
-        "chmu_weather",
-        { key: "stationId", value: "ST1" },
-        { temperatureStationId: "ST2", temperatureStationName: "Lány" },
+        ...remembering("ST2", "Lány"),
       );
       expect(repository.update).not.toHaveBeenCalled();
     });
@@ -285,83 +331,137 @@ describe("readWeather", () => {
       expect(january.content).toContain("Průměrná teplota 2°C");
     });
 
-    it("does not remember a station further away when a closer one could not be asked", async () => {
-      const repository = sources();
-      const service = chmu({
-        ST1: precipitationOnly,
-        ST2: async () => {
-          throw new Error("CHMU API error: 503");
-        },
-        ST3: temperature,
+    describe("without ČHMÚ's metadata for the year", () => {
+      it("asks the stations near when ČHMÚ has no metadata (HTTP 404)", async () => {
+        const repository = sources();
+        const service = chmu(
+          { ST1: precipitationOnly, ST2: temperature },
+          notFound(),
+        );
+        const [january] = await read(service, repository);
+        expect(january.content).toContain("Teplota ze stanice ČHMÚ Lány");
+        expect(repository.mergeConfigIf).toHaveBeenCalledWith(
+          ...remembering("ST2", "Lány"),
+        );
       });
-      const [january] = await read(service, repository);
-      // The read takes it; a later read looks again.
-      expect(january.content).toContain(
-        "Teplota ze stanice ČHMÚ Rakovník, 22,2 km od obce.",
-      );
-      expect(repository.mergeConfigIf).not.toHaveBeenCalled();
+
+      it("asks the stations near when the metadata knows no station for the year", async () => {
+        const service = chmu({ ST1: precipitationOnly, ST2: temperature }, {});
+        const [january] = await read(service);
+        expect(january.content).toContain("Teplota ze stanice ČHMÚ Lány");
+      });
+
+      it("fails, to be tried again, when a station near could not be asked", async () => {
+        const service = chmu(
+          {
+            ST1: precipitationOnly,
+            ST2: async () => {
+              throw new Error("The operation was aborted due to timeout");
+            },
+            ST3: precipitationOnly,
+          },
+          notFound(),
+        );
+        const error = await read(service).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(Error);
+        expect(error).not.toBeInstanceOf(SourceUnavailableError);
+      });
+
+      it("has no temperature, without failing, when every station near answered without it", async () => {
+        const repository = sources();
+        const service = chmu(
+          {
+            ST1: precipitationOnly,
+            ST2: async () => {
+              throw notFound();
+            },
+            ST3: precipitationOnly,
+          },
+          notFound(),
+        );
+        const entries = await read(service, repository);
+        expect(entries).toHaveLength(12);
+        expect(entries[0].content).not.toContain("teplota");
+        expect(repository.mergeConfigIf).not.toHaveBeenCalled();
+      });
+
+      it("does not remember a station further away when a closer one could not be asked", async () => {
+        const repository = sources();
+        const service = chmu(
+          {
+            ST1: precipitationOnly,
+            ST2: async () => {
+              throw new Error("CHMU API error: 503");
+            },
+            ST3: temperature,
+          },
+          notFound(),
+        );
+        const [january] = await read(service, repository);
+        // The read takes it; a later read looks again.
+        expect(january.content).toContain(
+          "Teplota ze stanice ČHMÚ Rakovník, 22,2 km od obce.",
+        );
+        expect(repository.mergeConfigIf).not.toHaveBeenCalled();
+      });
     });
 
-    it("takes the temperature from the remembered station without looking for one", async () => {
-      const repository = sources({
+    describe("the remembered station", () => {
+      const rakovnik = {
         temperatureStationId: "ST3",
         temperatureStationName: "Rakovník",
-      });
-      const service = chmu({
-        ST1: precipitationOnly,
-        ST2: temperature,
-        ST3: temperature,
-      });
-      const [january] = await read(service, repository);
-      expect(
-        service.fetchDailyWeather.mock.calls.map(([id]) => id),
-      ).not.toContain("ST2");
-      expect(january.content).toContain(
-        "Teplota ze stanice ČHMÚ Rakovník, 22,2 km od obce.",
-      );
-      expect(repository.mergeConfigIf).not.toHaveBeenCalled();
-    });
+      };
 
-    it("looks again when the remembered station has no temperature for the year", async () => {
-      const repository = sources({
-        temperatureStationId: "ST3",
-        temperatureStationName: "Rakovník",
+      it("gives the temperature without looking for one", async () => {
+        const repository = sources(rakovnik);
+        const service = chmu({
+          ST1: precipitationOnly,
+          ST2: temperature,
+          ST3: temperature,
+        });
+        const [january] = await read(service, repository);
+        expect(asked(service)).not.toContain("ST2");
+        expect(service.fetchTemperaturePeriods).not.toHaveBeenCalled();
+        expect(january.content).toContain(
+          "Teplota ze stanice ČHMÚ Rakovník, 22,2 km od obce.",
+        );
+        expect(repository.mergeConfigIf).not.toHaveBeenCalled();
       });
-      const service = chmu({
-        ST1: precipitationOnly,
-        ST2: temperature,
-        ST3: precipitationOnly,
-      });
-      const entries = await read(service, repository);
-      expect(entries[0].content).toContain(
-        "Teplota ze stanice ČHMÚ Lány, 11,1 km od obce.",
-      );
-      expect(entries[11].content).toContain("Průměrná teplota 2°C");
-      expect(repository.mergeConfigIf).toHaveBeenCalledWith(
-        "m1",
-        "chmu_weather",
-        { key: "stationId", value: "ST1" },
-        { temperatureStationId: "ST2", temperatureStationName: "Lány" },
-      );
-    });
 
-    it("keeps the remembered station for a month it has no temperature of", async () => {
-      const repository = sources({
-        temperatureStationId: "ST3",
-        temperatureStationName: "Rakovník",
+      it("stays for a month it has no temperature of, which a station found for the read fills", async () => {
+        const repository = sources(rakovnik);
+        const service = chmu({
+          ST1: precipitationOnly,
+          ST2: temperature,
+          // June without the temperature.
+          ST3: async (m) => day(m, m === 6 ? "SRA" : "T"),
+        });
+        const entries = await read(service, repository);
+        expect(entries[0].content).toContain(
+          "Teplota ze stanice ČHMÚ Rakovník",
+        );
+        expect(entries[5].content).toContain("Teplota ze stanice ČHMÚ Lány");
+        expect(entries[6].content).toContain(
+          "Teplota ze stanice ČHMÚ Rakovník",
+        );
+        expect(repository.mergeConfigIf).not.toHaveBeenCalled();
       });
-      const service = chmu({
-        ST1: precipitationOnly,
-        ST2: temperature,
-        // A month without the temperature, after months with it.
-        ST3: async (m) => (m === 6 ? day(m, "SRA") : day(m, "T")),
+
+      it("is replaced when it gave no temperature all year", async () => {
+        const repository = sources(rakovnik);
+        const service = chmu({
+          ST1: precipitationOnly,
+          ST2: temperature,
+          ST3: precipitationOnly,
+        });
+        const entries = await read(service, repository);
+        expect(entries[0].content).toContain("Teplota ze stanice ČHMÚ Lány");
+        expect(entries[11].content).toContain("Průměrná teplota 2°C");
+        expect(repository.mergeConfigIf).toHaveBeenCalledTimes(1);
+        expect(repository.mergeConfigIf).toHaveBeenCalledWith(
+          ...remembering("ST2", "Lány"),
+        );
       });
-      const entries = await read(service, repository);
-      expect(entries[5].content).not.toContain("teplota");
-      expect(
-        service.fetchDailyWeather.mock.calls.map(([id]) => id),
-      ).not.toContain("ST2");
-      expect(repository.mergeConfigIf).not.toHaveBeenCalled();
     });
   });
 
@@ -396,6 +496,10 @@ describe("readWeather", () => {
         id === "ST1"
           ? [{ date: `2024-0${m}-01`, element: "SRA", value: 3, quality: 1 }]
           : [{ date: `2024-0${m}-01`, element: "T", value: 2, quality: 1 }],
+      ),
+      fetchTemperaturePeriods: vi.fn(
+        async () =>
+          new Map([["ST2", [{ from: "1990-01-01T00:00:00Z", to: null }]]]),
       ),
     };
 

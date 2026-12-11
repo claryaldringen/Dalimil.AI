@@ -1,6 +1,7 @@
 import type { MunicipalitySourceRepository } from "@/domain/repositories/municipality-source-repository";
 import type {
   ChmuService,
+  MeasuredPeriod,
   WeatherObservation,
   MeteoStation,
 } from "@/domain/services/chmu-service";
@@ -8,6 +9,7 @@ import type { Municipality } from "@/domain/entities";
 import {
   MONTH_NAMES,
   distanceFromMunicipality,
+  distanceKm,
 } from "../public-data/chmu-readings";
 import { isNotPublished } from "../public-data/not-published";
 import {
@@ -24,56 +26,124 @@ const ALL_MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 /** Temperature elements that distinguish a climate station from precipitation-only. */
 const TEMP_ELEMENTS = new Set(["T", "TMA", "TMI"]);
-/** Max stations to probe when looking for one with temperature data. */
+/** Max stations to ask, without ČHMÚ's metadata, for the temperature. */
 const MAX_STATION_PROBES = 5;
 
 /** What the writer is told when the temperature could not be downloaded. */
 const NO_TEMPERATURE_NOW = "ČHMÚ teď nevrací teplotu z okolní stanice";
 
-/** A station near that measured the month's temperature. */
-interface ClimateStation {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A station near to take the temperature from, found for a read. */
+interface FoundStation {
   station: MeteoStation;
-  /** The month's temperature readings there. */
-  temperature: WeatherObservation[];
   /**
-   * Every station closer to the base answered: it is the nearest that
-   * measures the temperature, and can be remembered. A station that could
-   * not be asked might be nearer.
+   * It is the one to use for the year: by ČHMÚ's metadata the nearest that
+   * measured the temperature all year, or – asked month by month – the
+   * nearest that measures it while every closer station answered (one that
+   * could not be asked might be nearer).
    */
-  nearest: boolean;
+  rememberable: boolean;
 }
 
 /**
- * Find the nearest climate station that has temperature data (T/TMA/TMI).
- * Probes up to MAX_STATION_PROBES nearby stations (other than `excluded`)
- * by fetching the month and checking if temperature elements are present.
- * A station that could not be asked may be the one: when none had the
- * temperature and one could not be asked, the search fails (an outage,
- * tried again), so the weather does not lose its temperature silently.
- * Only when every station answered without it – a station without data
- * for the year (404) answers too – is there none.
+ * How much of the year a station's periods of measuring the daily mean
+ * temperature cover: all of it (gaps of up to a day aside), part, or none.
  */
-async function findClimateStation(
+function yearCoverage(
+  periods: MeasuredPeriod[] | undefined,
+  year: number,
+): "all" | "part" | "none" {
+  const start = Date.UTC(year, 0, 1);
+  const end = Date.UTC(year + 1, 0, 1) - 1;
+  const inYear = (periods ?? [])
+    .map((p) => ({
+      from: Date.parse(p.from),
+      to: p.to === null ? Infinity : Date.parse(p.to),
+    }))
+    .filter((p) => p.from <= end && p.to >= start)
+    .sort((a, b) => a.from - b.from);
+  if (inYear.length === 0) return "none";
+  let reached = start;
+  for (const p of inYear) {
+    if (p.from > reached + DAY_MS) return "part";
+    reached = Math.max(reached, p.to);
+  }
+  return reached + DAY_MS >= end ? "all" : "part";
+}
+
+/**
+ * The station near the municipality's one (other than `excluded`) to take
+ * the temperature from, chosen by ČHMÚ's station metadata without
+ * downloading any station's data: the nearest that measured the daily mean
+ * temperature all year, else the nearest that measured it part of the year.
+ * Metadata that cannot be downloaded fails the search (an outage, tried
+ * again). Without metadata (404), or when it knows no station near that
+ * measured the temperature in the year, the stations are asked instead.
+ */
+async function findTemperatureStation(
   chmuService: ChmuService,
   stations: MeteoStation[],
   baseStation: MeteoStation,
   year: number,
   month: number,
   excluded?: string,
-): Promise<ClimateStation | null> {
-  // Sort by distance from base station (Haversine approximation via lat/lon diff)
+): Promise<FoundStation | null> {
   const candidates = stations
     .filter((s) => s.id !== baseStation.id && s.id !== excluded)
-    .map((s) => ({
-      station: s,
-      dist:
-        Math.abs(s.lat - baseStation.lat) + Math.abs(s.lon - baseStation.lon),
-    }))
-    .sort((a, b) => a.dist - b.dist)
-    .slice(0, MAX_STATION_PROBES);
+    .map((station) => ({ station, km: distanceKm(baseStation, station) }))
+    .sort((a, b) => a.km - b.km)
+    .map(({ station }) => station);
 
+  let periods: ReadonlyMap<string, MeasuredPeriod[]> | null = null;
+  try {
+    periods = await chmuService.fetchTemperaturePeriods();
+  } catch (e) {
+    if (!isNotPublished(e)) {
+      console.warn(
+        "[weather] Could not download ČHMÚ's station metadata:",
+        e instanceof Error ? e.message : e,
+      );
+      throw new Error(NO_TEMPERATURE_NOW);
+    }
+  }
+  if (periods) {
+    const measured = (coverage: "all" | "part") =>
+      candidates.find(
+        (s) => yearCoverage(periods.get(s.id), year) === coverage,
+      );
+    const all = measured("all");
+    if (all) return { station: all, rememberable: true };
+    const part = measured("part");
+    if (part) return { station: part, rememberable: false };
+  }
+  return askStations(
+    chmuService,
+    candidates.slice(0, MAX_STATION_PROBES),
+    baseStation,
+    year,
+    month,
+  );
+}
+
+/**
+ * The nearest of the stations that has the month's temperature, asked one
+ * by one – the fallback without ČHMÚ's metadata. A station that could not
+ * be asked may be the one: when none had the temperature and one could not
+ * be asked, the search fails (an outage, tried again), so the weather does
+ * not lose its temperature silently. Only when every station answered
+ * without it – a station without data for the year (404) answers too – is
+ * there none.
+ */
+async function askStations(
+  chmuService: ChmuService,
+  candidates: MeteoStation[],
+  baseStation: MeteoStation,
+  year: number,
+  month: number,
+): Promise<FoundStation | null> {
   let unanswered: unknown = undefined;
-  for (const { station } of candidates) {
+  for (const station of candidates) {
     let observations: WeatherObservation[];
     try {
       observations = await chmuService.fetchDailyWeather(
@@ -85,14 +155,11 @@ async function findClimateStation(
       if (!isNotPublished(e)) unanswered ??= e;
       continue;
     }
-    const temperature = observations.filter((o) =>
-      TEMP_ELEMENTS.has(o.element),
-    );
-    if (temperature.length > 0) {
+    if (observations.some((o) => TEMP_ELEMENTS.has(o.element))) {
       console.log(
         `[weather] Auto-discovered climate station: ${station.name} (${station.id})`,
       );
-      return { station, temperature, nearest: unanswered === undefined };
+      return { station, rememberable: unanswered === undefined };
     }
   }
   if (unanswered !== undefined) {
@@ -110,8 +177,9 @@ interface StationConfig {
   stationName?: string;
   /**
    * The station near that measures the temperature when this one does not,
-   * found once and used by later reads without looking again – unless it
-   * has no temperature for their year.
+   * found once and used by later reads without looking again; a read fills
+   * the months it lacks from a station found for the read, and replaces it
+   * only when it gave no temperature all year.
    */
   temperatureStationId?: string;
   temperatureStationName?: string;
@@ -268,20 +336,18 @@ async function readWeatherMonths(
       ? stationLabel({ name: config.stationName }, place)
       : null;
 
-  // The station the temperature comes from when the municipality's does not
-  // measure it: the remembered one, or one looked for on the first month
-  // that lacks it – also when the remembered one has given no temperature
-  // of the year yet. Looked for once a read.
-  let temperatureStation: TemperatureStation | null =
-    config.temperatureStationId
-      ? {
-          name: config.temperatureStationName ?? config.temperatureStationId,
-          ...findListed(config.temperatureStationId),
-          id: config.temperatureStationId,
-        }
-      : null;
-  let searched = false;
-  let temperatureGiven = false;
+  // The temperature, when the municipality's station does not measure it:
+  // from the remembered station, and for the months it has none from a
+  // station looked for once a read (undefined until then; null for none).
+  const remembered: TemperatureStation | null = config.temperatureStationId
+    ? {
+        name: config.temperatureStationName ?? config.temperatureStationId,
+        ...findListed(config.temperatureStationId),
+        id: config.temperatureStationId,
+      }
+    : null;
+  let rememberedGave = false;
+  let found: FoundStation | null | undefined;
 
   for (const month of ALL_MONTHS) {
     // Fetch from configured station
@@ -307,43 +373,45 @@ async function readWeatherMonths(
     let temperatureFrom: TemperatureStation | null = null;
     const hasTemp = observations.some((o) => TEMP_ELEMENTS.has(o.element));
     if (!hasTemp) {
-      let temperature = temperatureStation
-        ? await monthTemperature(chmuService, temperatureStation, year, month)
-        : [];
-      // A remembered station with a month's gap keeps its place; one that
-      // has no temperature of the year is replaced for the read.
-      if (temperature.length === 0 && !searched && !temperatureGiven) {
-        searched = true;
-        // The search needs the station list: a list that is down fails the read
-        const all = await stationList;
-        const found = baseStation
-          ? await findClimateStation(
-              chmuService,
-              all,
-              baseStation,
-              year,
-              month,
-              temperatureStation?.id,
-            )
-          : null;
+      let temperature: WeatherObservation[] = [];
+      if (remembered) {
+        temperature = await monthTemperature(
+          chmuService,
+          remembered,
+          year,
+          month,
+        );
+        if (temperature.length > 0) {
+          rememberedGave = true;
+          temperatureFrom = remembered;
+        }
+      }
+      if (temperature.length === 0) {
+        if (found === undefined) {
+          // The search needs the station list: a list that is down fails the read
+          const all = await stationList;
+          found = baseStation
+            ? await findTemperatureStation(
+                chmuService,
+                all,
+                baseStation,
+                year,
+                month,
+                remembered?.id,
+              )
+            : null;
+        }
         if (found) {
-          if (found.nearest) {
-            await rememberTemperatureStation(
-              deps.municipalitySourceRepository,
-              municipality.id,
-              config.stationId,
-              found.station,
-            );
-          }
-          temperatureStation = found.station;
-          temperature = found.temperature;
+          temperature = await monthTemperature(
+            chmuService,
+            found.station,
+            year,
+            month,
+          );
+          if (temperature.length > 0) temperatureFrom = found.station;
         }
       }
       observations.push(...temperature);
-      if (temperature.length > 0) {
-        temperatureGiven = true;
-        temperatureFrom = temperatureStation;
-      }
     }
 
     // Compute monthly summary
@@ -384,6 +452,17 @@ async function readWeatherMonths(
       dateEnd: new Date(`${year}-${mm}-${lastDay}`),
       tags: ["pocasi", MONTH_NAMES[month - 1], String(year)],
     });
+  }
+
+  // The station found is remembered when there was none, or in place of
+  // one that gave no temperature all year (a month's gap keeps it).
+  if (found?.rememberable && (!remembered || !rememberedGave)) {
+    await rememberTemperatureStation(
+      deps.municipalitySourceRepository,
+      municipality.id,
+      config.stationId,
+      found.station,
+    );
   }
   return readings;
 }

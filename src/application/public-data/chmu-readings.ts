@@ -16,7 +16,7 @@ export const MONTH_NAMES = [
 ];
 
 /** Kilometres between two points (haversine). */
-function distanceKm(
+export function distanceKm(
   a: { lat: number; lon: number },
   b: { lat: number; lon: number },
 ): number {
