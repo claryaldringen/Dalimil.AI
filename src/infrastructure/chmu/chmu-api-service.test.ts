@@ -253,22 +253,116 @@ describe("ChmuApiServiceImpl", () => {
           String(url).endsWith(`dly-${station}.json`),
       ).length;
 
-    it("keeps only the two most recently used station files", async () => {
+    it("keeps only the eight most recently used station files", async () => {
       serveHistoricalFiles();
+      const others = ["B", "C", "D", "E", "F", "G", "H"];
       await service.fetchDailyWeather("A", 2010, 1);
-      await service.fetchDailyWeather("B", 2010, 1);
+      for (const station of others) {
+        await service.fetchDailyWeather(station, 2010, 1);
+      }
       // A is used again, so B is the least recently used.
       await service.fetchDailyWeather("A", 2010, 2);
-      await service.fetchDailyWeather("C", 2010, 1);
+      await service.fetchDailyWeather("I", 2010, 1);
       expect(historicalDownloads("A")).toBe(1);
 
       await service.fetchDailyWeather("A", 2010, 3);
-      await service.fetchDailyWeather("C", 2010, 2);
+      await service.fetchDailyWeather("I", 2010, 2);
       expect(historicalDownloads("A")).toBe(1);
+      expect(historicalDownloads("I")).toBe(1);
       expect(historicalDownloads("C")).toBe(1);
 
       await service.fetchDailyWeather("B", 2010, 2);
       expect(historicalDownloads("B")).toBe(2);
+    });
+
+    it("keeps only the readings the chronicle uses, by month", async () => {
+      const row = (element: string, vtype: string, dt: string, value = 1) => [
+        "0-203-0-11433",
+        element,
+        vtype,
+        dt,
+        value,
+        "",
+        0.0,
+      ];
+      mockFetch.mockImplementation(async (url: string) =>
+        url.includes("/recent/")
+          ? { ok: false, status: 404 }
+          : {
+              ok: true,
+              json: async () => ({
+                data: {
+                  data: {
+                    header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+                    values: [
+                      row("T", "AVG", "2024-01-01T00:00:00Z", 2),
+                      row("T", "07:00", "2024-01-01T00:00:00Z", -1),
+                      row("TMA", "MAX", "2024-01-01T00:00:00Z", 5),
+                      row("TMI", "MIN", "2024-01-01T00:00:00Z", -3),
+                      row("SRA", "SUM", "2024-01-01T00:00:00Z", 4),
+                      row("SNO", "07:00", "2024-01-01T00:00:00Z", 10),
+                      row("Fmax", "MAX", "2024-01-01T00:00:00Z", 20),
+                      row("P", "AVG", "2024-01-01T00:00:00Z", 980),
+                      row("H", "07:00", "2024-01-01T00:00:00Z", 80),
+                      row("SRA", "SUM", "2024-02-03T00:00:00Z", 7),
+                      row("SRA", "SUM", "2023-01-05T00:00:00Z", 9),
+                    ],
+                  },
+                },
+              }),
+            },
+      );
+
+      const january = await service.fetchDailyWeather("0-203-0-11433", 2024, 1);
+      const february = await service.fetchDailyWeather(
+        "0-203-0-11433",
+        2024,
+        2,
+      );
+
+      expect(january.map((o) => [o.element, o.value])).toEqual([
+        ["T", 2],
+        ["TMA", 5],
+        ["TMI", -3],
+        ["SRA", 4],
+        ["SNO", 10],
+        ["Fmax", 20],
+      ]);
+      expect(february).toEqual([
+        { date: "2024-02-03", element: "SRA", value: 7, quality: 0.0 },
+      ]);
+      expect(historicalDownloads("0-203-0-11433")).toBe(1);
+    });
+
+    it("gives a station's file two minutes to download", async () => {
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      serveHistoricalFiles();
+      await service.fetchDailyWeather("A", 2010, 1);
+      // The recent month first, then the station's file.
+      expect(timeout.mock.calls).toEqual([[15_000], [120_000]]);
+      timeout.mockRestore();
+    });
+
+    it("says ČHMÚ has no data for the station (HTTP 404)", async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+      const error = await service
+        .fetchDailyWeather("A", 2010, 1)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).toBe(404);
+    });
+
+    it("does not call a failed download missing data", async () => {
+      mockFetch.mockImplementation(async (url: string) =>
+        url.includes("/recent/")
+          ? { ok: false, status: 404 }
+          : { ok: false, status: 503 },
+      );
+      const error = await service
+        .fetchDailyWeather("A", 2010, 1)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).not.toBe(404);
     });
   });
 
@@ -323,6 +417,66 @@ describe("ChmuApiServiceImpl", () => {
         level: 112,
         discharge: 1.42,
       });
+    });
+
+    it("downloads a station's year once for all its months", async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          objID: "0-203-1-194500",
+          tsList: [
+            {
+              tsConID: "HD",
+              unit: "CM",
+              tsData: {
+                type: "DataCollection",
+                data: {
+                  header: "DT,VAL",
+                  values: [
+                    ["2024-01-01T00:00:00Z", 204],
+                    ["2024-05-03T00:00:00Z", 320],
+                  ],
+                },
+              },
+            },
+          ],
+        }),
+      });
+
+      const january = await service.fetchDailyHydro("0-203-1-194500", 2024, 1);
+      const may = await service.fetchDailyHydro("0-203-1-194500", 2024, 5);
+      const june = await service.fetchDailyHydro("0-203-1-194500", 2024, 6);
+
+      expect(january).toEqual([
+        { date: "2024-01-01", level: 204, discharge: null },
+      ]);
+      expect(may).toEqual([
+        { date: "2024-05-03", level: 320, discharge: null },
+      ]);
+      expect(june).toEqual([]);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toBe(
+        "https://opendata.chmi.cz/hydrology/historical/data/daily/H_0-203-1-194500_DQ_2024.json",
+      );
+    });
+
+    it("says ČHMÚ has no data of the station for the year (HTTP 404)", async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+      const error = await service
+        .fetchDailyHydro("0-203-1-194500", 2026, 1)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).toBe(404);
+    });
+
+    it("tries a failed year again on the next month", async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 503 });
+      const error = await service
+        .fetchDailyHydro("0-203-1-194500", 2024, 1)
+        .catch((e: unknown) => e);
+      expect((error as { status?: number }).status).not.toBe(404);
+      await service.fetchDailyHydro("0-203-1-194500", 2024, 2).catch(() => {});
+      expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -48,6 +48,26 @@ describe("/api/municipalities/[id]/chmu-config", () => {
     expect(forgetPublicData).toHaveBeenCalledWith("m1", "weather");
   });
 
+  it("drops the remembered temperature station with the old station", async () => {
+    sources.findByMunicipalityAndAdapter.mockResolvedValueOnce({
+      id: "s1",
+      config: {
+        stationId: "0-203-0-11103043001",
+        stationName: "Křivoklát",
+        temperatureStationId: "0-20000-0-11433",
+        temperatureStationName: "Lány",
+      },
+    } as never);
+    await post({
+      type: "chmu_weather",
+      config: { stationId: "0-20000-0-11659", stationName: "Přibyslav" },
+    });
+    expect(sources.update).toHaveBeenCalledWith("s1", {
+      config: { stationId: "0-20000-0-11659", stationName: "Přibyslav" },
+      enabled: true,
+    });
+  });
+
   it("keeps the public data when the water stations change", async () => {
     await post({ type: "chmu_hydro", config: { stations: [] } });
     expect(forgetPublicData).not.toHaveBeenCalled();

@@ -45,6 +45,8 @@ export async function POST(request: Request, { params }: Params) {
     );
 
   if (source) {
+    // The config is replaced whole: another weather station drops the
+    // temperature station remembered for the old one.
     source = await container.municipalitySourceRepository.update(source.id, {
       config: parsed.data.config,
       enabled: true,

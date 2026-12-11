@@ -241,6 +241,33 @@ describe("loadPublicData", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("lets weather download two of ČHMÚ's large station files", async () => {
+    const { deps, fetchDailyWeather } = makeDeps();
+    let first = true;
+    // The station's file and the file of the station near that measures
+    // the temperature, two minutes each at worst.
+    fetchDailyWeather.mockImplementation(
+      () =>
+        (first
+          ? ((first = false),
+            new Promise((resolve) =>
+              setTimeout(
+                () =>
+                  resolve([
+                    { date: "2025-01-01", element: "T", value: 2, quality: 1 },
+                  ]),
+                2 * 120_000,
+              ),
+            ))
+          : Promise.resolve([])) as never,
+    );
+    const pending = loadPublicData(deps, { municipality, year: 2025 });
+    await vi.advanceTimersByTimeAsync(2 * 120_000);
+    const data = await pending;
+    expect(data.failed).toEqual([]);
+    expect(data.entries.filter((e) => e.source === "weather")).toHaveLength(1);
+  });
+
   it("gives up on weather after twice the weather timeout", async () => {
     const { deps, fetchDailyWeather } = makeDeps();
     fetchDailyWeather.mockImplementation(() => new Promise(() => {}));
