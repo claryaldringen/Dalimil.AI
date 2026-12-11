@@ -28,7 +28,10 @@ import { lacksMunicipalityCode } from "@/application/public-data/load-public-dat
 import { publicSourcesForChat } from "@/application/chat/chat-public-sources";
 import {
   createTurnRegistry,
+  readToEnd,
   TurnInProgressError,
+  type ChatTurn,
+  type RunningTurn,
 } from "@/application/chat/running-turns";
 import { NotFoundError } from "@/domain/errors";
 import type { ChronicleEntry, Municipality } from "@/domain/entities";
@@ -41,7 +44,6 @@ export interface RunChronicleChatInput {
   entryId: string;
   userId: string;
   message: ChronicleUIMessage;
-  abortSignal: AbortSignal;
   /** Runs background work (the website crawl); by default detached. */
   scheduleBackground?: (task: () => Promise<void>) => void;
 }
@@ -93,21 +95,33 @@ export function isChronicleTurnRunning(entryId: string): boolean {
   return chronicleTurns.isRunning(entryId);
 }
 
+/**
+ * Stops Dalimil's answer in this chronicle's conversation (the user's Stop);
+ * what he said and did so far is kept. False when he is not answering.
+ */
+export function stopChronicleTurn(entryId: string): boolean {
+  return chronicleTurns.stop(entryId);
+}
+
+/**
+ * Starts a turn. It runs to its end – and saves the conversation – whether
+ * or not the page reads its stream; only `stopChronicleTurn` ends it early.
+ */
 export async function runChronicleChat(
   container: Container,
   input: RunChronicleChatInput,
-): Promise<ReadableStream> {
+): Promise<ChatTurn> {
   const entry = await container.chronicleEntryRepository.findById(
     input.entryId,
   );
   if (!entry) throw new NotFoundError("ChronicleEntry", input.entryId);
 
-  const endTurn = chronicleTurns.begin(entry.id);
-  if (!endTurn) throw new TurnInProgressError();
+  const turn = chronicleTurns.begin(entry.id);
+  if (!turn) throw new TurnInProgressError();
   try {
-    return await startChronicleTurn(container, input, entry, endTurn);
+    return readToEnd(await startChronicleTurn(container, input, entry, turn));
   } catch (e) {
-    endTurn();
+    turn.end();
     throw e;
   }
 }
@@ -116,7 +130,7 @@ async function startChronicleTurn(
   container: Container,
   input: RunChronicleChatInput,
   entry: ChronicleEntry,
-  endTurn: () => void,
+  turn: RunningTurn,
 ): Promise<ReadableStream> {
   const municipalityId = entry.municipalityId;
   const municipality =
@@ -182,7 +196,8 @@ async function startChronicleTurn(
         messages: await toModelMessages(messages, { tools, describeUploads }),
         tools,
         stopWhen: stepCountIs(MAX_AGENT_STEPS),
-        abortSignal: input.abortSignal,
+        // The turn's own signal: a closed page does not abort it.
+        abortSignal: turn.signal,
         maxRetries: 2,
       });
       writer.merge(result.toUIMessageStream({ sendReasoning: false }));
@@ -203,7 +218,7 @@ async function startChronicleTurn(
       } catch (e) {
         console.error("[chronicle-chat] failed to save conversation", e);
       } finally {
-        endTurn();
+        turn.end();
       }
     },
   });

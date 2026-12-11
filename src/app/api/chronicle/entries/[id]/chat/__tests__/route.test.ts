@@ -5,10 +5,18 @@ const entries: Record<string, { id: string; municipalityId: string }> = {
   e2: { id: "e2", municipalityId: "m2" },
 };
 let memberOf = ["m1"];
+const turnDone = Promise.resolve();
 const runChronicleChat = vi.fn(
-  async (_container: unknown, _input: Record<string, unknown>) =>
-    new ReadableStream(),
+  async (_container: unknown, _input: Record<string, unknown>) => ({
+    stream: new ReadableStream(),
+    done: turnDone,
+  }),
 );
+const after = vi.hoisted(() => vi.fn());
+vi.mock("next/server", async (original) => ({
+  ...(await original<object>()),
+  after,
+}));
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => ({ user: { id: "u1" } }),
 }));
@@ -88,6 +96,14 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
   beforeEach(() => {
     memberOf = ["m1"];
     runChronicleChat.mockClear();
+    after.mockClear();
+  });
+
+  it("does not let a closed page end the turn, and keeps the server on until it ends", async () => {
+    expect((await post("e1")).status).toBe(200);
+    // Only the user's Stop ends a turn, not the request going away.
+    expect(runChronicleChat.mock.calls[0][1]).not.toHaveProperty("abortSignal");
+    expect(after).toHaveBeenCalledWith(turnDone);
   });
 
   it("answers 409 while Dalimil is still answering the previous message", async () => {

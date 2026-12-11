@@ -62,10 +62,10 @@ function setup(opts: {
     { pollMs: 5, limitMs: 60 },
   );
   // Fake timers: the polls and the limit pass at once, also under load.
-  const run = async () => {
+  const run = async (abortSignal?: AbortSignal) => {
     const pending = readWebsite.execute!(
       {},
-      { toolCallId: "t1", messages: [] },
+      { toolCallId: "t1", messages: [], abortSignal },
     ) as unknown as Promise<Record<string, unknown>>;
     await vi.runAllTimersAsync();
     return pending;
@@ -139,6 +139,23 @@ describe("readWebsite", () => {
     const result = await run();
     expect(result).toMatchObject({ ok: true, finished: false, pages: 1 });
     expect(String(result.note)).toMatch(/still being read/i);
+  });
+
+  it("stops waiting when the user stops the turn; the reading goes on", async () => {
+    const { run, container } = setup({
+      jobs: [{ id: "j1", status: "running" }],
+      pages: [[page(1)]],
+    });
+    const stop = new AbortController();
+    container.crawlJobRepository.findById.mockImplementation(async () => {
+      stop.abort();
+      return { id: "j1", status: "running" };
+    });
+
+    const result = await run(stop.signal);
+
+    expect(result).toMatchObject({ ok: true, finished: false, pages: 1 });
+    expect(container.crawlJobRepository.findById).toHaveBeenCalledTimes(1);
   });
 
   it("starts a crawl when none has run", async () => {

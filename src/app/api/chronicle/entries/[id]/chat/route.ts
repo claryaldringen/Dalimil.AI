@@ -1,6 +1,7 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
+import { keepAlive } from "@/app/api/_lib/keep-alive";
 import { sessionChronicle } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import {
@@ -70,25 +71,23 @@ export async function POST(
   }
 
   try {
-    const stream = await runChronicleChat(getContainer(), {
+    // The turn is not tied to this request: it runs on when the page
+    // closes, and only the Stop button (`chat/stop`) ends it early.
+    const turn = await runChronicleChat(getContainer(), {
       entryId: id,
       userId: access.userId,
       message: parsed.data.message as unknown as ChronicleUIMessage,
-      abortSignal: request.signal,
       // The website crawl starts now (Dalimil waits for its pages in the
       // same turn) and keeps the function alive after the response.
-      scheduleBackground: (task) => {
-        const running = task().catch((e) =>
-          console.error("[chronicle chat] background work failed", e),
-        );
-        try {
-          after(running);
-        } catch {
-          // Outside the request scope it simply runs on.
-        }
-      },
+      scheduleBackground: (task) =>
+        keepAlive(
+          task().catch((e) =>
+            console.error("[chronicle chat] background work failed", e),
+          ),
+        ),
     });
-    return createUIMessageStreamResponse({ stream });
+    keepAlive(turn.done);
+    return createUIMessageStreamResponse({ stream: turn.stream });
   } catch (error) {
     if (error instanceof TurnInProgressError) {
       return NextResponse.json(

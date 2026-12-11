@@ -59,11 +59,25 @@ function createPageLabeler() {
   };
 }
 
+/** Waits `ms`, or less when the turn is stopped meanwhile. */
+function pauseUnlessStopped(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
 /**
  * Reads the municipality's website: starts a crawl when none has run (or the
  * last one failed or stopped), then
- * shows each page as it is read. Gives up waiting after a limit; the crawl
- * goes on and the chat tells Dalimil when it is done (website-read).
+ * shows each page as it is read. Gives up waiting after a limit (or when the
+ * user stops the turn); the crawl goes on and the chat tells Dalimil when it
+ * is done (website-read).
  */
 export function createReadWebsiteTool(
   ctx: ReadWebsiteContext,
@@ -77,7 +91,7 @@ export function createReadWebsiteTool(
     description:
       "Reads the municipality's website (its pages become materials); then read its documents with readWebsiteDocuments. Waits up to a few minutes; when it returns finished: false, the website is still being read in the background – say so and go on; you are told when it is done.",
     inputSchema: z.object({}),
-    execute: async (_input, { toolCallId }) => {
+    execute: async (_input, { toolCallId, abortSignal }) => {
       const municipality = await c.municipalityRepository.findById(
         ctx.municipalityId,
       );
@@ -132,12 +146,15 @@ export function createReadWebsiteTool(
       const started = Date.now();
       let status = job.status;
       await reportNewPages(job.id);
+      // The user's Stop ends the wait; the reading goes on in the background.
       while (
         status !== "completed" &&
         status !== "failed" &&
-        Date.now() - started < limitMs
+        Date.now() - started < limitMs &&
+        !abortSignal?.aborted
       ) {
-        await new Promise((r) => setTimeout(r, pollMs));
+        await pauseUnlessStopped(pollMs, abortSignal);
+        if (abortSignal?.aborted) break;
         status =
           (await c.crawlJobRepository.findById(job.id))?.status ?? "failed";
         await reportNewPages(job.id);

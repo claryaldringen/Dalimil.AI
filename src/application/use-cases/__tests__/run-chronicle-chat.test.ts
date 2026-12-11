@@ -76,7 +76,7 @@ vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
   fetchByTitle: vi.fn(async () => null),
 }));
 
-const { runChronicleChat, isChronicleTurnRunning } =
+const { runChronicleChat, isChronicleTurnRunning, stopChronicleTurn } =
   await import("../run-chronicle-chat");
 const { TurnInProgressError } =
   await import("@/application/chat/running-turns");
@@ -196,11 +196,10 @@ describe("runChronicleChat", () => {
       parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
     };
 
-    const stream = await runChronicleChat(container, {
+    const { stream } = await runChronicleChat(container, {
       entryId: "e1",
       userId: "user-1",
       message: userMessage,
-      abortSignal: new AbortController().signal,
     });
 
     // Collect raw chunks (data parts are transient and only visible here).
@@ -306,7 +305,7 @@ describe("runChronicleChat", () => {
       updatedAt: new Date(),
     });
     const calls = model.doStreamCalls.length;
-    const stream = await runChronicleChat(container, {
+    const { stream } = await runChronicleChat(container, {
       entryId: "e1",
       userId: "user-1",
       message: {
@@ -314,7 +313,6 @@ describe("runChronicleChat", () => {
         role: "user",
         parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
       },
-      abortSignal: new AbortController().signal,
     });
     const reader = stream.getReader();
     while (!(await reader.read()).done) {
@@ -338,9 +336,8 @@ describe("runChronicleChat", () => {
         role: "user" as const,
         parts: [{ type: "text" as const, text: "Doplň do úvodu výročí." }],
       },
-      abortSignal: new AbortController().signal,
     };
-    const stream = await runChronicleChat(container, input);
+    const { stream } = await runChronicleChat(container, input);
 
     await expect(runChronicleChat(container, input)).rejects.toBeInstanceOf(
       TurnInProgressError,
@@ -363,7 +360,7 @@ describe("runChronicleChat", () => {
         message: { id: "ext-1", role: "user", parts: [] },
       });
 
-    const stream = await runChronicleChat(container, {
+    const { stream } = await runChronicleChat(container, {
       entryId: "e1",
       userId: "user-1",
       message: {
@@ -371,7 +368,6 @@ describe("runChronicleChat", () => {
         role: "user",
         parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
       },
-      abortSignal: new AbortController().signal,
     });
     const reader = stream.getReader();
     while (!(await reader.read()).done) {
@@ -416,7 +412,7 @@ describe("runChronicleChat", () => {
       },
     });
 
-    const stream = await runChronicleChat(container, {
+    const { stream } = await runChronicleChat(container, {
       entryId: "e1",
       userId: "user-1",
       message: {
@@ -430,7 +426,6 @@ describe("runChronicleChat", () => {
           } as unknown as ChronicleUIMessage["parts"][number],
         ],
       },
-      abortSignal: new AbortController().signal,
     });
     const reader = stream.getReader();
     while (!(await reader.read()).done) {
@@ -442,5 +437,65 @@ describe("runChronicleChat", () => {
         JSON.stringify(getStored().find((r) => r.id === "a0")?.message),
       ).toContain('"chosen":"ask"'),
     );
+  });
+
+  it("finishes the turn and saves Dalimil's answer when the page stops reading", async () => {
+    const { entry, container, getStored } = fakeContainer();
+    const turn = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
+      },
+    });
+
+    // The page is closed before Dalimil has said anything.
+    await turn.stream.cancel();
+    await turn.done;
+
+    expect(entry.content).toContain("Obec v roce 2025 slavila 700 let.");
+    const reply = getStored().find((r) => r.role === "assistant");
+    expect(JSON.stringify(reply?.message)).toContain("Úvod jsem upravil.");
+    expect(isChronicleTurnRunning("e1")).toBe(false);
+  });
+
+  it("stops the turn on the user's Stop and keeps what Dalimil did so far", async () => {
+    const { entry, container, getStored } = fakeContainer();
+    const ai = (
+      container as unknown as {
+        aiService: { streamChapter: ReturnType<typeof vi.fn> };
+      }
+    ).aiService;
+    const write = ai.streamChapter.getMockImplementation() as (
+      ...args: unknown[]
+    ) => unknown;
+    // The user presses Stop while Dalimil rewrites the chapter.
+    ai.streamChapter.mockImplementationOnce((...args: unknown[]) => {
+      expect(stopChronicleTurn("e1")).toBe(true);
+      return write(...args);
+    });
+    const calls = model.doStreamCalls.length;
+
+    const turn = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: {
+        id: "u1",
+        role: "user",
+        parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
+      },
+    });
+    await turn.done;
+
+    // Dalimil is not asked for his next step…
+    expect(model.doStreamCalls.length).toBe(calls + 1);
+    // …but what he did is kept: the rewritten chapter and his tool call.
+    expect(entry.content).toContain("Obec v roce 2025 slavila 700 let.");
+    const reply = getStored().find((r) => r.role === "assistant");
+    expect(JSON.stringify(reply?.message)).toContain("tool-writeSection");
+    expect(isChronicleTurnRunning("e1")).toBe(false);
+    expect(stopChronicleTurn("e1")).toBe(false);
   });
 });
