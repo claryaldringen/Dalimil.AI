@@ -10,6 +10,7 @@ import type { UIMessageStreamWriter } from "ai";
 import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { clearPublicDataCache } from "@/application/public-data/load-public-data";
+import { DISCOVERY_STALE_MS } from "../chat-public-sources";
 import { fakePublicDataDeps } from "@/application/public-data/__tests__/fake-public-data";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
@@ -802,6 +803,7 @@ describe("getSources tool", () => {
       name: "Testov",
       context: null,
       contextDiscoveryStep: "fetching",
+      updatedAt: new Date(),
     });
     const result = (await tools.getSources.execute!({}, callOptions)) as {
       publicData: { label: string; applies: boolean; reason?: string }[];
@@ -1131,7 +1133,11 @@ describe("planChronicle tool", () => {
       const planned = (aiService as { planChronicle: ReturnType<typeof vi.fn> })
         .planChronicle;
       municipalityRepository.findById
-        .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: "fetching" })
+        .mockResolvedValueOnce({
+          id: "m1",
+          contextDiscoveryStep: "fetching",
+          updatedAt: new Date(),
+        })
         .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: null });
 
       const pending = tools.planChronicle.execute!(
@@ -1156,6 +1162,115 @@ describe("planChronicle tool", () => {
   });
 });
 
+describe("waiting for the municipality's data", () => {
+  const DISCOVERY = "Zjišťuji údaje o obci (ČSÚ, ČHMÚ)";
+
+  it("does not wait for a discovery that stopped long ago", async () => {
+    vi.useFakeTimers();
+    try {
+      const { tools, municipalityRepository, aiService } = setup();
+      const planned = (aiService as { planChronicle: ReturnType<typeof vi.fn> })
+        .planChronicle;
+      municipalityRepository.findById.mockResolvedValue({
+        id: "m1",
+        name: "Testov",
+        context: null,
+        contextDiscoveryStep: "analyzing",
+        updatedAt: new Date(Date.now() - DISCOVERY_STALE_MS - 1000),
+      });
+      const pending = tools.planChronicle.execute!(
+        {},
+        callOptions,
+      ) as unknown as Promise<{ activity: { label: string }[] }>;
+      await vi.advanceTimersByTimeAsync(0);
+      const result = await pending;
+      expect(planned).toHaveBeenCalledTimes(1);
+      expect(result.activity.map((i) => i.label)).not.toContain(DISCOVERY);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting when the turn is aborted", async () => {
+    vi.useFakeTimers();
+    try {
+      const { tools, municipalityRepository, aiService } = setup();
+      const planned = (aiService as { planChronicle: ReturnType<typeof vi.fn> })
+        .planChronicle;
+      municipalityRepository.findById.mockImplementation(async () => ({
+        id: "m1",
+        contextDiscoveryStep: "fetching",
+        updatedAt: new Date(),
+      }));
+      const controller = new AbortController();
+      const pending = tools.planChronicle.execute!(
+        {},
+        { ...callOptions, abortSignal: controller.signal },
+      ) as unknown as Promise<{
+        ok: boolean;
+        activity: { label: string; state: string; note?: string }[];
+      }>;
+      await vi.advanceTimersByTimeAsync(10);
+      controller.abort(new Error("zrušeno"));
+      await vi.advanceTimersByTimeAsync(0);
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      expect(planned).not.toHaveBeenCalled();
+      expect(result.activity).toContainEqual({
+        label: DISCOVERY,
+        state: "failed",
+        note: "přerušeno",
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("searchMaterials waits for it before searching the public data", async () => {
+    vi.useFakeTimers();
+    try {
+      const { tools, municipalityRepository } = setup();
+      municipalityRepository.findById
+        .mockResolvedValueOnce({
+          id: "m1",
+          contextDiscoveryStep: "fetching",
+          updatedAt: new Date(),
+        })
+        .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: null });
+      const pending = tools.searchMaterials.execute!(
+        { query: "pouť" },
+        callOptions,
+      ) as unknown as Promise<{ activity: { label: string; state: string }[] }>;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchByTitle).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await pending;
+      expect(fetchByTitle).toHaveBeenCalled();
+      expect(result.activity[0]).toEqual({ label: DISCOVERY, state: "done" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("searchMaterials lists the year's events without waiting", async () => {
+    const { tools, municipalityRepository } = setup();
+    municipalityRepository.findById.mockResolvedValue({
+      id: "m1",
+      name: "Testov",
+      context: null,
+      contextDiscoveryStep: "fetching",
+      updatedAt: new Date(),
+    });
+    const result = (await tools.searchMaterials.execute!(
+      { events: "world" },
+      callOptions,
+    )) as { activity: { label: string }[] };
+    expect(result.activity.map((i) => i.label)).not.toContain(DISCOVERY);
+  });
+});
+
 describe("writing waits for the municipality's data", () => {
   it.each(["writeChronicle", "writeSection"] as const)(
     "%s waits for the municipality's data before writing",
@@ -1170,7 +1285,11 @@ describe("writing waits for the municipality's data", () => {
           aiService as { streamChapter: ReturnType<typeof vi.fn> }
         ).streamChapter;
         municipalityRepository.findById
-          .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: "fetching" })
+          .mockResolvedValueOnce({
+            id: "m1",
+            contextDiscoveryStep: "fetching",
+            updatedAt: new Date(),
+          })
           .mockResolvedValueOnce({ id: "m1", contextDiscoveryStep: null });
         const input =
           name === "writeSection"

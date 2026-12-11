@@ -303,6 +303,7 @@ describe("runChronicleChat", () => {
       chronicleStyleText: null,
       context: null,
       contextDiscoveryStep: "fetching",
+      updatedAt: new Date(),
     });
     const calls = model.doStreamCalls.length;
     const stream = await runChronicleChat(container, {

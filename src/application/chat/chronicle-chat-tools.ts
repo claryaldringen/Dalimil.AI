@@ -125,14 +125,31 @@ async function findMunicipality(
   return municipality;
 }
 
+/** Waits `ms`, or rejects with the abort reason once aborted. */
+function pause(ms: number, abortSignal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (abortSignal?.aborted) return reject(abortSignal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortSignal?.reason);
+    };
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Waits while the municipality's context discovery runs: it sets the codes
  * that elections, population and weather need, so loading public data before
- * it ends would skip or fail them.
+ * it ends would skip or fail them. The turn's abort ends the wait.
  */
 async function waitForContextDiscovery(
   ctx: ChronicleChatToolContext,
   activity: ActivityReporter,
+  abortSignal?: AbortSignal,
 ): Promise<void> {
   const busy = async () =>
     isDiscoveringContext(
@@ -142,10 +159,19 @@ async function waitForContextDiscovery(
   activity.report({ label: DISCOVERY_LABEL, state: "running" });
   let waited = 0;
   let stillBusy = true;
-  while (stillBusy && waited < DISCOVERY_MAX_WAIT_MS) {
-    await new Promise((r) => setTimeout(r, DISCOVERY_POLL_MS));
-    waited += DISCOVERY_POLL_MS;
-    stillBusy = await busy();
+  try {
+    while (stillBusy && waited < DISCOVERY_MAX_WAIT_MS) {
+      await pause(DISCOVERY_POLL_MS, abortSignal);
+      waited += DISCOVERY_POLL_MS;
+      stillBusy = await busy();
+    }
+  } catch (e) {
+    activity.report({
+      label: DISCOVERY_LABEL,
+      state: "failed",
+      note: "přerušeno",
+    });
+    throw e;
   }
   activity.report(
     stillBusy
@@ -341,6 +367,8 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             (i) => i.category === category,
           );
         } else {
+          // Like the writer: the codes discovery finds decide the sources.
+          await waitForContextDiscovery(ctx, activity, abortSignal);
           const [materials, website, data] = await Promise.all([
             loadYearMaterials(c, ctx.municipalityId, ctx.year),
             loadYearWebsite(c, ctx.municipalityId, ctx.year),
@@ -533,7 +561,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       execute: async (_input, { abortSignal, toolCallId }) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          await waitForContextDiscovery(ctx, activity);
+          await waitForContextDiscovery(ctx, activity, abortSignal);
           const { failedSources, ...plan } = await planChronicle(c, {
             entryId: ctx.entryId,
             municipalityId: ctx.municipalityId,
@@ -592,7 +620,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       ) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          await waitForContextDiscovery(ctx, activity);
+          await waitForContextDiscovery(ctx, activity, abortSignal);
           const { failedSources, ...result } = await writeChronicle(
             c,
             {
@@ -678,7 +706,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       ) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
-          await waitForContextDiscovery(ctx, activity);
+          await waitForContextDiscovery(ctx, activity, abortSignal);
           const {
             text: section,
             review,

@@ -131,3 +131,15 @@ describe("MunicipalityRepositoryImpl.leave", () => {
     );
   });
 });
+
+describe("MunicipalityRepositoryImpl.update", () => {
+  it("stamps updated_at on every update (a stale discovery step is told by it)", async () => {
+    const { db, queries } = fakeDb();
+    await new MunicipalityRepositoryImpl(db).update("m1", {
+      contextDiscoveryStep: "analyzing",
+    });
+    expect(queries[0]).toMatch(/^update "municipalities" set /i);
+    expect(queries[0]).toContain('"context_discovery_step" = $1');
+    expect(queries[0]).toMatch(/"updated_at" = \$\d/);
+  });
+});
