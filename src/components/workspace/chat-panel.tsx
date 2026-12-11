@@ -78,7 +78,10 @@ export interface ApprovalConfig {
 }
 
 export interface ChatPanelProps {
-  /** Chat endpoint; also identifies the conversation. */
+  /**
+   * Chat endpoint; also identifies the conversation. `${api}/stop` stops
+   * Dalimil's turn on the server, where it runs on without the page.
+   */
   api: string;
   initialMessages: UIMessage[];
   /** Files can be attached (off until the user has a municipality). */
@@ -704,6 +707,15 @@ export function ChatPanel({
     });
   };
 
+  // The turn runs on on the server without the page: stop it there (it
+  // keeps what Dalimil said so far), and stop reading it here.
+  const stopTurn = () => {
+    void fetch(`${api}/stop`, { method: "POST" }).catch(() => {
+      // Offline: the turn just runs to its end.
+    });
+    void stop();
+  };
+
   const streaming = status === "submitted" || status === "streaming";
   /** Dalimil is answering: in this page or, begun earlier, on the server. */
   const busy = streaming || waitingForTurn;
@@ -1154,7 +1166,7 @@ export function ChatPanel({
                 type="button"
                 size="icon"
                 variant="secondary"
-                onClick={() => stop()}
+                onClick={stopTurn}
                 aria-label="Zastavit"
                 className="rounded-full"
               >
