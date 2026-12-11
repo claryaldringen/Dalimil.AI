@@ -79,7 +79,7 @@ const generateMessageId = createIdGenerator({ prefix: "msg", size: 16 });
 export interface RunSetupChatInput {
   userId: string;
   message: SetupUIMessage;
-  /** Runs work after the response (`after` from the route). */
+  /** Runs background work that outlives the response (the route keeps it alive). */
   scheduleBackground: (task: () => Promise<void>) => void;
 }
 
@@ -89,10 +89,11 @@ const setupTurns = createTurnRegistry();
 /**
  * Stops Dalimil's answer in the user's new-chronicle conversation (the
  * user's Stop); what he said and did so far is kept. False when he is not
- * answering.
+ * answering; the turn of `messageId`, if it begins in a few seconds, then
+ * begins stopped.
  */
-export function stopSetupTurn(userId: string): boolean {
-  return setupTurns.stop(userId);
+export function stopSetupTurn(userId: string, messageId?: string): boolean {
+  return setupTurns.stop(userId, messageId);
 }
 
 /** The user's stored setup conversation, in order. */
@@ -131,10 +132,13 @@ export async function runSetupChat(
   const user = await container.userRepository.findById(input.userId);
   if (!user) throw new NotFoundError("User", input.userId);
 
-  const turn = setupTurns.begin(user.id);
+  const turn = setupTurns.begin(user.id, input.message.id);
   if (!turn) throw new TurnInProgressError();
   try {
-    return readToEnd(await startSetupTurn(container, input, user, turn));
+    return readToEnd(
+      await startSetupTurn(container, input, user, turn),
+      turn.end,
+    );
   } catch (e) {
     turn.end();
     throw e;

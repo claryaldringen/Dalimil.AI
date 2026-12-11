@@ -25,27 +25,46 @@ export interface RunningTurn {
 }
 
 export interface TurnRegistry {
-  /** Marks a turn as running; null when one runs already. */
-  begin(key: string): RunningTurn | null;
+  /**
+   * Marks a turn as running; null when one runs already. `messageId` is the
+   * message it answers: a Stop that came for it first starts it stopped.
+   */
+  begin(key: string, messageId?: string): RunningTurn | null;
   isRunning(key: string): boolean;
   /**
    * Stops the running turn; it keeps the conversation until it has wound
-   * down and saved what it said. False when no turn runs.
+   * down and saved what it said. False when no turn runs – then a stop for
+   * `messageId` waits a little for that message's turn: the Stop button can
+   * be pressed while the message is still on its way to the server.
    */
-  stop(key: string): boolean;
+  stop(key: string, messageId?: string): boolean;
 }
 
 export function createTurnRegistry(
-  options: { maxMs?: number; now?: () => number } = {},
+  options: { maxMs?: number; pendingStopMs?: number; now?: () => number } = {},
 ): TurnRegistry {
   // A turn that never said it ended (a crashed stream) frees its
   // conversation after the longest a turn may run.
   const maxMs = options.maxMs ?? 60 * 60 * 1000;
+  const pendingStopMs = options.pendingStopMs ?? 10_000;
   const now = options.now ?? Date.now;
   const started = new Map<
     string,
     { at: number; controller: AbortController }
   >();
+  /** Stops that came before their message's turn began, by conversation. */
+  const earlyStops = new Map<string, { messageId: string; at: number }>();
+
+  /** Whether a stop for this message came first (and is still fresh). */
+  const stoppedEarly = (key: string, messageId?: string) => {
+    const early = earlyStops.get(key);
+    earlyStops.delete(key);
+    return (
+      early !== undefined &&
+      early.messageId === messageId &&
+      now() - early.at <= pendingStopMs
+    );
+  };
 
   const isRunning = (key: string) => {
     const turn = started.get(key);
@@ -58,9 +77,10 @@ export function createTurnRegistry(
   };
 
   return {
-    begin(key) {
+    begin(key, messageId) {
       if (isRunning(key)) return null;
       const turn = { at: now(), controller: new AbortController() };
+      if (stoppedEarly(key, messageId)) turn.controller.abort();
       started.set(key, turn);
       return {
         signal: turn.controller.signal,
@@ -71,8 +91,11 @@ export function createTurnRegistry(
       };
     },
     isRunning,
-    stop(key) {
-      if (!isRunning(key)) return false;
+    stop(key, messageId) {
+      if (!isRunning(key)) {
+        if (messageId) earlyStops.set(key, { messageId, at: now() });
+        return false;
+      }
       started.get(key)!.controller.abort();
       return true;
     },
@@ -90,13 +113,18 @@ export interface ChatTurn {
 /**
  * Hands the turn's stream to the page while the server reads it to its end
  * too: the stream runs (and saves the conversation when it finishes) also
- * after the page has stopped reading – closed, reloaded or left.
+ * after the page has stopped reading – closed, reloaded or left. `onEnd`
+ * runs once the stream is over, also when it failed: the turn's `end`, so a
+ * stream that broke before saving does not hold its conversation.
  */
-export function readToEnd(stream: ReadableStream): ChatTurn {
+export function readToEnd(
+  stream: ReadableStream,
+  onEnd?: () => void,
+): ChatTurn {
   const [forPage, forServer] = stream.tee();
   const done = consumeStream({
     stream: forServer,
     onError: (error) => console.error("[chat turn] stream failed", error),
-  });
+  }).finally(() => onEnd?.());
   return { stream: forPage, done };
 }

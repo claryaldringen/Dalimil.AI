@@ -60,11 +60,13 @@ const steps = (): StreamResult[] => [
 // Runs while the model streams: lets a test write to the conversation
 // in the middle of a turn, as a Claude Code push would.
 let duringStream: (() => void) | null = null;
+// Steps a test sets instead of the two above.
+let otherSteps: (() => StreamResult[]) | null = null;
 const model = new MockLanguageModelV3({
   doStream: async () => {
     duringStream?.();
     duringStream = null;
-    return steps()[streamCall++];
+    return (otherSteps ?? steps)()[streamCall++];
   },
 });
 
@@ -186,6 +188,7 @@ describe("runChronicleChat", () => {
     clearPublicDataCache();
     streamCall = 0;
     duringStream = null;
+    otherSteps = null;
   });
 
   it("runs a tool, updates the chronicle, streams events and saves the conversation", async () => {
@@ -497,5 +500,77 @@ describe("runChronicleChat", () => {
     expect(JSON.stringify(reply?.message)).toContain("tool-writeSection");
     expect(isChronicleTurnRunning("e1")).toBe(false);
     expect(stopChronicleTurn("e1")).toBe(false);
+  });
+
+  const message = (id: string): ChronicleUIMessage => ({
+    id,
+    role: "user",
+    parts: [{ type: "text", text: "Doplň do úvodu výročí 700 let." }],
+  });
+
+  it("stops a turn whose Stop came before it began", async () => {
+    const { entry, container, getStored } = fakeContainer();
+    // Stop pressed while the message was still on its way.
+    expect(stopChronicleTurn("e1", "u1")).toBe(false);
+
+    const turn = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: message("u1"),
+    });
+    await turn.done;
+
+    expect(entry.content).toContain("Starý text.");
+    expect(getStored().map((r) => r.id)).toEqual(["u1"]);
+    expect(isChronicleTurnRunning("e1")).toBe(false);
+  });
+
+  it("does not stop a turn with a Stop meant for another message", async () => {
+    const { container, getStored } = fakeContainer();
+    stopChronicleTurn("e1", "u0");
+
+    const turn = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: message("u1"),
+    });
+    await turn.done;
+
+    const reply = getStored().find((r) => r.role === "assistant");
+    expect(JSON.stringify(reply?.message)).toContain("Úvod jsem upravil.");
+  });
+
+  it("frees the conversation also when the answer's stream breaks inside the SDK", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A text delta without its start: the SDK fails reading its own stream.
+    otherSteps = () => [
+      {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            { type: "text-delta", id: "nowhere", delta: "Úvod" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: undefined },
+              usage,
+            },
+          ],
+        }),
+      },
+    ];
+    const { container } = fakeContainer();
+
+    const turn = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message: message("u1"),
+    });
+    await turn.done;
+
+    expect(errors).toHaveBeenCalledWith(
+      "[chat turn] stream failed",
+      expect.objectContaining({ name: "AI_UIMessageStreamError" }),
+    );
+    expect(isChronicleTurnRunning("e1")).toBe(false);
   });
 });

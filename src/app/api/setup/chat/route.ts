@@ -1,4 +1,4 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
 import { keepAlive } from "@/app/api/_lib/keep-alive";
@@ -15,8 +15,8 @@ import { InvalidChatMessageError } from "@/application/chat/merge-incoming-messa
 import { TurnInProgressError } from "@/application/chat/running-turns";
 import type { SetupUIMessage } from "@/lib/setup-chat";
 
-// Confirming a new municipality or its website starts background work in
-// `after` (context discovery, website crawl).
+// Confirming a new municipality or its website starts background work that
+// keeps the function alive (context discovery, website crawl).
 export const maxDuration = 3600;
 
 const bodySchema = z.object({
@@ -65,7 +65,15 @@ export async function POST(request: Request) {
     const turn = await runSetupChat(getContainer(), {
       userId: session.user.id,
       message: parsed.data.message as unknown as SetupUIMessage,
-      scheduleBackground: (task) => after(task),
+      // Background work starts now and keeps the function alive after the
+      // response: a callback for after the response would not run if the
+      // response closed while the turn went on.
+      scheduleBackground: (task) =>
+        keepAlive(
+          task().catch((e) =>
+            console.error("[setup chat] background work failed", e),
+          ),
+        ),
     });
     keepAlive(turn.done);
     return createUIMessageStreamResponse({ stream: turn.stream });

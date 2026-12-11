@@ -27,10 +27,11 @@ vi.mock("@/container", () => ({
 
 const { POST } = await import("../route");
 
-const stop = (id: string) =>
+const stop = (id: string, body?: string) =>
   POST(
     new Request(`http://localhost/api/chronicle/entries/${id}/chat/stop`, {
       method: "POST",
+      body,
     }),
     { params: Promise.resolve({ id }) },
   );
@@ -45,7 +46,16 @@ describe("POST /api/chronicle/entries/[id]/chat/stop", () => {
   it("stops Dalimil's answer in the chronicle's conversation", async () => {
     const res = await stop("e1");
     expect(res.status).toBe(204);
-    expect(stopChronicleTurn).toHaveBeenCalledWith("e1");
+    expect(stopChronicleTurn).toHaveBeenCalledWith("e1", undefined);
+  });
+
+  it("names the message whose turn may not have begun yet", async () => {
+    await stop("e1", JSON.stringify({ messageId: "u7" }));
+    expect(stopChronicleTurn).toHaveBeenCalledWith("e1", "u7");
+
+    // A body it cannot read still stops the running turn.
+    await stop("e1", "{nope");
+    expect(stopChronicleTurn).toHaveBeenLastCalledWith("e1", undefined);
   });
 
   it("answers 204 also when Dalimil is not answering", async () => {

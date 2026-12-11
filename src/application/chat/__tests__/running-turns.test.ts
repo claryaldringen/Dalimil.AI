@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createTurnRegistry, readToEnd } from "../running-turns";
 
 describe("turn registry", () => {
@@ -68,6 +68,37 @@ describe("turn registry", () => {
     turns.stop("e1");
     expect(turns.begin("e1")!.signal.aborted).toBe(false);
   });
+
+  it("starts stopped the turn of a message stopped before its turn began", () => {
+    const turns = createTurnRegistry();
+    expect(turns.stop("e1", "m1")).toBe(false);
+    expect(turns.begin("e1", "m1")!.signal.aborted).toBe(true);
+  });
+
+  it("keeps such a stop for its message only, once", () => {
+    const turns = createTurnRegistry();
+    turns.stop("e1", "m1");
+    const other = turns.begin("e1", "m2")!;
+    expect(other.signal.aborted).toBe(false);
+    other.end();
+    // The stopped message's request never came; its stop is gone.
+    expect(turns.begin("e1", "m1")!.signal.aborted).toBe(false);
+  });
+
+  it("forgets a stop for a message whose turn did not begin soon", () => {
+    let now = 0;
+    const turns = createTurnRegistry({ pendingStopMs: 10_000, now: () => now });
+    turns.stop("e1", "m1");
+    now = 10_001;
+    expect(turns.begin("e1", "m1")!.signal.aborted).toBe(false);
+  });
+
+  it("stops the running turn whatever message the stop names", () => {
+    const turns = createTurnRegistry();
+    const turn = turns.begin("e1", "m1")!;
+    expect(turns.stop("e1", "a1")).toBe(true);
+    expect(turn.signal.aborted).toBe(true);
+  });
 });
 
 describe("readToEnd", () => {
@@ -118,5 +149,22 @@ describe("readToEnd", () => {
     const turn = readToEnd(src.stream);
     await turn.done;
     expect(src.closed()).toBe(true);
+  });
+
+  it("says when the stream has ended, also when it failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ended = vi.fn();
+    const failing = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error("broken"));
+      },
+    });
+
+    await readToEnd(failing, ended).done;
+    expect(ended).toHaveBeenCalledTimes(1);
+
+    const ok = vi.fn();
+    await readToEnd(source(2).stream, ok).done;
+    expect(ok).toHaveBeenCalledTimes(1);
   });
 });

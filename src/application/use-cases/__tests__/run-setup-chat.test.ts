@@ -321,6 +321,18 @@ describe("runSetupChat", () => {
     expect(stopSetupTurn("user-1")).toBe(false);
   });
 
+  it("stops a turn whose Stop came before it began", async () => {
+    script = [() => textStep("Dobrý den, jsem Dalimil.")];
+    const { container, stored } = fakeContainer({});
+    expect(stopSetupTurn("user-1", "k1")).toBe(false);
+
+    await (
+      await runSetupChat(container, input(kickoff))
+    ).done;
+
+    expect(stored()).toEqual([kickoff]);
+  });
+
   it("leaves out empty replies saved before", async () => {
     const { container } = fakeContainer({
       stored: [kickoff, { id: "a0", role: "assistant", parts: [] }],

@@ -97,10 +97,14 @@ export function isChronicleTurnRunning(entryId: string): boolean {
 
 /**
  * Stops Dalimil's answer in this chronicle's conversation (the user's Stop);
- * what he said and did so far is kept. False when he is not answering.
+ * what he said and did so far is kept. False when he is not answering; the
+ * turn of `messageId`, if it begins in a few seconds, then begins stopped.
  */
-export function stopChronicleTurn(entryId: string): boolean {
-  return chronicleTurns.stop(entryId);
+export function stopChronicleTurn(
+  entryId: string,
+  messageId?: string,
+): boolean {
+  return chronicleTurns.stop(entryId, messageId);
 }
 
 /**
@@ -116,10 +120,13 @@ export async function runChronicleChat(
   );
   if (!entry) throw new NotFoundError("ChronicleEntry", input.entryId);
 
-  const turn = chronicleTurns.begin(entry.id);
+  const turn = chronicleTurns.begin(entry.id, input.message.id);
   if (!turn) throw new TurnInProgressError();
   try {
-    return readToEnd(await startChronicleTurn(container, input, entry, turn));
+    return readToEnd(
+      await startChronicleTurn(container, input, entry, turn),
+      turn.end,
+    );
   } catch (e) {
     turn.end();
     throw e;

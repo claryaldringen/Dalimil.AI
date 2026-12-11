@@ -59,6 +59,21 @@ describe("POST /api/setup/chat", () => {
     expect(after).toHaveBeenCalledWith(turnDone);
   });
 
+  it("starts background work at once and keeps the server on until it is done", async () => {
+    await post();
+    const { scheduleBackground } = runSetupChat.mock.calls[0][1] as {
+      scheduleBackground: (task: () => Promise<void>) => void;
+    };
+    const task = vi.fn(async () => {});
+
+    scheduleBackground(task);
+
+    // Not a callback for after the response: that may never run once the
+    // response has closed while the turn goes on.
+    expect(task).toHaveBeenCalledTimes(1);
+    expect(after).toHaveBeenLastCalledWith(expect.any(Promise));
+  });
+
   it("answers 409 while Dalimil is still answering the previous message", async () => {
     const { TurnInProgressError } =
       await import("@/application/chat/running-turns");
