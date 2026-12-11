@@ -16,7 +16,7 @@ const HISTORICAL_TIMEOUT_MS = 120_000;
  * readings used (~250 KB each).
  */
 const STATION_YEARS_KEPT = 16;
-/** Water stations' years kept in memory, a day each (~366 days). */
+/** Water stations' years kept in memory, as their days (366 at most). */
 const HYDRO_YEARS_KEPT = 16;
 /**
  * A water station's hourly readings of a year are ~0.5 MB: with the station

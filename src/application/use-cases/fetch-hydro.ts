@@ -117,14 +117,16 @@ type Wording = (typeof WORDING)[HydroYear["readings"]];
 
 /**
  * How many days the water level reached each flood-warning level (stupeň
- * povodňové aktivity) the station has; nothing when it has none.
+ * povodňové aktivity) the station has; nothing when it has none, or when
+ * ČHMÚ gives no level.
  */
 function floodLevels(
   days: HydroObservation[],
   station: Pick<HydroStation, "spa1h" | "spa2h" | "spa3h"> | null,
   wording: Wording,
 ): string | null {
-  if (!station) return null;
+  // Without a level (older years of some stations) there is nothing to say.
+  if (!station || days.every((d) => d.level === null)) return null;
   const levels = [station.spa1h, station.spa2h, station.spa3h].flatMap(
     (cm, i) => (cm != null ? [{ degree: i + 1, cm }] : []),
   );

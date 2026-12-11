@@ -727,6 +727,15 @@ describe("readHydro", () => {
     );
   });
 
+  it("says nothing of the flood-warning levels when ČHMÚ gives no water level", async () => {
+    // Older years of some stations have only the discharge.
+    const [january] = await read(
+      chmu(async () => [day("2024-01-09", null, 14.4)], [listed], "daily"),
+    );
+    expect(january.content).toContain("Nejvyšší průměrný denní průtok 14,4");
+    expect(january.content).not.toContain("povodňové");
+  });
+
   it("leaves out flood-warning levels the station does not have", async () => {
     const [january] = await read(
       chmu(
