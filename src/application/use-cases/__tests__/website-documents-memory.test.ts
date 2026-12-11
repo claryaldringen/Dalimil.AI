@@ -6,6 +6,7 @@ import {
   parseMemory,
   recheckDocuments,
   rememberDocuments,
+  wasRead,
   type ReadDocument,
 } from "../website-documents-memory";
 
@@ -202,6 +203,20 @@ describe("recheckDocuments", () => {
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({ href: url(1), state: "failed" }),
     );
+  });
+
+  it("keeps a document read before hashes read when it cannot be downloaded", async () => {
+    // A bare address: read, never checked.
+    const [legacy] = parseMemory({ read: [url(1)] }, 2024).read;
+    const result = await recheckDocuments(
+      { crawlerService: { fetchFile: async () => null } },
+      [legacy],
+      { now: NOW, listed: listed(1), busy: () => false, report: () => {} },
+    );
+    // Saved and read back, it is still read: the model does not read it again.
+    const [saved] = parseMemory({ read: result.checked }, 2024).read;
+    expect(saved).toEqual(legacy);
+    expect(wasRead(saved)).toBe(true);
   });
 
   it("gives a due document that failed to read to be read again, without downloading it", async () => {

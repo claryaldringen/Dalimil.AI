@@ -365,6 +365,59 @@ describe("readWebsiteDocuments", () => {
       ]);
     });
 
+    it("keeps a document remembered as a bare address read when its check fails to download", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      hashWebsiteDocument.mockResolvedValue(null);
+      const { tool, deleteMany, memory } = setup({
+        items: [{ id: "i1", sourceUrl: doc(1).url, metadata: { year: 2024 } }],
+        memory: { read: [doc(1).url] },
+      });
+
+      const result = await tool.execute!({}, call);
+      expect(result).toMatchObject({ alreadyRead: 1, read: [] });
+
+      // The next day's check downloads it again; the model does not read it.
+      (memory()?.checkedAt as Record<string, string>)["2024"] = OLD;
+      const again = await tool.execute!({}, call);
+      expect(again).toMatchObject({ alreadyRead: 1, read: [] });
+      expect(hashWebsiteDocument).toHaveBeenCalledTimes(2);
+      expect(readWebsiteDocument).not.toHaveBeenCalled();
+      expect(deleteMany).not.toHaveBeenCalled();
+      expect(memory()?.read).toEqual([
+        {
+          url: doc(1).url,
+          year: 2024,
+          hash: null,
+          checkedAt: new Date(0).toISOString(),
+        },
+      ]);
+    });
+
+    it("replaces the year's extracts of a document read again, whatever it was remembered with", async () => {
+      findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
+      readWebsiteDocument.mockResolvedValue({ ok: true, items: 2, hash: "h2" });
+      const { tool, deleteMany } = setup({
+        items: [{ id: "i1", sourceUrl: doc(1).url, metadata: { year: 2024 } }],
+        memory: {
+          read: [
+            {
+              url: doc(1).url,
+              year: 2024,
+              hash: null,
+              checkedAt: OLD,
+              readFailed: true,
+            },
+          ],
+          checkedAt: { "2024": OLD },
+        },
+      });
+
+      await tool.execute!({}, call);
+
+      expect(readWebsiteDocument).toHaveBeenCalledTimes(1);
+      expect(deleteMany).toHaveBeenCalledWith("m1", ["i1"]);
+    });
+
     it("checks the remembered documents at most once a day", async () => {
       findYearDocuments.mockResolvedValue({ read: true, documents: [doc(1)] });
       hashWebsiteDocument.mockResolvedValue("h1");

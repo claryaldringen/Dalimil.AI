@@ -181,7 +181,10 @@ export async function rememberDocuments(
 type RecheckOutcome =
   /** Unchanged, or hashed for the first time. */
   | { outcome: "checked"; document: ReadDocument }
-  /** Could not be downloaded: keeps its extracts, checked again in a day. */
+  /**
+   * Could not be downloaded: keeps its extracts, checked again in a day
+   * (one read before hashes stays read and never checked).
+   */
   | { outcome: "failed"; document: ReadDocument }
   /**
    * Changed on the website, or never read because its reading failed: the
@@ -237,7 +240,11 @@ export async function recheckDocuments(
           state: "failed",
           note: "Dokument se nepodařilo stáhnout.",
         });
-        return { outcome: "failed", document: { ...d, checkedAt: now } };
+        // One read before hashes keeps its never-checked date: with a date
+        // and no hash it would read as a failed first reading. The year's
+        // next check tries it again.
+        const document = d.hash === null ? d : { ...d, checkedAt: now };
+        return { outcome: "failed", document };
       }
       if (d.hash !== null && d.hash !== hash) {
         return { outcome: "changed", document: d };
