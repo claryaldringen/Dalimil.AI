@@ -112,6 +112,7 @@ describe("/api/mcp", () => {
         "read_upload",
       ]),
     );
+    expect(names).not.toContain("fetch_public_data");
   });
 
   it("offers record_exchange only without the plugin", async () => {

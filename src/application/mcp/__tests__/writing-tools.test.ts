@@ -3,17 +3,6 @@ import { contentVersion } from "@/lib/content-version";
 import { resolveSections } from "@/infrastructure/ai/prompts/chronicle-draft";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 
-const fetchPublicSources = vi.fn();
-const findMissingPublicSources = vi.fn();
-vi.mock("@/application/use-cases/chronicle-sources", async (importActual) => ({
-  ...(await importActual<
-    typeof import("@/application/use-cases/chronicle-sources")
-  >()),
-  fetchPublicSources: (...args: unknown[]) => fetchPublicSources(...args),
-  findMissingPublicSources: (...args: unknown[]) =>
-    findMissingPublicSources(...args),
-}));
-
 const { writingTools } = await import("../writing-tools");
 const { call, context, entry, fakeContainer } =
   await import("./fake-container");
@@ -46,11 +35,6 @@ function setup(
 }
 
 describe("MCP writing tools", () => {
-  beforeEach(() => {
-    fetchPublicSources.mockReset();
-    findMissingPublicSources.mockReset();
-  });
-
   it("tells the agent to carry on with the version a save returns", async () => {
     const f = fakeContainer({ entries: [entry({ content: "# Úvod" })] });
     const tools = writingTools(context(f.container, "claude-code-plugin"));
@@ -252,23 +236,9 @@ describe("MCP writing tools", () => {
     ]);
   });
 
-  it("fetch_public_data notes what was downloaded", async () => {
-    const { f, tools } = setup();
-    findMissingPublicSources.mockResolvedValue(["weather", "budget"]);
-    fetchPublicSources.mockResolvedValue([
-      { source: "weather", label: "počasí", ok: true, created: 12 },
-      { source: "budget", label: "rozpočet", ok: false, error: "nedostupné" },
-    ]);
-    const result = await call(tools, "fetch_public_data", {
-      chronicleId: "e1",
-    });
-    expect(result.ok).toBe(true);
-    expect(fetchPublicSources.mock.calls[0][1]).toMatchObject({
-      municipalityId: "m1",
-      year: 2025,
-      sources: ["weather", "budget"],
-    });
-    expect(notes(f.messages())).toEqual(["Staženo: počasí"]);
+  it("has no tool that downloads public data", () => {
+    const { tools } = setup();
+    expect(tools.map((t) => t.name)).not.toContain("fetch_public_data");
   });
 
   it("does not write into a chronicle of another municipality", async () => {

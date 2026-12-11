@@ -166,3 +166,10 @@ describe("buildChronicleChatSystemPrompt", () => {
     );
   });
 });
+
+describe("CHRONICLE_WORKFLOW public data", () => {
+  it("does not send Claude Code to download public data", () => {
+    expect(CHRONICLE_WORKFLOW).not.toContain("fetch_public_data");
+    expect(CHRONICLE_WORKFLOW).toContain("they include the year's public data");
+  });
+});

@@ -1,4 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
+import { clearPublicDataCache } from "@/application/public-data/load-public-data";
 import { contentVersion } from "@/lib/content-version";
 import { NotFoundError } from "@/domain/errors";
 import { readingTools } from "../reading-tools";
@@ -11,7 +13,17 @@ import {
   knowledgeItem,
 } from "./fake-container";
 
+vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
+  fetchByTitle: vi.fn(),
+}));
+
 describe("MCP reading tools", () => {
+  beforeEach(() => {
+    vi.mocked(fetchByTitle).mockReset();
+    vi.mocked(fetchByTitle).mockResolvedValue(null);
+    clearPublicDataCache();
+  });
+
   it("lists the chronicles of the token's municipality only", async () => {
     const f = fakeContainer();
     const result = await call(
@@ -348,5 +360,55 @@ describe("MCP reading tools", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain("Dolní Lhota");
     expect(f.entries).toHaveLength(0);
+  });
+
+  it("reads the user's materials, then the website, then the year's public data", async () => {
+    vi.mocked(fetchByTitle).mockResolvedValue({
+      url: "https://cs.wikipedia.org/wiki/2025",
+      extract: `== Události ==
+=== Česko ===
+13. července – Tenistka vyhrála Wimbledon.
+== Narození ==`,
+    } as Awaited<ReturnType<typeof fetchByTitle>>);
+    const f = fakeContainer({
+      items: [
+        knowledgeItem({ id: "k-web", title: "Z webu", sourceType: "crawl" }),
+        knowledgeItem({ id: "k-up", title: "Zápis", sourceType: "upload" }),
+      ],
+    });
+    const result = await call(
+      readingTools(context(f.container)),
+      "read_materials",
+      { chronicleId: "e1" },
+    );
+    const text = result.text as string;
+    expect(text).toContain("Wimbledon");
+    expect(text).toContain("veřejná data");
+    expect(text.indexOf("Zápis")).toBeLessThan(text.indexOf("Z webu"));
+    expect(text.indexOf("Z webu")).toBeLessThan(text.indexOf("Wimbledon"));
+    expect(result.total).toBe(3);
+    // the fake municipality cannot read the weather; Wikipedia did not fail
+    expect(result.failedPublicSources).not.toContain(
+      "Události v ČR a ve světě (Wikipedie)",
+    );
+  });
+
+  it("names the public sources that failed on page 1 only", async () => {
+    vi.mocked(fetchByTitle).mockRejectedValue(new Error("down"));
+    const f = fakeContainer();
+    const first = await call(
+      readingTools(context(f.container)),
+      "read_materials",
+      { chronicleId: "e1" },
+    );
+    expect(first.failedPublicSources).toContain(
+      "Události v ČR a ve světě (Wikipedie)",
+    );
+    const second = await call(
+      readingTools(context(f.container)),
+      "read_materials",
+      { chronicleId: "e1", page: 2 },
+    );
+    expect(second.failedPublicSources).toBeUndefined();
   });
 });

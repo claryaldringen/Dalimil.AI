@@ -11,12 +11,6 @@ import {
   buildLegacyToolContext,
   buildSourcesDeps,
 } from "@/application/chronicle/tool-deps";
-import {
-  PUBLIC_SOURCES,
-  fetchPublicSources,
-  findMissingPublicSources,
-  type PublicSource,
-} from "@/application/use-cases/chronicle-sources";
 import { readPageText } from "@/application/chronicle/read-linked-page";
 import {
   KNOWLEDGE_CATEGORIES,
@@ -253,43 +247,6 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
         return page.ok
           ? { ...page, text: page.text.slice(0, PAGE_TEXT_LIMIT) }
           : page;
-      },
-    },
-    {
-      name: "fetch_public_data",
-      description:
-        "Downloads public data for the chronicle's municipality and year (world and national events, weather, elections, population, municipal budget, municipal announcements). Without sources downloads everything that is missing. Takes up to a few minutes.",
-      inputSchema: {
-        chronicleId,
-        sources: z.array(z.enum(PUBLIC_SOURCES)).optional(),
-      },
-      handler: async (input: {
-        chronicleId: string;
-        sources?: PublicSource[];
-      }) => {
-        const entry = await loadOwnChronicle(ctx, input.chronicleId);
-        const deps = buildSourcesDeps(c);
-        const toFetch = input.sources?.length
-          ? input.sources
-          : await findMissingPublicSources(
-              deps,
-              entry.municipalityId,
-              entry.year,
-            );
-        if (toFetch.length === 0) {
-          return { ok: true as const, results: [], note: "Nothing missing." };
-        }
-        const results = await fetchPublicSources(deps, {
-          municipalityId: entry.municipalityId,
-          year: entry.year,
-          userId: ctx.userId,
-          sources: toFetch,
-        });
-        const fetched = results.filter((r) => r.ok).map((r) => r.label);
-        if (fetched.length > 0) {
-          await note(entry.id, `Staženo: ${fetched.join(", ")}`);
-        }
-        return { ok: true as const, results };
       },
     },
     {

@@ -129,7 +129,6 @@ describe("buildMcpInstructions", () => {
   it("names the steps of the workflow with the tools", () => {
     for (const tool of [
       "open_chronicle",
-      "fetch_public_data",
       "read_materials",
       "save_template",
       "save_facts",

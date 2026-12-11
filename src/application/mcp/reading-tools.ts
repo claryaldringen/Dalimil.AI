@@ -1,10 +1,16 @@
 import { z } from "zod";
+import { NotFoundError } from "@/domain/errors";
 import { createChronicle } from "@/application/use-cases/create-chronicle";
 import { loadChronicleConversation } from "@/application/use-cases/run-chronicle-chat";
 import {
   loadYearMaterials,
+  loadYearWebsite,
   paginateMaterials,
 } from "@/application/chronicle/materials";
+import {
+  loadPublicData,
+  publicDataAsItems,
+} from "@/application/public-data/load-public-data";
 import { describeTemplate } from "@/application/chronicle/template";
 import { conversationAsText } from "@/application/chat/external-conversation";
 import { createReadUploadTool } from "@/application/chat/read-upload-tool";
@@ -215,7 +221,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "read_materials",
       description:
-        "Reads all materials of the chronicle's municipality for its year (items from ±2 years and undated ones), page by page. Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
+        "Reads everything the chronicle can use for its year, page by page: what the user gave, the municipality's website and the year's public data (events, weather, elections, population, budget, municipal announcements; nothing is saved). Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
       inputSchema: {
         chronicleId,
         page: z.number().int().min(1).optional().describe("1-based, default 1"),
@@ -228,13 +234,25 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         page?: number;
       }) => {
         const entry = await loadOwnChronicle(ctx, chronicleId);
-        const items = await loadYearMaterials(
-          c,
+        const municipality = await c.municipalityRepository.findById(
           entry.municipalityId,
-          entry.year,
         );
+        if (!municipality) {
+          throw new NotFoundError("Municipality", entry.municipalityId);
+        }
+        const [materials, website, publicData] = await Promise.all([
+          loadYearMaterials(c, entry.municipalityId, entry.year),
+          loadYearWebsite(c, entry.municipalityId, entry.year),
+          loadPublicData(c, { municipality, year: entry.year }),
+        ]);
+        const items = [
+          ...materials,
+          ...website,
+          ...publicDataAsItems(publicData),
+        ];
         const result = paginateMaterials(items, page);
         if (page !== 1) return result;
+        const failedPublicSources = publicData.failed.map((f) => f.label);
         const completed = (
           await c.uploadRepository.findByMunicipality(entry.municipalityId)
         )
@@ -256,6 +274,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
         const notListed = completed.length - uploads.length;
         return {
           ...result,
+          ...(failedPublicSources.length > 0 && { failedPublicSources }),
           uploads,
           ...(notListed > 0 && { uploadsNotListed: notListed }),
         };
