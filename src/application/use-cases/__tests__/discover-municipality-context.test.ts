@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Municipality } from "@/domain/entities";
 import type { MunicipalityContext } from "@/domain/value-objects/municipality-context";
 
@@ -66,10 +66,16 @@ function fakes() {
 describe("discoverMunicipalityContext", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The use case logs the codes and the station it set.
+    vi.spyOn(console, "log").mockImplementation(() => {});
     lookupMunicipalityCode.mockResolvedValue({
       cisObce: "596612",
       nutsOkres: "CZ0635",
     });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("creates no knowledge item from the discovered context", async () => {

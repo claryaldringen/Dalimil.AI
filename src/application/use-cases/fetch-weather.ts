@@ -213,7 +213,7 @@ async function readWeatherMonths(
 
     readings.push({
       source: "weather",
-      title: `Počasí ${MONTH_NAMES[month - 1]} ${year} — ${municipality.name}`,
+      title: `Počasí ${MONTH_NAMES[month - 1]} ${year} – ${municipality.name}`,
       content: parts.join(" "),
       type: "weather",
       category: "pocasi",

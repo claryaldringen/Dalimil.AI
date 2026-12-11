@@ -112,7 +112,7 @@ describe("readWeather", () => {
     expect(entries).toHaveLength(2);
     expect(entries[0]).toMatchObject({
       source: "weather",
-      title: "Počasí leden 2024 — Kaliště",
+      title: "Počasí leden 2024 – Kaliště",
       type: "weather",
       category: "pocasi",
       tags: ["pocasi", "leden", "2024"],
@@ -254,6 +254,11 @@ describe("readWeather", () => {
 });
 
 describe("readElectionResults", () => {
+  beforeEach(() => {
+    // The year's senate election is skipped with a log line.
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
   it("returns the results of the elections held in the year, without saving", async () => {
     vi.mocked(fetchMunicipalElectionResults).mockResolvedValue({
       municipalityCode: "123456",
@@ -273,13 +278,12 @@ describe("readElectionResults", () => {
       { municipalitySourceRepository: repository as never },
       municipality,
       2022,
-      ["municipal"],
     );
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       source: "elections",
-      title: "Volby do zastupitelstev obcí 2022 — Kaliště",
+      title: "Volby do zastupitelstev obcí 2022 – Kaliště",
       type: "statistic",
       category: "volby",
       tags: ["volby", "komunal"],
@@ -290,7 +294,6 @@ describe("readElectionResults", () => {
   });
 
   it("throws when every election download failed", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(fetchMunicipalElectionResults).mockRejectedValue(
       new Error("503"),
     );
@@ -299,7 +302,6 @@ describe("readElectionResults", () => {
         { municipalitySourceRepository: untouchedRepository() as never },
         municipality,
         2022,
-        ["municipal"],
       ),
     ).rejects.toThrow("ČSÚ teď nevrací výsledky voleb");
   });
@@ -319,8 +321,8 @@ describe("readElectionResults", () => {
     const entries = await readElectionResults(
       { municipalitySourceRepository: untouchedRepository() as never },
       municipality,
-      2022,
-      ["municipal", "regional"],
+      // Municipal and parliamentary elections (and the skipped senate).
+      2010,
     );
     expect(fetchDistrictElectionResults).toHaveBeenCalled();
     expect(entries).toHaveLength(1);
@@ -336,20 +338,17 @@ describe("readElectionResults", () => {
         { municipalitySourceRepository: untouchedRepository() as never },
         municipality,
         2022,
-        ["municipal"],
       ),
     ).resolves.toEqual([]);
   });
 
   it("returns nothing, not an error, when the elections have no results", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(fetchMunicipalElectionResults).mockResolvedValue(null);
     await expect(
       readElectionResults(
         { municipalitySourceRepository: untouchedRepository() as never },
         municipality,
         2022,
-        ["municipal"],
       ),
     ).resolves.toEqual([]);
   });

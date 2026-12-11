@@ -24,7 +24,7 @@ function formatElectionContent(
 ): string {
   const lines: string[] = [];
 
-  lines.push(`${electionType.label} ${year} — ${municipalityName}`);
+  lines.push(`${electionType.label} ${year} – ${municipalityName}`);
   lines.push("");
 
   // Turnout
@@ -39,7 +39,7 @@ function formatElectionContent(
   result.parties.forEach((party, index) => {
     const pct = party.percentage.toFixed(2).replace(".", ",");
     lines.push(
-      `${index + 1}. ${party.partyName} — ${party.votes} hlasů (${pct} %)`,
+      `${index + 1}. ${party.partyName} – ${party.votes} hlasů (${pct} %)`,
     );
 
     // Preference votes for candidates of this party
@@ -64,12 +64,6 @@ function formatElectionContent(
 /** Whether Czech voters went to the polls in the year. */
 export function hasElectionsIn(year: number): boolean {
   return ELECTION_TYPES.some((et) => et.years.includes(year));
-}
-
-function electionTypesOf(year: number, electionTypeIds?: string[]) {
-  return electionTypeIds && electionTypeIds.length > 0
-    ? ELECTION_TYPES.filter((et) => electionTypeIds.includes(et.id))
-    : ELECTION_TYPES.filter((et) => et.years.includes(year));
 }
 
 /** Reads the municipality's results of the given election types. */
@@ -136,7 +130,7 @@ async function readElectionTypes(
 
     readings.push({
       source: "elections",
-      title: `${electionType.label} ${year} — ${municipality.name}`,
+      title: `${electionType.label} ${year} – ${municipality.name}`,
       content: formatElectionContent(
         electionType,
         year,
@@ -155,22 +149,20 @@ async function readElectionTypes(
 }
 
 /**
- * The municipality's results of the elections held in the year (or of the
- * given election types); none without its ČSÚ codes. Throws when nothing came
- * back because every download failed.
+ * The municipality's results of the elections held in the year; none without
+ * its ČSÚ codes. Throws when nothing came back because every download failed.
  */
 export async function readElectionResults(
   _deps: { municipalitySourceRepository: MunicipalitySourceRepository },
   municipality: Municipality,
   year: number,
-  electionTypeIds?: string[],
 ): Promise<PublicDataEntry[]> {
   const errors: string[] = [];
   const tally = { answered: 0 };
   const readings = await readElectionTypes(
     municipality,
     year,
-    electionTypesOf(year, electionTypeIds),
+    ELECTION_TYPES.filter((et) => et.years.includes(year)),
     errors,
     tally,
   );
