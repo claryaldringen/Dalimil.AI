@@ -108,7 +108,18 @@ function brokenAnswer(text: string): Response {
 }
 
 /** What the chat endpoint answers, one per request. */
-let chatAnswers: (() => Response | Promise<Response>)[] = [];
+let chatAnswers: ((signal?: AbortSignal) => Response | Promise<Response>)[] =
+  [];
+/** What the stop endpoint says it did. */
+let stopOutcome = "turn";
+
+/** The message is on its way: no answer has started until it is aborted. */
+const onItsWay = (signal?: AbortSignal) =>
+  new Promise<Response>((_, reject) =>
+    signal?.addEventListener("abort", () =>
+      reject(new DOMException("Aborted", "AbortError")),
+    ),
+  );
 
 const chatPosts = () =>
   vi.mocked(fetch).mock.calls.filter(([url]) => url === API);
@@ -145,14 +156,16 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   sessionStorage.clear();
   chatAnswers = [];
+  stopOutcome = "turn";
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       if (url === API) {
         const next = chatAnswers.shift();
         if (!next) throw new Error("unexpected chat request");
-        return next();
+        return next(init?.signal ?? undefined);
       }
+      if (url === `${API}/stop`) return Response.json({ stopped: stopOutcome });
       return Response.json({ uploads: [] });
     }),
   );
@@ -467,6 +480,145 @@ describe("ChatPanel's Stop for a turn it only waits for", () => {
     expect(await screen.findByText("Zápis jsem přečetl.")).toBeTruthy();
     expect(postedText(1)).toContain('"uploadId":"up1"');
     expect(postedText(1)).toContain("Tady je zápis.");
+  });
+});
+
+describe("ChatPanel's Stop, without making the user wait", () => {
+  it("shows the stopped turn's end soon after Stop", async () => {
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValue({ messages: [question], turnRunning: false });
+    renderPanel([question], reload, { turnRunning: true });
+
+    const stop = screen.getByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    expect(screen.getByText("Dalimil se zastavuje…")).toBeTruthy();
+
+    // Checked soon, not only after the usual interval.
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.queryByText("Dalimil se zastavuje…")).toBeNull();
+    expect(chatPosts()).toHaveLength(0);
+  });
+
+  it("puts the message back at once when another message's turn runs", async () => {
+    // Another tab's turn runs, so this message's turn has not begun: the
+    // Stop is only noted, and the message would be refused.
+    stopOutcome = "other-turn";
+    chatAnswers = [onItsWay];
+    const reload = vi
+      .fn<Reload>()
+      .mockResolvedValue({ messages: [question, reply], turnRunning: true });
+    renderPanel([question, reply], reload);
+
+    const box = screen.getByLabelText("Zpráva pro Dalimila");
+    fireEvent.change(box, { target: { value: "Doplň i výročí." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    const stop = await screen.findByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    expect(String(stopPosts()[0][1]?.body)).toContain("messageId");
+    await act(() => vi.advanceTimersByTimeAsync(50));
+
+    expect((box as HTMLTextAreaElement).value).toBe("Doplň i výročí.");
+    expect(screen.queryByText("Dalimil se zastavuje…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Odeslat" })).toBeTruthy();
+    // Not shown as sent, and nothing to wait for.
+    const sent = screen
+      .queryAllByText("Doplň i výročí.")
+      .filter((el) => el.tagName !== "TEXTAREA");
+    expect(sent).toHaveLength(0);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("waits for a message whose turn begins stopped", async () => {
+    // Nothing runs yet: the message's turn begins stopped and keeps it.
+    stopOutcome = "early";
+    chatAnswers = [onItsWay];
+    // The server stores the message sent, marked stopped.
+    const reload = vi.fn<Reload>().mockImplementation(async () => {
+      const body = JSON.parse(String(chatPosts()[0][1]?.body));
+      const sent = { ...body.message, metadata: { stopped: true } };
+      return { messages: [question, reply, sent], turnRunning: false };
+    });
+    renderPanel([question, reply], reload);
+
+    const box = screen.getByLabelText("Zpráva pro Dalimila");
+    fireEvent.change(box, { target: { value: "Doplň i výročí." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    const stop = await screen.findByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    expect(screen.getByText("Dalimil se zastavuje…")).toBeTruthy();
+
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.queryByText("Dalimil se zastavuje…")).toBeNull();
+    expect((box as HTMLTextAreaElement).value).toBe("");
+    expect(chatPosts()).toHaveLength(1);
+  });
+});
+
+describe("ChatPanel when the conversation cannot be loaded", () => {
+  it("gives up waiting after a few failed loads and offers Zkusit znovu", async () => {
+    const reload = vi.fn<Reload>().mockResolvedValue(null);
+    renderPanel([question], reload, { turnRunning: true });
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 5));
+    expect(reload).toHaveBeenCalledTimes(5);
+    expect(screen.queryByText(WAITING)).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Zkontrolujte připojení",
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 3));
+    expect(reload).toHaveBeenCalledTimes(5);
+
+    // Still nothing to load: the error stays, nothing is asked again.
+    const retry = screen.getByRole("button", { name: "Zkusit znovu" });
+    await act(async () => retry.click());
+    expect(screen.getByRole("button", { name: "Zkusit znovu" })).toBeTruthy();
+    expect(chatPosts()).toHaveLength(0);
+
+    // Loaded at last: the turn's reply.
+    reload.mockResolvedValue({
+      messages: [question, reply],
+      turnRunning: false,
+    });
+    await act(async () =>
+      screen.getByRole("button", { name: "Zkusit znovu" }).click(),
+    );
+    expect(screen.getByText("Úvod jsem přepsal.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(chatPosts()).toHaveLength(0);
+  });
+
+  it("keeps the user's Stop over a wait it gave up", async () => {
+    const reload = vi.fn<Reload>().mockResolvedValue(null);
+    renderPanel([question], reload, { turnRunning: true });
+    const stop = screen.getByRole("button", { name: "Zastavit" });
+    await act(async () => stop.click());
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 5));
+    expect(screen.getByRole("button", { name: "Zkusit znovu" })).toBeTruthy();
+
+    // The stopped turn stored no reply: it is not asked again.
+    reload.mockResolvedValue({ messages: [question], turnRunning: false });
+    await act(async () =>
+      screen.getByRole("button", { name: "Zkusit znovu" }).click(),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(chatPosts()).toHaveLength(0);
+  });
+
+  it("stops checking after a server error when the conversation cannot be loaded", async () => {
+    chatAnswers = [() => new Response("Bad gateway", { status: 502 })];
+    const reload = vi.fn<Reload>().mockResolvedValue(null);
+    renderPanel([question], reload, { onConversationMoved: vi.fn() });
+    await screen.findByRole("button", { name: "Zkusit znovu" });
+
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 8));
+    expect(reload).toHaveBeenCalledTimes(5);
   });
 });
 

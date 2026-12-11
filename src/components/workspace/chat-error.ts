@@ -3,6 +3,10 @@ import { TURN_RUNNING_CODE } from "@/lib/turn-running";
 export const CHAT_ERROR_FALLBACK =
   "Odpověď se nepodařilo dokončit. Zkontrolujte připojení a zkuste to znovu.";
 
+/** The page waited for Dalimil's answer but could not load it. */
+export const CHAT_LOAD_FAILED =
+  "Dalimilovu odpověď se nepodařilo načíst. Zkontrolujte připojení a zkuste to znovu.";
+
 /**
  * Text for a failed chat turn. The transport passes the server's JSON body
  * (`{ error }`) as the message; a broken stream carries Dalimil's apology.

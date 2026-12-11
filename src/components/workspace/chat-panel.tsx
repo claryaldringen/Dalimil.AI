@@ -56,7 +56,8 @@ import {
   replyStoppedAfterStep,
   shouldSendAutomatically,
 } from "@/lib/chat-continuation";
-import { chatErrorText, turnMayRunOn } from "./chat-error";
+import type { StopOutcome } from "@/lib/turn-running";
+import { CHAT_LOAD_FAILED, chatErrorText, turnMayRunOn } from "./chat-error";
 import { ChoiceCard } from "./choice-card";
 import { ActivityTrail } from "./activity-trail";
 import {
@@ -171,6 +172,13 @@ export interface LoadedConversation {
 
 /** How often a page opened mid-turn asks whether the turn has ended. */
 export const TURN_POLL_MS = 3000;
+/** A stopped turn winds down in a moment: the first ask comes this soon. */
+export const STOPPED_TURN_CHECK_MS = 300;
+/**
+ * Loads of the conversation that may fail in a row (offline, signed out)
+ * before the page stops asking and offers "Zkusit znovu".
+ */
+export const MAX_FAILED_LOADS = 5;
 
 /** A file attached to the message being written, not sent yet. */
 interface PendingFile {
@@ -578,6 +586,15 @@ export function ChatPanel({
   const [waitingForTurn, setWaitingForTurn] = useState(turnRunning);
   /** The user stopped the turn waited for: show what it stored, no more. */
   const [stopping, setStopping] = useState(false);
+  /**
+   * The page gave up waiting: the conversation could not be loaded (offline,
+   * signed out). Shown with "Zkusit znovu" while the conversation stays as
+   * it was then (`messages`); `stopped` keeps the user's Stop for the retry.
+   */
+  const [lostTurn, setLostTurn] = useState<{
+    messages: UIMessage[];
+    stopped: boolean;
+  } | null>(null);
   /** What running tools go through, by tool call (data-activity). */
   const [liveActivity, setLiveActivity] = useState<
     Record<string, ActivityItem[]>
@@ -698,18 +715,48 @@ export function ChatPanel({
     latest.current = { messages, busy, stopping };
   });
 
+  // A message the server will not answer goes back into the box: its text
+  // before anything typed since, its files among the attached ones.
+  const putBack = useCallback((message: UIMessage) => {
+    const text = messageText(message);
+    if (text) {
+      setInput((typed) => [text, typed.trim()].filter(Boolean).join("\n\n"));
+    }
+    const files = attachmentsOf(message);
+    for (const f of files) awaiting.current.delete(f.uploadId);
+    if (files.length === 0) return;
+    setPending((prev) => [
+      ...files
+        .filter((f) => !prev.some((p) => p.uploadId === f.uploadId))
+        .map(
+          (f): PendingFile => ({
+            localId: crypto.randomUUID(),
+            fileName: f.fileName,
+            mimeType: f.mimeType,
+            fileSize: f.fileSize,
+            uploadId: f.uploadId,
+            state: "uploaded",
+            error: null,
+          }),
+        ),
+      ...prev,
+    ]);
+  }, []);
+
   // A turn that ran on on the server has ended: follow the conversation
   // where the turn moved it, or show what it stored – with the user's last
   // message sent again after it when the turn did not store it (refused
   // with 409, or lost on the way), and asked again when no reply was stored.
-  // A turn the user stopped is not asked again, and a message it refused
-  // goes back into the box.
+  // A turn the user stopped (`stopped`, by default whether the page is
+  // stopping) is not asked again, and a message it refused goes back into
+  // the box.
   const settleTurn = useCallback(
-    (loaded: LoadedConversation) => {
+    (loaded: LoadedConversation, stopped = latest.current.stopping) => {
       clearError();
       setWaitingForTurn(false);
       setStopping(false);
-      const { messages: current, stopping: stopped } = latest.current;
+      setLostTurn(null);
+      const current = latest.current.messages;
       const move = loaded.movedTo;
       if (move && current.some((m) => m.id === move.messageId)) {
         callbacks.current.onConversationMoved?.(move.entryId);
@@ -723,40 +770,14 @@ export function ChatPanel({
       callbacks.current.onTurnSettled?.();
       if (stopped) {
         setMessages(loaded.messages);
-        const text = unsent ? messageText(unsent) : "";
-        if (text) {
-          setInput((typed) =>
-            [text, typed.trim()].filter(Boolean).join("\n\n"),
-          );
-        }
-        // Its files go back among the attached ones, not sent yet.
-        const files = unsent ? attachmentsOf(unsent) : [];
-        for (const f of files) awaiting.current.delete(f.uploadId);
-        if (files.length > 0) {
-          setPending((prev) => [
-            ...files
-              .filter((f) => !prev.some((p) => p.uploadId === f.uploadId))
-              .map(
-                (f): PendingFile => ({
-                  localId: crypto.randomUUID(),
-                  fileName: f.fileName,
-                  mimeType: f.mimeType,
-                  fileSize: f.fileSize,
-                  uploadId: f.uploadId,
-                  state: "uploaded",
-                  error: null,
-                }),
-              ),
-            ...prev,
-          ]);
-        }
+        if (unsent) putBack(unsent);
         return;
       }
       const next = unsent ? [...loaded.messages, unsent] : loaded.messages;
       setMessages(next);
       if (replyBrokeOff(next)) void regenerate();
     },
-    [clearError, setMessages, regenerate],
+    [clearError, setMessages, regenerate, putBack],
   );
 
   // An empty conversation starts with Dalimil speaking first; so does one
@@ -790,37 +811,68 @@ export function ChatPanel({
     waitingForTurn,
   ]);
 
-  // Waiting for a turn that runs on the server: settle it once it ends.
-  // Asked again while offline, so a dropped connection settles once back.
+  // Waiting for a turn that runs on the server: settle it once it ends –
+  // a stopped one is asked about soon, it winds down in a moment. Asked
+  // again while offline, so a dropped connection settles once back; after
+  // `MAX_FAILED_LOADS` failed loads in a row the page stops asking and
+  // offers "Zkusit znovu".
   useEffect(() => {
     if (!waitingForTurn || !reloadMessages) return;
-    let stopped = false;
-    const timer = setInterval(async () => {
+    let done = false;
+    let failed = 0;
+    const check = async () => {
       const next = await reloadMessages().catch(() => null);
-      if (stopped || !next || next.turnRunning) return;
-      stopped = true;
-      clearInterval(timer);
+      if (done) return;
+      if (!next) {
+        failed += 1;
+        if (failed < MAX_FAILED_LOADS) return;
+        finish();
+        setWaitingForTurn(false);
+        setStopping(false);
+        setLostTurn({ messages: latest.current.messages, stopped: stopping });
+        return;
+      }
+      failed = 0;
+      if (next.turnRunning) return;
+      finish();
       settleTurn(next);
-    }, TURN_POLL_MS);
-    return () => {
-      stopped = true;
+    };
+    const soon = stopping
+      ? setTimeout(check, STOPPED_TURN_CHECK_MS)
+      : undefined;
+    const timer = setInterval(check, TURN_POLL_MS);
+    const finish = () => {
+      done = true;
+      clearTimeout(soon);
       clearInterval(timer);
     };
-  }, [waitingForTurn, reloadMessages, settleTurn]);
+    return finish;
+  }, [waitingForTurn, stopping, reloadMessages, settleTurn]);
 
   // After a server error (shown, not waited for) the turn may still have
   // moved the conversation – a chronicle founded before the error: once the
   // turn has ended, follow it there without waiting for "Zkusit znovu".
-  // Only pages whose conversation can move (`onConversationMoved`) ask.
+  // Only pages whose conversation can move (`onConversationMoved`) ask, and
+  // not after `MAX_FAILED_LOADS` failed loads in a row.
   const serverError =
     error && !waitingForTurn && !turnMayRunOn(error) ? error : null;
   useEffect(() => {
     if (!serverError || !reloadMessages) return;
     if (!callbacks.current.onConversationMoved) return;
     let stopped = false;
+    let failed = 0;
     const timer = setInterval(async () => {
       const loaded = await reloadMessages().catch(() => null);
-      if (stopped || !loaded || loaded.turnRunning) return;
+      if (stopped) return;
+      if (!loaded) {
+        failed += 1;
+        if (failed < MAX_FAILED_LOADS) return;
+        stopped = true;
+        clearInterval(timer);
+        return;
+      }
+      failed = 0;
+      if (loaded.turnRunning) return;
       stopped = true;
       clearInterval(timer);
       const move = loaded.movedTo;
@@ -838,14 +890,34 @@ export function ChatPanel({
     };
   }, [serverError, reloadMessages, clearError]);
 
+  // The wait the page gave up, until the conversation changes (a new turn).
+  const lostWait = lostTurn?.messages === messages ? lostTurn : null;
+  const errorText = lostWait
+    ? CHAT_LOAD_FAILED
+    : error
+      ? chatErrorText(error)
+      : null;
+
   // After a failed turn: an answer the server has not taken yet (an approval
   // or the browser's location) is sent again as it is. Otherwise the failed
   // turn may have run on and stored its reply: show it, wait for it while it
   // runs, follow it where it moved the conversation, and ask again only when
   // no reply was stored – or, after a server error, when the stored reply
-  // got no further than the one cut off here.
+  // got no further than the one cut off here. After a wait the page gave up
+  // the turn ran on the server: load it again, nothing is asked again.
   const retry = async () => {
     stickToBottom.current = true;
+    if (lostWait) {
+      const loaded = await reloadMessages?.().catch(() => null);
+      // Still not loaded: the error stays.
+      if (!loaded) return;
+      setLostTurn(null);
+      if (loaded.turnRunning) {
+        setStopping(lostWait.stopped);
+        setWaitingForTurn(true);
+      } else settleTurn(loaded, lostWait.stopped);
+      return;
+    }
     if (shouldSendAutomatically(messages, answeredInBrowser)) {
       void sendMessage();
       return;
@@ -896,21 +968,37 @@ export function ChatPanel({
   // message sent, and its turn then begins stopped. A page that only waits
   // for the turn names none: it stops whatever turn runs. Then the page
   // waits until the stopped turn has wound down and shows what it stored
-  // (or follows it where it moved the conversation).
+  // (or follows it where it moved the conversation). When another message's
+  // turn runs (another tab), the user's message only gets refused: it goes
+  // back into the box at once, and that turn goes on.
   const stopTurn = () => {
-    const sent = messages.at(-1)?.id;
-    const init: RequestInit =
-      status === "submitted" && sent
-        ? { method: "POST", body: JSON.stringify({ messageId: sent }) }
-        : { method: "POST" };
-    void fetch(`${api}/stop`, init).catch(() => {
-      // Offline: the turn just runs to its end.
-    });
+    const sent = status === "submitted" ? messages.at(-1) : undefined;
+    const init: RequestInit = sent
+      ? { method: "POST", body: JSON.stringify({ messageId: sent.id }) }
+      : { method: "POST" };
+    const outcome = fetch(`${api}/stop`, init)
+      .then(async (res) =>
+        res.ok
+          ? ((await res.json()) as { stopped?: StopOutcome }).stopped
+          : undefined,
+      )
+      .catch(() => {
+        // Offline: the turn just runs to its end.
+        return undefined;
+      });
     if (streaming) void stop();
-    if (reloadMessages) {
-      setStopping(true);
-      setWaitingForTurn(true);
-    }
+    if (!reloadMessages) return;
+    setStopping(true);
+    setWaitingForTurn(true);
+    if (sent?.role !== "user") return;
+    void outcome.then((stopped) => {
+      if (stopped !== "other-turn") return;
+      clearError();
+      setWaitingForTurn(false);
+      setStopping(false);
+      setMessages((current) => current.filter((m) => m.id !== sent.id));
+      putBack(sent);
+    });
   };
 
   // Waiting for something outside the chat (e.g. the website being read):
@@ -1234,12 +1322,12 @@ export function ChatPanel({
             </div>
           )}
 
-          {error && !busy && (
+          {errorText && !busy && (
             <div
               role="alert"
               className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
             >
-              <span>{chatErrorText(error)}</span>
+              <span>{errorText}</span>
               <Button
                 size="sm"
                 variant="outline"
