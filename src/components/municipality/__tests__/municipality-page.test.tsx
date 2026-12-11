@@ -131,23 +131,6 @@ describe("municipality page", () => {
 
   it("shows the public sources and the website reading as a status", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/public-data")) {
-        return Response.json({
-          sources: [
-            {
-              source: "budget",
-              label: "Rozpočet obce (Monitor státní pokladny)",
-              applies: false,
-              reason: "chybí IČO obce",
-            },
-            {
-              source: "weather",
-              label: "Počasí (ČHMÚ)",
-              applies: true,
-            },
-          ],
-        });
-      }
       if (url.endsWith("/crawl")) {
         return Response.json({
           websiteUrl: "https://www.testovaci-obec.cz",
@@ -165,12 +148,18 @@ describe("municipality page", () => {
     });
     await renderPage();
 
-    const list = await screen.findByRole("list", {
+    // Computed on the server with the page, so a refresh after saving a
+    // code shows the new state.
+    const list = screen.getByRole("list", {
       name: "Veřejná data pro psaní",
     });
+    expect(screen.getByText(/Za rok 2024\./)).toBeInTheDocument();
+    expect(
+      within(list).getByText("Rozpočet obce (Monitor státní pokladny)"),
+    ).toBeInTheDocument();
     expect(
       within(list).getByText(
-        "Rozpočet obce (Monitor státní pokladny) – chybí IČO obce",
+        "Hlášení obce (Munipolis) – obec nemá profil na Munipolis",
       ),
     ).toBeInTheDocument();
     expect(within(list).getByText("Počasí (ČHMÚ)")).toBeInTheDocument();
@@ -180,10 +169,8 @@ describe("municipality page", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      fetchMock.mock.calls.some(
-        ([url]) => url === "/api/municipalities/m1/public-data?year=2024",
-      ),
-    ).toBe(true);
+      fetchMock.mock.calls.some(([url]) => url.includes("/public-data")),
+    ).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Načíst znovu" }));
     await waitFor(() =>

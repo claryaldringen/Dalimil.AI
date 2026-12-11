@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Container } from "@/container";
 
 const startWebsiteCrawl = vi.hoisted(() => vi.fn(async () => {}));
@@ -61,11 +61,15 @@ function setup(opts: {
     },
     { pollMs: 5, limitMs: 60 },
   );
-  const run = () =>
-    readWebsite.execute!(
+  // Fake timers: the polls and the limit pass at once, also under load.
+  const run = async () => {
+    const pending = readWebsite.execute!(
       {},
       { toolCallId: "t1", messages: [] },
     ) as unknown as Promise<Record<string, unknown>>;
+    await vi.runAllTimersAsync();
+    return pending;
+  };
   return { run, container, written, schedule };
 }
 
@@ -77,7 +81,12 @@ const page = (n: number, title: string | null = `Stránka ${n}`): Page => ({
 
 describe("readWebsite", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     startWebsiteCrawl.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("reads the website and reports its pages", async () => {

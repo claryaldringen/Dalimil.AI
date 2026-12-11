@@ -250,10 +250,20 @@ describe("buildReviewMessages", () => {
     expect(task()).toContain("Do not check every claim against the materials.");
   });
 
-  it("treats what the user told as true", () => {
+  it("treats what the user told as true, by each item's origin", () => {
     expect(task()).toContain(
-      `Materials marked "${ORIGIN_LABELS.manual}" or "${ORIGIN_LABELS.question}" are what the user told: true by definition. Never change a passage that says what they say.`,
+      `An item whose origin is "${ORIGIN_LABELS.manual}" or "${ORIGIN_LABELS.question}" is what the user told: true by definition. Never change a passage that says what such an item says.`,
     );
+    // The origin is the last field of the item's first line.
+    expect(task()).toContain(
+      "An item's origin is the last field of its first line (`[id] date | type | category | origin`).",
+    );
+    // The block heading is not such a mark: the block also holds files,
+    // Claude Code documents and facts from the internet.
+    expect(task()).toContain(
+      "The heading OD UŽIVATELE does not make an item the user's words",
+    );
+    expect(task()).not.toContain('Materials marked "od uživatele"');
   });
 
   it("names a source by what it is, never as materials", () => {

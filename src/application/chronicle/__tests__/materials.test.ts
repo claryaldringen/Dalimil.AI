@@ -184,7 +184,7 @@ describe("formatMaterialItem", () => {
       item({
         id: "k-abc",
         title: "Pouť",
-        content: "Pouť se konala na návsi.",
+        content: "Konala se na návsi.",
         date: new Date("2025-07-12T00:00:00"),
         type: "event",
         category: "kultura",
@@ -192,7 +192,24 @@ describe("formatMaterialItem", () => {
       }),
     );
     expect(text).toBe(
-      "[k-abc] 2025-07-12 | event | kultura | nahraný soubor\nPouť\nPouť se konala na návsi.",
+      "[k-abc] 2025-07-12 | event | kultura | nahraný soubor\nPouť\nKonala se na návsi.",
+    );
+  });
+
+  it("prints the content only when it starts with the title", () => {
+    // A Wikipedia event's title is the start of its text.
+    const event = "Tenistka Barbora Krejčíková vyhrála Wimbledon.";
+    expect(
+      formatMaterialItem(
+        item({ id: "k1", title: event.slice(0, 20), content: event }),
+      ),
+    ).toBe(`[k1] bez data | event | kultura | nahraný soubor\n${event}`);
+    expect(
+      formatMaterialItem(
+        item({ id: "k2", title: "Pouť", content: "Pouť se konala na návsi." }),
+      ),
+    ).toBe(
+      "[k2] bez data | event | kultura | nahraný soubor\nPouť se konala na návsi.",
     );
   });
 

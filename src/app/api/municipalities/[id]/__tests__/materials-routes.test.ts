@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 
 let memberOf = ["m1"];
-let municipalityExists = true;
 let readDocuments: unknown[] = [];
 const startWebsiteCrawl = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -82,10 +81,10 @@ vi.mock("@/container", () => ({
       isMember: async (_u: string, m: string) => memberOf.includes(m),
     },
     municipalityRepository: {
-      findById: async () =>
-        municipalityExists
-          ? { id: "m1", websiteUrl: "https://www.testovaci-obec.cz" }
-          : null,
+      findById: async () => ({
+        id: "m1",
+        websiteUrl: "https://www.testovaci-obec.cz",
+      }),
     },
     knowledgeItemRepository: repo,
     uploadRepository: uploads,
@@ -112,7 +111,6 @@ const itemsRoute = await import("../knowledge-items/route");
 const itemRoute = await import("../knowledge-items/[itemId]/route");
 const uploadsRoute = await import("../uploads/route");
 const uploadRoute = await import("../uploads/[uploadId]/route");
-const publicRoute = await import("../public-data/route");
 const crawlRoute = await import("../crawl/route");
 
 const req = (url: string, init?: RequestInit) =>
@@ -124,7 +122,6 @@ const ctx = <T extends object>(p: T) => ({
 describe("/api/municipalities/[id] materials", () => {
   beforeEach(() => {
     memberOf = ["m1"];
-    municipalityExists = true;
     readDocuments = [];
     vi.clearAllMocks();
   });
@@ -144,44 +141,15 @@ describe("/api/municipalities/[id] materials", () => {
       itemRoute.DELETE(req("/x"), ctx({ itemId: "k1" })),
       uploadsRoute.GET(req("/x"), ctx({})),
       uploadRoute.DELETE(req("/x"), ctx({ uploadId: "up1" })),
-      publicRoute.GET(req("/x?year=2024"), ctx({})),
       crawlRoute.GET(req("/x"), ctx({})),
       crawlRoute.POST(req("/x", { method: "POST" }), ctx({})),
     ]);
-    expect(responses.map((r) => r.status)).toEqual(Array(9).fill(404));
+    expect(responses.map((r) => r.status)).toEqual(Array(8).fill(404));
     expect(repo.update).not.toHaveBeenCalled();
     expect(repo.delete).not.toHaveBeenCalled();
     expect(repo.deleteMany).not.toHaveBeenCalled();
     expect(uploads.delete).not.toHaveBeenCalled();
     expect(startWebsiteCrawl).not.toHaveBeenCalled();
-  });
-
-  it("says which public sources apply, with the reason when one does not", async () => {
-    const res = await publicRoute.GET(req("/x?year=2024"), ctx({}));
-    expect(res.status).toBe(200);
-    const { sources } = (await res.json()) as {
-      sources: { source: string; applies: boolean; reason?: string }[];
-    };
-    expect(sources).toContainEqual(
-      expect.objectContaining({
-        source: "budget",
-        label: "Rozpočet obce (Monitor státní pokladny)",
-        applies: false,
-        reason: "chybí IČO obce",
-      }),
-    );
-    expect(sources).toContainEqual(
-      expect.objectContaining({ source: "wikipedia", applies: true }),
-    );
-  });
-
-  it("refuses an invalid year", async () => {
-    const res = await publicRoute.GET(req("/x?year=1800"), ctx({}));
-    expect(res.status).toBe(400);
-  });
-
-  it("has no download any more (POST answers 405)", () => {
-    expect((publicRoute as Record<string, unknown>).POST).toBeUndefined();
   });
 
   it("counts each website document once", async () => {
@@ -222,12 +190,6 @@ describe("/api/municipalities/[id] materials", () => {
     ];
     const res = await crawlRoute.GET(req("/x"), ctx({}));
     expect(await res.json()).toMatchObject({ documents: 2 });
-  });
-
-  it("answers 404 for public data of a missing municipality", async () => {
-    municipalityExists = false;
-    const res = await publicRoute.GET(req("/x?year=2024"), ctx({}));
-    expect(res.status).toBe(404);
   });
 
   it("offers only the material origins", async () => {

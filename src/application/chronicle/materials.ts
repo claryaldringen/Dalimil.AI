@@ -123,7 +123,10 @@ export function formatMaterialItem(
   if (content.length > maxChars) {
     content = `${content.slice(0, maxChars)}… [zkráceno]`;
   }
-  return [header, item.title, content].filter(Boolean).join("\n");
+  // A title that only repeats the start of the content (a Wikipedia event's
+  // is its text cut short) is left out.
+  const title = item.title && content.startsWith(item.title) ? "" : item.title;
+  return [header, title, content].filter(Boolean).join("\n");
 }
 
 export function paginateMaterials(

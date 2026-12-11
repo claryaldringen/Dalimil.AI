@@ -108,6 +108,14 @@ describe("KnowledgeItemRepositoryImpl.countByMunicipality", () => {
     expect(queries[0]).toMatch(/count\(\*\)/i);
     expect(queries[0]).toContain('"knowledge_items"."municipality_id" = $1');
   });
+
+  it("counts only the items of the given origins", async () => {
+    const { repo, queries, values } = fakeDb();
+    await repo.countByMunicipality("m1", ["upload", "manual"]);
+    expect(queries[0]).toContain('"knowledge_items"."municipality_id" = $1');
+    expect(queries[0]).toContain('"knowledge_items"."source_type" in ($2, $3)');
+    expect(values[0]).toEqual(["m1", "upload", "manual"]);
+  });
 });
 
 describe("KnowledgeItemRepositoryImpl deleting", () => {

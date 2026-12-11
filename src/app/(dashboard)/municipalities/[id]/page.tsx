@@ -7,6 +7,7 @@ import {
   summarizeStyle,
 } from "@/application/chronicle/template";
 import { deletionSummary } from "@/application/use-cases/delete-municipality";
+import { publicSourcesFor } from "@/application/public-data/load-public-data";
 import { NotFoundError } from "@/domain/errors";
 import { DEFAULT_WRITING_MODEL_ID } from "@/lib/constants";
 import { MunicipalityHeader } from "@/components/municipality/municipality-header";
@@ -97,7 +98,10 @@ export default async function MunicipalityPage({
         <MunicipalityData
           municipality={municipality}
           defaultAiModelId={DEFAULT_WRITING_MODEL_ID}
-          year={defaultYear}
+          publicSources={{
+            year: defaultYear,
+            sources: publicSourcesFor(municipality, defaultYear),
+          }}
           chmu={{
             weather:
               weatherConfig?.stationId && weatherConfig.stationName

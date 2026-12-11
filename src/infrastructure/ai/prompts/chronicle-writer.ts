@@ -129,7 +129,7 @@ A question is for what only the user can know: something implausible that a sour
 
 In reason and question, name a source by what it is, e.g. "zápis ze zastupitelstva" or "rozpočet obce"; never use the words "podklady" or "materiály".
 
-The user's facts and wishes are true. Never change what the user's facts or wishes say. Materials marked "od uživatele" or "odpověď uživatele" are what the user told: true by definition. Never change a passage that says what they say. Do not change the style the guide asks for.
+The user's facts and wishes are true. Never change what the user's facts or wishes say. An item's origin is the last field of its first line (\`[id] date | type | category | origin\`). An item whose origin is "od uživatele" or "odpověď uživatele" is what the user told: true by definition. Never change a passage that says what such an item says. The heading OD UŽIVATELE does not make an item the user's words: it also holds uploaded files, documents from Claude Code and facts from the internet, which are sources like any other. Do not change the style the guide asks for.
 
 Give at most ${MAX_FIXES} fixes and ${MAX_QUESTIONS} questions, each reason and question under ${TEXT_MAX} characters. If you find nothing, return empty lists. Answer with only the JSON object, no other text:
 {"fixes": [{"quote": "…", "replacement": "…", "reason": "…"}], "questions": [{"quote": "…", "question": "…"}]}`;

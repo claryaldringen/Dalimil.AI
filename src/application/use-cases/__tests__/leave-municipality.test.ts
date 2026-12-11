@@ -4,6 +4,7 @@ import type { LeaveOutcome } from "@/domain/repositories";
 import type { ChronicleEntry, Upload } from "@/domain/entities";
 import { leaveMunicipality } from "../leave-municipality";
 import { deletionSummary } from "../delete-municipality";
+import { MATERIAL_ORIGINS } from "@/application/chronicle/materials";
 
 function deps(opts: { memberOf?: string[]; outcome?: LeaveOutcome } = {}) {
   const memberOf = opts.memberOf ?? ["m1"];
@@ -86,5 +87,14 @@ describe("deletionSummary", () => {
       chronicles: 2,
       materials: 340,
     });
+  });
+
+  it("counts as materials only what the user gave, not the website's extracts", async () => {
+    const d = deps();
+    await deletionSummary(d, "m1");
+    expect(d.knowledgeItemRepository.countByMunicipality).toHaveBeenCalledWith(
+      "m1",
+      MATERIAL_ORIGINS,
+    );
   });
 });

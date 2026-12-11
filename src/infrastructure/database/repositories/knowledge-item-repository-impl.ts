@@ -58,11 +58,21 @@ export class KnowledgeItemRepositoryImpl implements KnowledgeItemRepository {
     return (item as KnowledgeItem | undefined) ?? null;
   }
 
-  async countByMunicipality(municipalityId: string): Promise<number> {
+  async countByMunicipality(
+    municipalityId: string,
+    sourceTypes?: readonly KnowledgeSourceType[],
+  ): Promise<number> {
     const [row] = await this.db
       .select({ n: count() })
       .from(knowledgeItems)
-      .where(eq(knowledgeItems.municipalityId, municipalityId));
+      .where(
+        and(
+          eq(knowledgeItems.municipalityId, municipalityId),
+          sourceTypes
+            ? inArray(knowledgeItems.sourceType, [...sourceTypes])
+            : undefined,
+        ),
+      );
     return Number(row?.n ?? 0);
   }
 

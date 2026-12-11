@@ -54,11 +54,38 @@ interface ChmuHydroHistorical {
   }[];
 }
 
+/** Historical weather files kept in memory. */
+const HISTORICAL_FILES_KEPT = 2;
+
 export class ChmuApiServiceImpl implements ChmuService {
   private meteoStationsCache: MeteoStation[] | null = null;
   private hydroStationsCache: HydroStation[] | null = null;
-  /** Cache historical weather blobs per station (large files, ~10-15 MB each). */
+  /**
+   * Historical weather files per station (~10–15 MB each), only the
+   * HISTORICAL_FILES_KEPT most recently used: a year's weather reads one
+   * station (two with a nearby climate station) month by month.
+   */
   private historicalWeatherCache = new Map<string, ChmuResponse>();
+
+  private cachedHistoricalWeather(stationId: string): ChmuResponse | undefined {
+    const data = this.historicalWeatherCache.get(stationId);
+    if (data) {
+      // Most recently used last.
+      this.historicalWeatherCache.delete(stationId);
+      this.historicalWeatherCache.set(stationId, data);
+    }
+    return data;
+  }
+
+  private cacheHistoricalWeather(stationId: string, data: ChmuResponse): void {
+    this.historicalWeatherCache.delete(stationId);
+    this.historicalWeatherCache.set(stationId, data);
+    while (this.historicalWeatherCache.size > HISTORICAL_FILES_KEPT) {
+      const oldest = this.historicalWeatherCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.historicalWeatherCache.delete(oldest);
+    }
+  }
 
   private async fetchJson<T>(url: string): Promise<T> {
     const res = await fetch(url, {
@@ -249,7 +276,7 @@ export class ChmuApiServiceImpl implements ChmuService {
     // Fallback: historical endpoint (single large file per station, all years)
     const historicalUrl = `${BASE_URL}/meteorology/climate/historical/data/daily/dly-${stationId}.json`;
 
-    let historicalData = this.historicalWeatherCache.get(stationId);
+    let historicalData = this.cachedHistoricalWeather(stationId);
     if (!historicalData) {
       try {
         // Large file (~10-15 MB), use longer timeout
@@ -261,7 +288,7 @@ export class ChmuApiServiceImpl implements ChmuService {
           throw new Error(`CHMU historical API error: ${res.status}`);
         }
         historicalData = (await res.json()) as ChmuResponse;
-        this.historicalWeatherCache.set(stationId, historicalData);
+        this.cacheHistoricalWeather(stationId, historicalData);
       } catch (err) {
         throw new Error(
           `Weather data not available for station ${stationId}, ${year}-${mm}: ${err instanceof Error ? err.message : err}`,

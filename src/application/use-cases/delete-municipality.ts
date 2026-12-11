@@ -4,6 +4,7 @@ import type {
   KnowledgeItemRepository,
 } from "@/domain/repositories";
 import type { FileStorageService } from "@/domain/services";
+import { MATERIAL_ORIGINS } from "../chronicle/materials";
 
 /**
  * Removes the stored files of a deleted municipality's uploads. The rows are
@@ -22,7 +23,10 @@ export async function removeStoredFiles(
   }
 }
 
-/** What deleting the municipality takes with it, said before confirming. */
+/**
+ * What deleting the municipality takes with it, said before confirming: the
+ * chronicles and what the user gave (the website's extracts go too, unsaid).
+ */
 export async function deletionSummary(
   deps: {
     chronicleEntryRepository: Pick<
@@ -38,7 +42,10 @@ export async function deletionSummary(
 ): Promise<{ chronicles: number; materials: number }> {
   const [entries, materials] = await Promise.all([
     deps.chronicleEntryRepository.findByMunicipality(municipalityId),
-    deps.knowledgeItemRepository.countByMunicipality(municipalityId),
+    deps.knowledgeItemRepository.countByMunicipality(
+      municipalityId,
+      MATERIAL_ORIGINS,
+    ),
   ]);
   return { chronicles: entries.length, materials };
 }

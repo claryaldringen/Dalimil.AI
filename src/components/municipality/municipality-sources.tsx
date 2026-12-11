@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { czechPlural } from "@/lib/activity";
 import { czechDate } from "./materials-shared";
 
-interface PublicSource {
+/** A public source and whether it is read for the year, as the page has it. */
+export interface PublicSource {
   source: string;
   label: string;
   applies: boolean;
@@ -52,55 +53,33 @@ async function fetchCrawlStatus(url: string): Promise<CrawlStatus> {
   return (await res.json()) as CrawlStatus;
 }
 
-/** Which public sources Dalimil reads for the year, and why not one of them. */
+/**
+ * Which public sources Dalimil reads for the year, and why not one of them.
+ * The page computes them, so its refresh after a saved code updates them.
+ */
 export function PublicSources({
-  municipalityId,
   year,
+  sources,
 }: {
-  municipalityId: string;
   year: number;
+  sources: PublicSource[];
 }) {
-  const [sources, setSources] = useState<PublicSource[] | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    fetch(`/api/municipalities/${municipalityId}/public-data?year=${year}`)
-      .then(async (res) => {
-        const body = (await res.json()) as { sources?: PublicSource[] };
-        if (!res.ok || !Array.isArray(body.sources)) throw new Error();
-        if (current) setSources(body.sources);
-      })
-      .catch(() => current && setError(true));
-    return () => {
-      current = false;
-    };
-  }, [municipalityId, year]);
-
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">Veřejná data pro psaní</p>
       <p className="text-muted-foreground text-xs">
         Za rok {year}. Dalimil je načte, když kroniku píše; neukládají se.
       </p>
-      {error ? (
-        <p className="text-destructive text-sm">
-          Přehled veřejných dat se nepodařilo načíst.
-        </p>
-      ) : sources === null ? (
-        <p className="text-muted-foreground text-sm">Načítám…</p>
-      ) : (
-        <ul aria-label="Veřejná data pro psaní" className="space-y-1 text-sm">
-          {sources.map((s) => (
-            <li
-              key={s.source}
-              className={s.applies ? undefined : "text-muted-foreground"}
-            >
-              {s.applies ? s.label : `${s.label} – ${s.reason}`}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul aria-label="Veřejná data pro psaní" className="space-y-1 text-sm">
+        {sources.map((s) => (
+          <li
+            key={s.source}
+            className={s.applies ? undefined : "text-muted-foreground"}
+          >
+            {s.applies ? s.label : `${s.label} – ${s.reason}`}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

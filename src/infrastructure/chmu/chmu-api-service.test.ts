@@ -193,6 +193,51 @@ describe("ChmuApiServiceImpl", () => {
     });
   });
 
+  describe("historical weather files", () => {
+    /** Recent data is missing, so every month falls back to the station's file. */
+    function serveHistoricalFiles() {
+      mockFetch.mockImplementation(async (url: string) =>
+        url.includes("/recent/")
+          ? { ok: false, status: 404 }
+          : {
+              ok: true,
+              json: async () => ({
+                data: {
+                  data: {
+                    header: "STATION,ELEMENT,VTYPE,DT,VAL,FLAG,QUALITY",
+                    values: [],
+                  },
+                },
+              }),
+            },
+      );
+    }
+    const historicalDownloads = (station: string) =>
+      mockFetch.mock.calls.filter(
+        ([url]) =>
+          String(url).includes("/historical/") &&
+          String(url).endsWith(`dly-${station}.json`),
+      ).length;
+
+    it("keeps only the two most recently used station files", async () => {
+      serveHistoricalFiles();
+      await service.fetchDailyWeather("A", 2010, 1);
+      await service.fetchDailyWeather("B", 2010, 1);
+      // A is used again, so B is the least recently used.
+      await service.fetchDailyWeather("A", 2010, 2);
+      await service.fetchDailyWeather("C", 2010, 1);
+      expect(historicalDownloads("A")).toBe(1);
+
+      await service.fetchDailyWeather("A", 2010, 3);
+      await service.fetchDailyWeather("C", 2010, 2);
+      expect(historicalDownloads("A")).toBe(1);
+      expect(historicalDownloads("C")).toBe(1);
+
+      await service.fetchDailyWeather("B", 2010, 2);
+      expect(historicalDownloads("B")).toBe(2);
+    });
+  });
+
   describe("parseDailyHydro", () => {
     it("parses CHMU daily hydro observations", async () => {
       mockFetch.mockResolvedValueOnce({
