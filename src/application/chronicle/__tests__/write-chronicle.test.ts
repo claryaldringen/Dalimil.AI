@@ -10,6 +10,7 @@ import type { ChronicleEvent } from "@/lib/chronicle-chat";
 import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import { clearPublicDataCache } from "../../public-data/load-public-data";
+import { MATERIALS_BUDGET_CHARS } from "../materials";
 import { PUBLIC_SOURCE_LABELS } from "../../public-data/types";
 import { fakePublicDataDeps } from "../../public-data/__tests__/fake-public-data";
 import { writeChronicle, type WriteChronicleInput } from "../write-chronicle";
@@ -383,23 +384,58 @@ describe("writeChronicle sources", () => {
     );
   });
 
-  it("gives two thirds of the budget to the user's materials and a third to the website", async () => {
-    const items = [
-      ...Array.from({ length: 10 }, (_, i) => material(`u${i}`, 2025, 5000)),
-      ...Array.from({ length: 10 }, (_, i) =>
-        material(`w${i}`, 2025, 5000, "crawl"),
-      ),
-    ];
-    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, items, 30_000);
+  /** The user's materials and the website as the writer got them. */
+  const blocks = (call: WriteChapterInput) => ({
+    materials: call.materials.split("\n\nNote: ")[0],
+    website: call.website.split("\n\nNote: ")[0],
+  });
+  const uploads = (n: number) =>
+    Array.from({ length: n }, (_, i) => material(`u${i}`, 2025, 5000));
+  const pages = (n: number, chars = 5000) =>
+    Array.from({ length: n }, (_, i) =>
+      material(`w${i}`, 2025, chars, "crawl"),
+    );
+
+  it("gives the user's materials the whole budget without a website", async () => {
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, uploads(60));
     const r = await writeChronicle(deps, input(), noop);
-    const [materials] = calls[0].materials.split("\n\nNote: ");
-    const [website] = calls[0].website.split("\n\nNote: ");
-    expect(materials.length).toBeLessThanOrEqual(20_000);
-    expect(materials.length).toBeGreaterThan(15_000);
-    expect(website.length).toBeLessThanOrEqual(10_000);
-    expect(website.length).toBeGreaterThan(7_500);
-    expect(r.materialsNote).toMatch(/10 of 10 materials were shortened/);
-    expect(r.materialsNote).toMatch(/10 of 10 website extracts were shortened/);
+    const { materials } = blocks(calls[0]);
+    expect(materials.length).toBeLessThanOrEqual(MATERIALS_BUDGET_CHARS);
+    expect(materials.length).toBeGreaterThan(230_000);
+    expect(calls[0].website).toBe("");
+    expect(r.materialsNote).toMatch(/^Note: 60 of 60 materials were shortened/);
+  });
+
+  it("caps the website at a third and gives the user's materials the rest", async () => {
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, [
+      ...uploads(60),
+      ...pages(20),
+    ]);
+    const r = await writeChronicle(deps, input(), noop);
+    const { materials, website } = blocks(calls[0]);
+    expect(website.length).toBeLessThanOrEqual(80_000);
+    expect(website.length).toBeGreaterThan(75_000);
+    // The notes come on top, as they always did.
+    expect(materials.length + website.length).toBeLessThanOrEqual(
+      MATERIALS_BUDGET_CHARS,
+    );
+    expect(materials.length).toBeGreaterThan(155_000);
+    expect(r.materialsNote).toMatch(/60 of 60 materials were shortened/);
+    expect(r.materialsNote).toMatch(/20 of 20 website extracts were shortened/);
+  });
+
+  it("gives the user's materials what a small website leaves", async () => {
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, [
+      ...uploads(60),
+      ...pages(2, 1000),
+    ]);
+    await writeChronicle(deps, input(), noop);
+    const { materials, website } = blocks(calls[0]);
+    expect(calls[0].website).toBe(website);
+    expect(materials.length + website.length).toBeLessThanOrEqual(
+      MATERIALS_BUDGET_CHARS,
+    );
+    expect(materials.length).toBeGreaterThan(230_000);
   });
 
   it("downloads the public data once for all chapters and their reviews", async () => {
@@ -437,7 +473,7 @@ describe("writeChronicle sources", () => {
     expect(r.failedSources).toEqual([]);
   });
 
-  it("writes and reviews nothing when aborted while the public data loads", async () => {
+  it("ends aborted, writing and reviewing nothing, when aborted while the public data loads", async () => {
     const controller = new AbortController();
     const loading = deferred();
     const { deps, streamChapter, reviewChapter, update, publicData } = setup(
@@ -455,12 +491,20 @@ describe("writeChronicle sources", () => {
       (e) => events.push(e),
     );
     await loading.promise;
-    controller.abort(new Error("Přerušeno uživatelem"));
-    await expect(run).rejects.toThrow("Přerušeno uživatelem");
+    controller.abort();
+    const r = await run;
+    expect(r).toMatchObject({ aborted: true, written: [], reviews: [] });
     expect(streamChapter).not.toHaveBeenCalled();
     expect(reviewChapter).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
+    // The same end as an abort later in the run.
+    expect(events).toEqual([
+      {
+        kind: "generation-finished",
+        ok: false,
+        error: "Psaní bylo přerušeno.",
+      },
+    ]);
   });
 });
 

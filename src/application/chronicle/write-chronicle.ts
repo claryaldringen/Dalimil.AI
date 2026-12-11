@@ -8,7 +8,10 @@ import {
   normalizeHeading,
   replaceSection,
 } from "@/lib/markdown-sections";
-import type { LoadPublicDataDeps } from "../public-data/load-public-data";
+import type {
+  LoadPublicDataDeps,
+  PublicData,
+} from "../public-data/load-public-data";
 import { applyReviewFixes, reviewChapter } from "./review-chapter";
 import { templateChapters } from "./template";
 import {
@@ -102,29 +105,54 @@ export async function writeChronicle(
   input: WriteChronicleInput,
   emit: (event: ChronicleEvent) => void,
 ): Promise<WriteChronicleResult> {
-  // Rejects when aborted meanwhile: nothing is written or reviewed then.
-  const publicData = await loadChroniclePublicData(
-    deps,
-    input.entryId,
-    input.municipalityId,
-    input.abortSignal,
-  );
-  const ctx = await loadWritingContext(
-    deps,
-    input.entryId,
-    input.municipalityId,
-    publicData,
-  );
   const result: WriteChronicleResult = {
     written: [],
     empty: [],
     skippedWithText: [],
     failed: [],
     aborted: false,
-    materialsNote: ctx.materialsNote,
-    failedSources: ctx.failedSources,
+    materialsNote: null,
+    failedSources: [],
     reviews: [],
   };
+  const finish = (): WriteChronicleResult => {
+    result.aborted = input.abortSignal.aborted;
+    const ok = result.failed.length === 0 && !result.aborted;
+    emit({
+      kind: "generation-finished",
+      ok,
+      ...(ok
+        ? {}
+        : {
+            error: result.aborted
+              ? "Psaní bylo přerušeno."
+              : `Nepodařilo se napsat: ${result.failed.map((f) => f.chapter).join(", ")}`,
+          }),
+    });
+    return result;
+  };
+
+  let publicData: PublicData;
+  try {
+    publicData = await loadChroniclePublicData(
+      deps,
+      input.entryId,
+      input.municipalityId,
+      input.abortSignal,
+    );
+  } catch (e) {
+    // Aborted while downloading: nothing is written or reviewed.
+    if (input.abortSignal.aborted) return finish();
+    throw e;
+  }
+  const ctx = await loadWritingContext(
+    deps,
+    input.entryId,
+    input.municipalityId,
+    publicData,
+  );
+  result.materialsNote = ctx.materialsNote;
+  result.failedSources = ctx.failedSources;
 
   const currentText = async () =>
     (await deps.chronicleEntryRepository.findById(input.entryId))?.content ??
@@ -317,18 +345,5 @@ export async function writeChronicle(
   // abort drops the reviews still running.
   await settledOrAborted(reviews, input.abortSignal);
   result.reviews = reviewResults.filter((r) => r !== undefined);
-  result.aborted = input.abortSignal.aborted;
-  const ok = result.failed.length === 0 && !result.aborted;
-  emit({
-    kind: "generation-finished",
-    ok,
-    ...(ok
-      ? {}
-      : {
-          error: result.aborted
-            ? "Psaní bylo přerušeno."
-            : `Nepodařilo se napsat: ${result.failed.map((f) => f.chapter).join(", ")}`,
-        }),
-  });
-  return result;
+  return finish();
 }

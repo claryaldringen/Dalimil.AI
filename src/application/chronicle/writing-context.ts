@@ -15,7 +15,6 @@ import {
   type LoadPublicDataDeps,
   type PublicData,
 } from "../public-data/load-public-data";
-import { PUBLIC_SOURCE_LABELS } from "../public-data/types";
 import {
   MATERIALS_BUDGET_CHARS,
   loadYearMaterials,
@@ -116,18 +115,25 @@ export async function loadWritingContext(
     municipalityId,
   );
 
-  // Two thirds for what the user gave, a third for the website.
+  // The website fits into at most a third (80 000 of 240 000); what the user
+  // gave gets everything the website leaves, all of it without a website, and
+  // never less than two thirds, even when the website's shortest items
+  // overflow its third. The notes come on top.
   const budget = deps.budgetChars ?? MATERIALS_BUDGET_CHARS;
-  const materialsBudget = Math.round((budget * 2) / 3);
   const [materialItems, websiteItems] = await Promise.all([
     loadYearMaterials(deps, municipalityId, entry.year),
     loadYearWebsite(deps, municipalityId, entry.year),
   ]);
-  const materials = materialsForModel(materialItems, materialsBudget);
+  const websiteCap = Math.round(budget / 3);
   const website = materialsForModel(
     websiteItems,
-    budget - materialsBudget,
+    websiteCap,
     "website extracts",
+  );
+  const websiteText = websiteItems.length > 0 ? withNote(website) : "";
+  const materials = materialsForModel(
+    materialItems,
+    budget - Math.min(websiteText.length, websiteCap),
   );
   const notes = [materials.note, website.note].filter((n) => n !== null);
 
@@ -142,12 +148,12 @@ export async function loadWritingContext(
         styleText: municipality.chronicleStyleText,
       }),
       materials: withNote(materials),
-      website: websiteItems.length > 0 ? withNote(website) : "",
+      website: websiteText,
       municipalityContext: municipality.context?.summary ?? null,
       publicData: formatPublicData(publicData),
     },
     materialsNote: notes.length > 0 ? notes.join("\n") : null,
-    failedSources: publicData.failed.map((f) => PUBLIC_SOURCE_LABELS[f.source]),
+    failedSources: publicData.failed.map((f) => f.label),
   };
 }
 
