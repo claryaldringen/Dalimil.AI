@@ -584,14 +584,17 @@ describe("readHydro", () => {
     day("2024-05-03", 330, 212),
     day("2024-05-04", 200, 60.5),
   ];
+  type Days = ReturnType<typeof day>[];
   const chmu = (
-    days: (id: string, month: number) => Promise<unknown[]>,
+    days: (id: string) => Promise<Days>,
     stations: unknown[] = [listed],
+    readings: "hourly" | "daily" = "hourly",
   ) => ({
     fetchHydroStations: vi.fn(async () => stations),
-    fetchDailyHydro: vi.fn(async (id: string, _y: number, m: number) =>
-      days(id, m),
-    ),
+    fetchHydroYear: vi.fn(async (id: string, _year: number) => ({
+      readings,
+      days: await days(id),
+    })),
   });
   const read = (
     chmuService: ReturnType<typeof chmu>,
@@ -606,8 +609,8 @@ describe("readHydro", () => {
   const notFound = () =>
     Object.assign(new Error("CHMU API error: 404"), { status: 404 });
 
-  it("returns one entry per station and month with data", async () => {
-    const entries = await read(chmu(async (_id, m) => (m === 5 ? may : [])));
+  it("returns one entry per station and month with data, from the hourly readings", async () => {
+    const entries = await read(chmu(async () => may));
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
@@ -618,18 +621,35 @@ describe("readHydro", () => {
       tags: ["voda", "květen", "2024"],
       date: new Date("2024-05-01"),
       dateEnd: new Date("2024-05-31"),
+      sourceUrl: "https://opendata.chmi.cz/hydrology/historical/data/hourly/",
     });
     expect(entries[0].content).toBe(
-      "Měřeno ve vodoměrné stanici ČHMÚ Zbečno na toku Berounka, 3,3 km od obce. " +
+      "Z hodinových měření vodoměrné stanice ČHMÚ Zbečno na toku Berounka, 3,3 km od obce. " +
         "Nejvyšší průtok 212 m³/s dne 3.5. Nejvyšší vodní stav 330 cm dne 3.5. " +
-        "Dny s vodním stavem na stupni povodňové aktivity nebo nad ním: " +
+        "Dny, kdy vodní stav dosáhl stupně povodňové aktivity: " +
+        "1. stupeň (240 cm) 2 dny, 2. stupeň (320 cm) 1 den, 3. stupeň (400 cm) 0 dní.",
+    );
+  });
+
+  it("calls the daily means daily means when ČHMÚ has only them for the year", async () => {
+    const [may5] = await read(chmu(async () => may, [listed], "daily"));
+
+    expect(may5.sourceUrl).toBe(
+      "https://opendata.chmi.cz/hydrology/historical/data/daily/",
+    );
+    expect(may5.content).toBe(
+      "Z průměrných denních hodnot vodoměrné stanice ČHMÚ Zbečno na toku Berounka, 3,3 km od obce " +
+        "(hodinová měření roku ČHMÚ nezveřejnil). " +
+        "Nejvyšší průměrný denní průtok 212 m³/s dne 3.5. " +
+        "Nejvyšší průměrný denní vodní stav 330 cm dne 3.5. " +
+        "Dny, kdy průměrný denní vodní stav dosáhl stupně povodňové aktivity: " +
         "1. stupeň (240 cm) 2 dny, 2. stupeň (320 cm) 1 den, 3. stupeň (400 cm) 0 dní.",
     );
   });
 
   it("writes the values as ČHMÚ gives them, with a decimal comma", async () => {
     const [january] = await read(
-      chmu(async (_id, m) => (m === 1 ? [day("2024-01-09", 175.5, 65.7)] : [])),
+      chmu(async () => [day("2024-01-09", 175.5, 65.7)]),
     );
     expect(january.content).toContain(
       "Nejvyšší průtok 65,7 m³/s dne 9.1. Nejvyšší vodní stav 175,5 cm dne 9.1.",
@@ -638,17 +658,26 @@ describe("readHydro", () => {
 
   it("says when the water stayed below the flood-warning levels", async () => {
     const [january] = await read(
-      chmu(async (_id, m) => (m === 1 ? [day("2024-01-09", 175, 65.7)] : [])),
+      chmu(async () => [day("2024-01-09", 175, 65.7)]),
     );
     expect(january.content).toContain(
       "Vodní stav nedosáhl 1. stupně povodňové aktivity (240 cm).",
     );
   });
 
+  it("says only that the daily mean stayed below them when ČHMÚ has only the daily means", async () => {
+    const [january] = await read(
+      chmu(async () => [day("2024-01-09", 175, 65.7)], [listed], "daily"),
+    );
+    expect(january.content).toContain(
+      "Průměrný denní vodní stav nedosáhl 1. stupně povodňové aktivity (240 cm).",
+    );
+  });
+
   it("leaves out flood-warning levels the station does not have", async () => {
     const [january] = await read(
       chmu(
-        async (_id, m) => (m === 1 ? [day("2024-01-09", 175, 65.7)] : []),
+        async () => [day("2024-01-09", 175, 65.7)],
         [{ ...listed, spa1h: null, spa2h: null, spa3h: null }],
       ),
     );
@@ -656,35 +685,33 @@ describe("readHydro", () => {
   });
 
   it("names the station from its setting when ČHMÚ's list does not have it", async () => {
-    const [may5] = await read(chmu(async (_id, m) => (m === 5 ? may : []), []));
+    const [may5] = await read(chmu(async () => may, []));
     expect(may5.content).toMatch(
-      /^Měřeno ve vodoměrné stanici ČHMÚ Zbečno na toku Berounka\. Nejvyšší průtok/,
+      /^Z hodinových měření vodoměrné stanice ČHMÚ Zbečno na toku Berounka\. Nejvyšší průtok/,
     );
     expect(may5.content).not.toContain("povodňové");
   });
 
-  it("reads every chosen station", async () => {
-    const entries = await read(
-      chmu(async (id, m) =>
-        m === 5
-          ? may
-          : m === 6 && id === "H2"
-            ? [day("2024-06-01", 80, 2)]
-            : [],
-      ),
-      [
-        zbecno,
-        {
-          stationId: "H2",
-          stationName: "Roztoky",
-          streamName: "Rakovnický potok",
-        },
-      ],
+  it("reads every chosen station, each year in one download", async () => {
+    const service = chmu(async (id) =>
+      id === "H2" ? [...may, day("2024-06-01", 80, 2)] : may,
     );
+    const entries = await read(service, [
+      zbecno,
+      {
+        stationId: "H2",
+        stationName: "Roztoky",
+        streamName: "Rakovnický potok",
+      },
+    ]);
     expect(entries.map((e) => e.title)).toEqual([
       "Vodní stav – Berounka, Zbečno – květen 2024",
       "Vodní stav – Rakovnický potok, Roztoky – květen 2024",
       "Vodní stav – Rakovnický potok, Roztoky – červen 2024",
+    ]);
+    expect(service.fetchHydroYear.mock.calls).toEqual([
+      ["H1", 2024],
+      ["H2", 2024],
     ]);
   });
 
@@ -693,19 +720,22 @@ describe("readHydro", () => {
       throw notFound();
     });
     await expect(read(service)).resolves.toEqual([]);
-    // ČHMÚ publishes a station's year at once.
-    expect(service.fetchDailyHydro).toHaveBeenCalledTimes(1);
   });
 
-  it("throws when every month of a station failed to download", async () => {
+  it("fails when a station's year fails to download", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const error = await read(
-      chmu(async () => {
-        throw new Error("CHMU API error: 503");
+      chmu(async (id) => {
+        if (id === "H2") throw new Error("CHMU API error: 503");
+        return may;
       }),
+      [zbecno, { stationId: "H2", stationName: "Roztoky", streamName: "" }],
     ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(SourceUnavailableError);
+    expect((error as Error).message).toBe(
+      "ČHMÚ teď nevrací vodní stavy stanice Roztoky",
+    );
   });
 
   it("fails when ČHMÚ's list of stations cannot be downloaded", async () => {

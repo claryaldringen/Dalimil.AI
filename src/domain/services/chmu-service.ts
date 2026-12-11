@@ -33,6 +33,16 @@ export interface HydroObservation {
   discharge: number | null; // m3/s
 }
 
+/**
+ * A water station's year, day by day: the day's highest hourly level and
+ * discharge when ČHMÚ published the year's hourly readings ("hourly"), its
+ * daily means when it published only those ("daily").
+ */
+export interface HydroYear {
+  readings: "hourly" | "daily";
+  days: HydroObservation[];
+}
+
 export interface ChmuService {
   fetchMeteoStations(): Promise<MeteoStation[]>;
   fetchHydroStations(): Promise<HydroStation[]>;
@@ -55,9 +65,6 @@ export interface ChmuService {
     year: number,
     month: number,
   ): Promise<WeatherObservation[]>;
-  fetchDailyHydro(
-    stationId: string,
-    year: number,
-    month: number,
-  ): Promise<HydroObservation[]>;
+  /** Fails with status 404 when ČHMÚ has nothing of the station's year. */
+  fetchHydroYear(stationId: string, year: number): Promise<HydroYear>;
 }

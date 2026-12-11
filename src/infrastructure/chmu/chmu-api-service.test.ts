@@ -461,116 +461,130 @@ describe("ChmuApiServiceImpl", () => {
     });
   });
 
-  describe("parseDailyHydro", () => {
-    it("parses CHMU daily hydro observations", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          objID: "0-203-1-001000",
-          tsList: [
-            {
-              tsConID: "HD",
-              unit: "CM",
-              tsData: {
-                type: "DataCollection",
-                data: {
-                  header: "DT,VAL",
-                  values: [
-                    ["2025-01-01T00:00:00Z", 114],
-                    ["2025-01-02T00:00:00Z", 112],
-                  ],
-                },
-              },
-            },
-            {
-              tsConID: "QD",
-              unit: "M3_S",
-              tsData: {
-                type: "DataCollection",
-                data: {
-                  header: "DT,VAL",
-                  values: [
-                    ["2025-01-01T00:00:00Z", 1.58],
-                    ["2025-01-02T00:00:00Z", 1.42],
-                  ],
-                },
-              },
-            },
+  describe("fetchHydroYear", () => {
+    /** A ČHMÚ hydro file with the given time series. */
+    const hydroFile = (series: Record<string, [string, number][]>) => ({
+      ok: true,
+      json: async () => ({
+        objID: "0-203-1-194500",
+        tsList: Object.entries(series).map(([tsConID, values]) => ({
+          tsConID,
+          unit: tsConID.startsWith("H") ? "CM" : "M3_S",
+          tsData: {
+            type: "DataCollection",
+            data: { header: "DT,VAL", values },
+          },
+        })),
+      }),
+    });
+    const HOURLY =
+      "https://opendata.chmi.cz/hydrology/historical/data/hourly/H_0-203-1-194500_HQ_2024.json";
+    const DAILY =
+      "https://opendata.chmi.cz/hydrology/historical/data/daily/H_0-203-1-194500_DQ_2024.json";
+    const requested = () => mockFetch.mock.calls.map(([url]) => url);
+
+    it("takes each day's highest hourly level and discharge, by the day in Czechia", async () => {
+      mockFetch.mockResolvedValueOnce(
+        hydroFile({
+          HH: [
+            ["2024-06-03T00:00:00Z", 280],
+            ["2024-06-03T10:00:00Z", 300],
+            ["2024-06-03T21:00:00Z", 290],
+            // Midnight in Prague: the 4th.
+            ["2024-06-03T22:00:00Z", 332],
+          ],
+          QH: [
+            ["2024-06-03T10:00:00Z", 180],
+            ["2024-06-03T22:00:00Z", 216],
           ],
         }),
-      });
+      );
 
-      const obs = await service.fetchDailyHydro("0-203-1-001000", 2025, 1);
-      expect(obs).toHaveLength(2);
-      expect(obs[0]).toEqual({
-        date: "2025-01-01",
-        level: 114,
-        discharge: 1.58,
+      const hydro = await service.fetchHydroYear("0-203-1-194500", 2024);
+
+      expect(hydro).toEqual({
+        readings: "hourly",
+        days: [
+          { date: "2024-06-03", level: 300, discharge: 180 },
+          { date: "2024-06-04", level: 332, discharge: 216 },
+        ],
       });
-      expect(obs[1]).toEqual({
-        date: "2025-01-02",
-        level: 112,
-        discharge: 1.42,
-      });
+      expect(requested()).toEqual([HOURLY]);
     });
 
-    it("downloads a station's year once for all its months", async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          objID: "0-203-1-194500",
-          tsList: [
-            {
-              tsConID: "HD",
-              unit: "CM",
-              tsData: {
-                type: "DataCollection",
-                data: {
-                  header: "DT,VAL",
-                  values: [
-                    ["2024-01-01T00:00:00Z", 204],
-                    ["2024-05-03T00:00:00Z", 320],
-                  ],
-                },
-              },
-            },
-          ],
-        }),
+    it("takes the daily means when ČHMÚ has no hourly readings of the year (HTTP 404)", async () => {
+      mockFetch.mockImplementation(async (url: string) =>
+        url === HOURLY
+          ? { ok: false, status: 404 }
+          : hydroFile({
+              HD: [
+                ["2024-01-01T00:00:00Z", 114],
+                ["2024-01-02T00:00:00Z", 112],
+              ],
+              QD: [
+                ["2024-01-01T00:00:00Z", 1.58],
+                ["2024-01-02T00:00:00Z", 1.42],
+              ],
+            }),
+      );
+
+      const hydro = await service.fetchHydroYear("0-203-1-194500", 2024);
+
+      expect(hydro).toEqual({
+        readings: "daily",
+        days: [
+          { date: "2024-01-01", level: 114, discharge: 1.58 },
+          { date: "2024-01-02", level: 112, discharge: 1.42 },
+        ],
       });
+      expect(requested()).toEqual([HOURLY, DAILY]);
+    });
 
-      const january = await service.fetchDailyHydro("0-203-1-194500", 2024, 1);
-      const may = await service.fetchDailyHydro("0-203-1-194500", 2024, 5);
-      const june = await service.fetchDailyHydro("0-203-1-194500", 2024, 6);
-
-      expect(january).toEqual([
-        { date: "2024-01-01", level: 204, discharge: null },
-      ]);
-      expect(may).toEqual([
+    it("downloads a station's year once", async () => {
+      mockFetch.mockResolvedValue(
+        hydroFile({ HH: [["2024-05-03T10:00:00Z", 320]] }),
+      );
+      await service.fetchHydroYear("0-203-1-194500", 2024);
+      const again = await service.fetchHydroYear("0-203-1-194500", 2024);
+      expect(again.days).toEqual([
         { date: "2024-05-03", level: 320, discharge: null },
       ]);
-      expect(june).toEqual([]);
       expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(mockFetch.mock.calls[0][0]).toBe(
-        "https://opendata.chmi.cz/hydrology/historical/data/daily/H_0-203-1-194500_DQ_2024.json",
-      );
+    });
+
+    it("gives the hourly readings 25 seconds to download", async () => {
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      mockFetch.mockResolvedValue(hydroFile({ HH: [] }));
+      await service.fetchHydroYear("0-203-1-194500", 2024);
+      expect(timeout.mock.calls).toEqual([[25_000]]);
+      timeout.mockRestore();
     });
 
     it("says ČHMÚ has no data of the station for the year (HTTP 404)", async () => {
       mockFetch.mockResolvedValue({ ok: false, status: 404 });
       const error = await service
-        .fetchDailyHydro("0-203-1-194500", 2026, 1)
+        .fetchHydroYear("0-203-1-194500", 2026)
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(Error);
       expect((error as { status?: number }).status).toBe(404);
     });
 
-    it("tries a failed year again on the next month", async () => {
-      mockFetch.mockResolvedValue({ ok: false, status: 503 });
+    it("does not take the daily means when the hourly readings fail to download", async () => {
+      mockFetch.mockImplementation(async (url: string) =>
+        url === HOURLY ? { ok: false, status: 503 } : hydroFile({ HD: [] }),
+      );
       const error = await service
-        .fetchDailyHydro("0-203-1-194500", 2024, 1)
+        .fetchHydroYear("0-203-1-194500", 2024)
         .catch((e: unknown) => e);
-      expect((error as { status?: number }).status).not.toBe(404);
-      await service.fetchDailyHydro("0-203-1-194500", 2024, 2).catch(() => {});
+      expect(error).toBeInstanceOf(Error);
+      expect((error as { status?: number }).status).toBe(503);
+      expect(requested()).toEqual([HOURLY]);
+    });
+
+    it("tries a failed year again", async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 503 });
+      await service.fetchHydroYear("0-203-1-194500", 2024).catch(() => {});
+      await service.fetchHydroYear("0-203-1-194500", 2024).catch(() => {});
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });

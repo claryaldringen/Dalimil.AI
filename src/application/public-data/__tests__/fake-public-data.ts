@@ -19,7 +19,10 @@ export function fakePublicDataDeps() {
         ): Promise<WeatherObservation[]> => [],
       ),
       fetchMeteoStations: vi.fn(async () => []),
-      fetchDailyHydro: vi.fn(async () => []),
+      fetchHydroYear: vi.fn(async () => ({
+        readings: "hourly" as const,
+        days: [],
+      })),
       fetchHydroStations: vi.fn(async () => []),
     },
     budgetService: { fetchBudgetsForIcos: vi.fn(async () => new Map()) },

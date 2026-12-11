@@ -4,6 +4,7 @@ import type {
   HydroStation,
   WeatherObservation,
   HydroObservation,
+  HydroYear,
 } from "@/domain/services/chmu-service";
 
 const BASE_URL = "https://opendata.chmi.cz";
@@ -15,8 +16,14 @@ const HISTORICAL_TIMEOUT_MS = 120_000;
  * readings used (~250 KB each).
  */
 const STATION_YEARS_KEPT = 16;
-/** Water stations' years kept in memory (~32 KB a file). */
+/** Water stations' years kept in memory, a day each (~366 days). */
 const HYDRO_YEARS_KEPT = 16;
+/**
+ * A water station's hourly readings of a year are ~0.5 MB: with the station
+ * list (TIMEOUT_MS) they fit in the source's 45 s.
+ */
+const HOURLY_HYDRO_TIMEOUT_MS = 25_000;
+const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * The weather the chronicle uses: the daily mean temperature, its maximum
@@ -146,10 +153,8 @@ export class ChmuApiServiceImpl implements ChmuService {
     string,
     Promise<Map<number, ByMonth<WeatherObservation>>>
   >();
-  /** A water station's year by month: ČHMÚ serves the whole year at once. */
-  private hydroYears = new RecentlyUsed<ByMonth<HydroObservation>>(
-    HYDRO_YEARS_KEPT,
-  );
+  /** Water stations' years: ČHMÚ serves a station's whole year at once. */
+  private hydroYears = new RecentlyUsed<HydroYear>(HYDRO_YEARS_KEPT);
 
   private async fetchOk(url: string, timeoutMs = TIMEOUT_MS) {
     const res = await fetch(url, {
@@ -364,29 +369,64 @@ export class ChmuApiServiceImpl implements ChmuService {
     return months;
   }
 
-  async fetchDailyHydro(
-    stationId: string,
-    year: number,
-    month: number,
-  ): Promise<HydroObservation[]> {
+  /**
+   * A water station's year: from its hourly readings, which give the day's
+   * highest level and discharge, or – for a year ČHMÚ has no hourly
+   * readings of (404) – from its daily means. A failed download of the
+   * hourly readings fails (the daily means would understate a flood).
+   */
+  async fetchHydroYear(stationId: string, year: number): Promise<HydroYear> {
     const key = `${stationId} ${year}`;
-    let byMonth = this.hydroYears.get(key);
-    if (!byMonth) {
-      // The station's year in one file: daily level and discharge.
-      const url = `${BASE_URL}/hydrology/historical/data/daily/H_${stationId}_DQ_${year}.json`;
-      let hydro: ChmuHydroHistorical;
-      try {
-        hydro = await this.fetchJson<ChmuHydroHistorical>(url);
-      } catch (err) {
-        throw downloadError(
-          err,
-          `Hydro data not available for station ${stationId}, ${year}`,
+    const kept = this.hydroYears.get(key);
+    if (kept) return kept;
+
+    const dir = `${BASE_URL}/hydrology/historical/data`;
+    const failure = `Hydro data not available for station ${stationId}, ${year}`;
+    let hydro: HydroYear;
+    const hourly = await this.hydroFile(
+      `${dir}/hourly/H_${stationId}_HQ_${year}.json`,
+      failure,
+      HOURLY_HYDRO_TIMEOUT_MS,
+    );
+    if (hourly) {
+      hydro = {
+        readings: "hourly",
+        days: hydroDays(hourly, { level: "HH", discharge: "QH" }, pragueDate),
+      };
+    } else {
+      const daily = await this.hydroFile(
+        `${dir}/daily/H_${stationId}_DQ_${year}.json`,
+        failure,
+      );
+      if (!daily) {
+        throw new ChmuHttpError(
+          404,
+          `${failure}: ČHMÚ has no file of the year`,
         );
       }
-      byMonth = hydroByMonth(hydro);
-      this.hydroYears.set(key, byMonth);
+      hydro = {
+        readings: "daily",
+        days: hydroDays(daily, { level: "HD", discharge: "QD" }, (dt) =>
+          dt.slice(0, 10),
+        ),
+      };
     }
-    return byMonth.get(`${year}-${String(month).padStart(2, "0")}`) ?? [];
+    this.hydroYears.set(key, hydro);
+    return hydro;
+  }
+
+  /** A ČHMÚ hydro file; null when ČHMÚ has none (404). */
+  private async hydroFile(
+    url: string,
+    failure: string,
+    timeoutMs?: number,
+  ): Promise<ChmuHydroHistorical | null> {
+    try {
+      return await this.fetchJson<ChmuHydroHistorical>(url, timeoutMs);
+    } catch (err) {
+      if (err instanceof ChmuHttpError && err.status === 404) return null;
+      throw downloadError(err, failure);
+    }
   }
 }
 
@@ -433,13 +473,51 @@ function weatherByYear(
   return byYear;
 }
 
-/** A water station's days by month, with their level and discharge. */
-function hydroByMonth(hydro: ChmuHydroHistorical): ByMonth<HydroObservation> {
+/**
+ * When the clocks go forward (March) or back (October) in the year, at
+ * 01:00 UTC on the month's last Sunday – the EU's rule since 1996.
+ */
+function clockChange(year: number, month: 2 | 9): number {
+  const lastDay = new Date(Date.UTC(year, month + 1, 0));
+  const lastSunday = lastDay.getUTCDate() - lastDay.getUTCDay();
+  return Date.UTC(year, month, lastSunday, 1);
+}
+
+const summerTime = new Map<number, [number, number]>();
+
+/**
+ * "2024-06-04" – the day in Czechia of a ČHMÚ time in UTC
+ * ("2024-06-03T22:00:00Z"), so a flood peak at midnight is on its day.
+ */
+function pragueDate(dt: string): string {
+  const t = Date.parse(dt);
+  const year = Number(dt.slice(0, 4));
+  let summer = summerTime.get(year);
+  if (!summer) {
+    summer = [clockChange(year, 2), clockChange(year, 9)];
+    summerTime.set(year, summer);
+  }
+  const offset = t >= summer[0] && t < summer[1] ? 2 : 1;
+  // Only the last hours of a day in UTC are the next day in Czechia.
+  return new Date(t).getUTCHours() + offset < 24
+    ? dt.slice(0, 10)
+    : new Date(t + offset * HOUR_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * A water station's days with their highest level and discharge – of the
+ * hourly readings, or the one daily mean – sorted by date.
+ */
+function hydroDays(
+  hydro: ChmuHydroHistorical,
+  series: { level: string; discharge: string },
+  dateOf: (dt: string) => string,
+): HydroObservation[] {
   const days = new Map<string, HydroObservation>();
-  const series = (id: string) =>
+  const values = (id: string) =>
     hydro.tsList.find((ts) => ts.tsConID === id)?.tsData.data.values ?? [];
   const day = (dt: string) => {
-    const date = dt.slice(0, 10);
+    const date = dateOf(dt);
     let entry = days.get(date);
     if (!entry) {
       entry = { date, level: null, discharge: null };
@@ -447,13 +525,17 @@ function hydroByMonth(hydro: ChmuHydroHistorical): ByMonth<HydroObservation> {
     }
     return entry;
   };
-  for (const [dt, value] of series("HD")) day(dt).level = value;
-  for (const [dt, value] of series("QD")) day(dt).discharge = value;
-
-  const byMonth: ByMonth<HydroObservation> = new Map();
-  const sorted = [...days.values()].sort((a, b) =>
-    a.date.localeCompare(b.date),
-  );
-  for (const entry of sorted) addToMonth(byMonth, entry.date, entry);
-  return byMonth;
+  const higher = (current: number | null, value: unknown) =>
+    typeof value === "number" && (current === null || value > current)
+      ? value
+      : current;
+  for (const [dt, value] of values(series.level)) {
+    const entry = day(dt);
+    entry.level = higher(entry.level, value);
+  }
+  for (const [dt, value] of values(series.discharge)) {
+    const entry = day(dt);
+    entry.discharge = higher(entry.discharge, value);
+  }
+  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
 }

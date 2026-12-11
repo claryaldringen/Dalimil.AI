@@ -54,20 +54,20 @@ function makeDeps() {
     // shape does not matter, the reader formats what it gets
   }));
   const fetchPosts = vi.fn(async () => []);
-  const fetchDailyHydro = vi.fn(
+  const fetchHydroYear = vi.fn(
     async (
       _id: string,
       _y: number,
-      _m: number,
-    ): Promise<
-      { date: string; level: number | null; discharge: number | null }[]
-    > => [],
+    ): Promise<{
+      readings: "hourly" | "daily";
+      days: { date: string; level: number | null; discharge: number | null }[];
+    }> => ({ readings: "hourly", days: [] }),
   );
   const fetchHydroStations = vi.fn(async () => []);
   /** The municipality's water stations (source chmu_hydro): none at first. */
   let hydroSource: object | null = null;
   const deps = {
-    chmuService: { fetchDailyWeather, fetchDailyHydro, fetchHydroStations },
+    chmuService: { fetchDailyWeather, fetchHydroYear, fetchHydroStations },
     budgetService: { fetchBudgetsForIcos },
     populationService: { fetchPopulationData },
     munipolisService: { fetchPosts },
@@ -87,7 +87,7 @@ function makeDeps() {
     fetchBudgetsForIcos,
     fetchPopulationData,
     fetchPosts,
-    fetchDailyHydro,
+    fetchHydroYear,
     chooseWaterStations: (...ids: string[]) => {
       hydroSource = {
         id: "s2",
@@ -226,11 +226,12 @@ describe("loadPublicData", () => {
   });
 
   it("reads the water levels of the municipality's water stations", async () => {
-    const { deps, fetchDailyHydro, chooseWaterStations } = makeDeps();
+    const { deps, fetchHydroYear, chooseWaterStations } = makeDeps();
     chooseWaterStations("H1");
-    fetchDailyHydro.mockImplementation(async (_id, _y, m) =>
-      m === 5 ? [{ date: "2025-05-03", level: 330, discharge: 212 }] : [],
-    );
+    fetchHydroYear.mockImplementation(async () => ({
+      readings: "hourly",
+      days: [{ date: "2025-05-03", level: 330, discharge: 212 }],
+    }));
     const data = await loadPublicData(deps, { municipality, year: 2025 });
     expect(data.notApplicable.map((s) => s.source)).not.toContain("hydro");
     expect(data.entries.filter((e) => e.source === "hydro")).toMatchObject([
@@ -240,12 +241,12 @@ describe("loadPublicData", () => {
   });
 
   it("reads the water levels again when the water stations change", async () => {
-    const { deps, fetchDailyHydro, chooseWaterStations } = makeDeps();
+    const { deps, fetchHydroYear, chooseWaterStations } = makeDeps();
     chooseWaterStations("H1");
     await loadPublicData(deps, { municipality, year: 2025 });
     chooseWaterStations("H2");
     await loadPublicData(deps, { municipality, year: 2025 });
-    expect(fetchDailyHydro.mock.calls.map(([id]) => id)).toContain("H2");
+    expect(fetchHydroYear.mock.calls.map(([id]) => id)).toContain("H2");
   });
 
   it("reports the water levels as failed when the water stations cannot be looked up", async () => {

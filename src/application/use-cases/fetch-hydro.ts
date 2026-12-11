@@ -4,6 +4,7 @@ import type {
   ChmuService,
   HydroObservation,
   HydroStation,
+  HydroYear,
 } from "@/domain/services/chmu-service";
 import { czechPlural } from "@/lib/activity";
 import {
@@ -86,12 +87,42 @@ function highest(
 }
 
 /**
+ * How the month's values are worded: the hourly readings give the day's
+ * highest values, the daily means only the means – which understate a
+ * flood, so the writer must not take them for its peak.
+ */
+const WORDING = {
+  hourly: {
+    measuredAt: (station: string) =>
+      `Z hodinových měření vodoměrné stanice ${station}.`,
+    discharge: "Nejvyšší průtok",
+    level: "Nejvyšší vodní stav",
+    floodDays: "Dny, kdy vodní stav dosáhl stupně povodňové aktivity",
+    noFlood: "Vodní stav nedosáhl",
+    sourceUrl: "https://opendata.chmi.cz/hydrology/historical/data/hourly/",
+  },
+  daily: {
+    measuredAt: (station: string) =>
+      `Z průměrných denních hodnot vodoměrné stanice ${station} (hodinová měření roku ČHMÚ nezveřejnil).`,
+    discharge: "Nejvyšší průměrný denní průtok",
+    level: "Nejvyšší průměrný denní vodní stav",
+    floodDays:
+      "Dny, kdy průměrný denní vodní stav dosáhl stupně povodňové aktivity",
+    noFlood: "Průměrný denní vodní stav nedosáhl",
+    sourceUrl: "https://opendata.chmi.cz/hydrology/historical/data/daily/",
+  },
+} as const;
+
+type Wording = (typeof WORDING)[HydroYear["readings"]];
+
+/**
  * How many days the water level reached each flood-warning level (stupeň
  * povodňové aktivity) the station has; nothing when it has none.
  */
 function floodLevels(
   days: HydroObservation[],
   station: Pick<HydroStation, "spa1h" | "spa2h" | "spa3h"> | null,
+  wording: Wording,
 ): string | null {
   if (!station) return null;
   const levels = [station.spa1h, station.spa2h, station.spa3h].flatMap(
@@ -104,9 +135,9 @@ function floodLevels(
   }));
   if (reached.every((l) => l.days === 0)) {
     const lowest = levels[0];
-    return `Vodní stav nedosáhl ${lowest.degree}. stupně povodňové aktivity (${czechNumber(lowest.cm)} cm).`;
+    return `${wording.noFlood} ${lowest.degree}. stupně povodňové aktivity (${czechNumber(lowest.cm)} cm).`;
   }
-  return `Dny s vodním stavem na stupni povodňové aktivity nebo nad ním: ${reached
+  return `${wording.floodDays}: ${reached
     .map(
       (l) =>
         `${l.degree}. stupeň (${czechNumber(l.cm)} cm) ${czechPlural(l.days, "den", "dny", "dní")}`,
@@ -119,6 +150,7 @@ function monthEntry(
   chosen: ChosenHydroStation,
   listed: HydroStation | null,
   measuredAt: string,
+  wording: Wording,
   days: HydroObservation[],
   year: number,
   month: number,
@@ -127,18 +159,18 @@ function monthEntry(
   const level = highest(days, (d) => d.level);
   if (!discharge && !level) return null;
 
-  const parts = [`Měřeno ve vodoměrné stanici ${measuredAt}.`];
+  const parts: string[] = [wording.measuredAt(measuredAt)];
   if (discharge) {
     parts.push(
-      `Nejvyšší průtok ${czechNumber(discharge.value)} m³/s dne ${czechDay(discharge.date)}`,
+      `${wording.discharge} ${czechNumber(discharge.value)} m³/s dne ${czechDay(discharge.date)}`,
     );
   }
   if (level) {
     parts.push(
-      `Nejvyšší vodní stav ${czechNumber(level.value)} cm dne ${czechDay(level.date)}`,
+      `${wording.level} ${czechNumber(level.value)} cm dne ${czechDay(level.date)}`,
     );
   }
-  const flood = floodLevels(days, listed);
+  const flood = floodLevels(days, listed, wording);
   if (flood) parts.push(flood);
 
   const mm = String(month).padStart(2, "0");
@@ -155,15 +187,15 @@ function monthEntry(
     category: "voda",
     date: new Date(`${year}-${mm}-01`),
     dateEnd: new Date(`${year}-${mm}-${lastDay}`),
-    sourceUrl: "https://opendata.chmi.cz/hydrology/historical/data/daily/",
+    sourceUrl: wording.sourceUrl,
     tags: ["voda", MONTH_NAMES[month - 1], String(year)],
   };
 }
 
 /**
- * One station's months. ČHMÚ publishes a station's year at once: without
- * it (404) the station has nothing for the year. When every month failed
- * to download, the read fails (an outage, tried again).
+ * One station's months, from its year: ČHMÚ publishes a station's year at
+ * once. Without it (404) the station has nothing for the year; a year that
+ * fails to download fails the read (an outage, tried again).
  */
 async function readStation(
   chmuService: ChmuService,
@@ -174,38 +206,42 @@ async function readStation(
 ): Promise<PublicDataEntry[]> {
   const stream = chosen.streamName ? ` na toku ${chosen.streamName}` : "";
   const measuredAt = `ČHMÚ ${chosen.stationName}${stream}${listed ? distanceFromMunicipality(listed, place) : ""}`;
-  const entries: PublicDataEntry[] = [];
-  let answered = 0;
-  let failure: unknown = undefined;
-  for (const month of ALL_MONTHS) {
-    let days: HydroObservation[];
-    try {
-      days = await chmuService.fetchDailyHydro(chosen.stationId, year, month);
-    } catch (e) {
-      if (isNotPublished(e)) break;
-      failure ??= e;
-      continue;
-    }
-    answered += 1;
-    const entry = monthEntry(chosen, listed, measuredAt, days, year, month);
-    if (entry) entries.push(entry);
-  }
-  if (answered === 0 && failure !== undefined) {
+  let hydro: HydroYear;
+  try {
+    hydro = await chmuService.fetchHydroYear(chosen.stationId, year);
+  } catch (e) {
+    if (isNotPublished(e)) return [];
     console.warn(
       `[hydro] Failed to fetch ${year} for station ${chosen.stationId}:`,
-      failure instanceof Error ? failure.message : failure,
+      e instanceof Error ? e.message : e,
     );
     throw new Error(
       `ČHMÚ teď nevrací vodní stavy stanice ${chosen.stationName}`,
     );
   }
-  return entries;
+  const wording = WORDING[hydro.readings];
+  return ALL_MONTHS.flatMap((month) => {
+    const prefix = `${year}-${String(month).padStart(2, "0")}-`;
+    const days = hydro.days.filter((d) => d.date.startsWith(prefix));
+    const entry = monthEntry(
+      chosen,
+      listed,
+      measuredAt,
+      wording,
+      days,
+      year,
+      month,
+    );
+    return entry ? [entry] : [];
+  });
 }
 
 /**
  * The water levels of the year at the municipality's water stations, month
  * by month: the highest discharge and level with their days, and how many
- * days the level reached each flood-warning level. ČHMÚ's list of stations
+ * days the level reached each flood-warning level – from the hourly
+ * readings, or from the daily means (and called so) for a year ČHMÚ has
+ * only those of. ČHMÚ's list of stations
  * gives the flood-warning levels: a list that cannot be downloaded fails
  * the read rather than leave them out.
  */
