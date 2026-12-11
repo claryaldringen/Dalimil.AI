@@ -30,15 +30,28 @@ const MAX_STATION_PROBES = 5;
 /** What the writer is told when the temperature could not be downloaded. */
 const NO_TEMPERATURE_NOW = "ČHMÚ teď nevrací teplotu z okolní stanice";
 
+/** A station near that measured the month's temperature. */
+interface ClimateStation {
+  station: MeteoStation;
+  /** The month's temperature readings there. */
+  temperature: WeatherObservation[];
+  /**
+   * Every station closer to the base answered: it is the nearest that
+   * measures the temperature, and can be remembered. A station that could
+   * not be asked might be nearer.
+   */
+  nearest: boolean;
+}
+
 /**
  * Find the nearest climate station that has temperature data (T/TMA/TMI).
- * Probes up to MAX_STATION_PROBES nearby stations by fetching the month
- * and checking if temperature elements are present. A station that could
- * not be asked may be the one: when none had the temperature and one could
- * not be asked, the search fails (an outage, tried again), so the weather
- * does not lose its temperature silently. Only when every station answered
- * without it – a station without data for the year (404) answers too – is
- * there none.
+ * Probes up to MAX_STATION_PROBES nearby stations (other than `excluded`)
+ * by fetching the month and checking if temperature elements are present.
+ * A station that could not be asked may be the one: when none had the
+ * temperature and one could not be asked, the search fails (an outage,
+ * tried again), so the weather does not lose its temperature silently.
+ * Only when every station answered without it – a station without data
+ * for the year (404) answers too – is there none.
  */
 async function findClimateStation(
   chmuService: ChmuService,
@@ -46,10 +59,11 @@ async function findClimateStation(
   baseStation: MeteoStation,
   year: number,
   month: number,
-): Promise<MeteoStation | null> {
+  excluded?: string,
+): Promise<ClimateStation | null> {
   // Sort by distance from base station (Haversine approximation via lat/lon diff)
   const candidates = stations
-    .filter((s) => s.id !== baseStation.id)
+    .filter((s) => s.id !== baseStation.id && s.id !== excluded)
     .map((s) => ({
       station: s,
       dist:
@@ -71,11 +85,14 @@ async function findClimateStation(
       if (!isNotPublished(e)) unanswered ??= e;
       continue;
     }
-    if (observations.some((o) => TEMP_ELEMENTS.has(o.element))) {
+    const temperature = observations.filter((o) =>
+      TEMP_ELEMENTS.has(o.element),
+    );
+    if (temperature.length > 0) {
       console.log(
         `[weather] Auto-discovered climate station: ${station.name} (${station.id})`,
       );
-      return station;
+      return { station, temperature, nearest: unanswered === undefined };
     }
   }
   if (unanswered !== undefined) {
@@ -93,7 +110,8 @@ interface StationConfig {
   stationName?: string;
   /**
    * The station near that measures the temperature when this one does not,
-   * found once and used by later reads without looking again.
+   * found once and used by later reads without looking again – unless it
+   * has no temperature for their year.
    */
   temperatureStationId?: string;
   temperatureStationName?: string;
@@ -170,8 +188,8 @@ async function weatherStation(
 /**
  * Saves the station that measures the temperature in the municipality's
  * weather setting – only while the setting still has the station it was
- * found for (another one may have been chosen meanwhile). Not saving it
- * costs the next read only the search.
+ * found for (another one may have been chosen meanwhile), in one statement.
+ * Not saving it costs the next read only the search.
  */
 async function rememberTemperatureStation(
   repository: MunicipalitySourceRepository,
@@ -180,19 +198,12 @@ async function rememberTemperatureStation(
   found: MeteoStation,
 ): Promise<void> {
   try {
-    const source = await repository.findByMunicipalityAndAdapter(
+    await repository.mergeConfigIf(
       municipalityId,
       "chmu_weather",
+      { key: "stationId", value: stationId },
+      { temperatureStationId: found.id, temperatureStationName: found.name },
     );
-    const config = source?.config as Partial<StationConfig> | undefined;
-    if (!source || config?.stationId !== stationId) return;
-    await repository.update(source.id, {
-      config: {
-        ...config,
-        temperatureStationId: found.id,
-        temperatureStationName: found.name,
-      },
-    });
   } catch (e) {
     console.warn(
       "[weather] Could not remember the temperature station:",
@@ -258,16 +269,19 @@ async function readWeatherMonths(
       : null;
 
   // The station the temperature comes from when the municipality's does not
-  // measure it: the remembered one, or one found on the first month that
-  // lacks it (undefined until looked for; null when there is none).
-  let temperatureStation: TemperatureStation | null | undefined =
+  // measure it: the remembered one, or one looked for on the first month
+  // that lacks it – also when the remembered one has given no temperature
+  // of the year yet. Looked for once a read.
+  let temperatureStation: TemperatureStation | null =
     config.temperatureStationId
       ? {
           name: config.temperatureStationName ?? config.temperatureStationId,
           ...findListed(config.temperatureStationId),
           id: config.temperatureStationId,
         }
-      : undefined;
+      : null;
+  let searched = false;
+  let temperatureGiven = false;
 
   for (const month of ALL_MONTHS) {
     // Fetch from configured station
@@ -293,31 +307,42 @@ async function readWeatherMonths(
     let temperatureFrom: TemperatureStation | null = null;
     const hasTemp = observations.some((o) => TEMP_ELEMENTS.has(o.element));
     if (!hasTemp) {
-      if (temperatureStation === undefined) {
+      let temperature = temperatureStation
+        ? await monthTemperature(chmuService, temperatureStation, year, month)
+        : [];
+      // A remembered station with a month's gap keeps its place; one that
+      // has no temperature of the year is replaced for the read.
+      if (temperature.length === 0 && !searched && !temperatureGiven) {
+        searched = true;
         // The search needs the station list: a list that is down fails the read
         const all = await stationList;
         const found = baseStation
-          ? await findClimateStation(chmuService, all, baseStation, year, month)
+          ? await findClimateStation(
+              chmuService,
+              all,
+              baseStation,
+              year,
+              month,
+              temperatureStation?.id,
+            )
           : null;
         if (found) {
-          await rememberTemperatureStation(
-            deps.municipalitySourceRepository,
-            municipality.id,
-            config.stationId,
-            found,
-          );
+          if (found.nearest) {
+            await rememberTemperatureStation(
+              deps.municipalitySourceRepository,
+              municipality.id,
+              config.stationId,
+              found.station,
+            );
+          }
+          temperatureStation = found.station;
+          temperature = found.temperature;
         }
-        temperatureStation = found;
       }
-      if (temperatureStation) {
-        const temperature = await monthTemperature(
-          chmuService,
-          temperatureStation,
-          year,
-          month,
-        );
-        observations.push(...temperature);
-        if (temperature.length > 0) temperatureFrom = temperatureStation;
+      observations.push(...temperature);
+      if (temperature.length > 0) {
+        temperatureGiven = true;
+        temperatureFrom = temperatureStation;
       }
     }
 

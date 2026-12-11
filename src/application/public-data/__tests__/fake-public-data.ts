@@ -40,7 +40,7 @@ export function fakePublicDataDeps() {
         }),
       ),
       create: vi.fn(),
-      update: vi.fn(async () => ({})),
+      mergeConfigIf: vi.fn(async () => true),
     },
   };
 }
