@@ -62,10 +62,12 @@ export async function POST(request: Request, { params }: Params) {
       lastError: null,
     });
   }
-  // The weather read from the old station (or none) is not served again.
-  if (parsed.data.type === "chmu_weather") {
-    forgetPublicData(municipalityId, "weather");
-  }
+  // The weather or water levels read from the old stations (or none) are
+  // not served again.
+  forgetPublicData(
+    municipalityId,
+    parsed.data.type === "chmu_weather" ? "weather" : "hydro",
+  );
 
   return NextResponse.json({ source });
 }

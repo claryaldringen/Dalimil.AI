@@ -221,7 +221,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
     {
       name: "read_materials",
       description:
-        "Reads everything the chronicle can use for its year, page by page: what the user gave, the municipality's website and the year's public data (events, weather, elections, population, budget, municipal announcements; nothing is saved). The first page may take a few minutes while the public data is not loaded yet. Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
+        "Reads everything the chronicle can use for its year, page by page: what the user gave, the municipality's website and the year's public data (events, weather, water levels, elections, population, budget, municipal announcements; nothing is saved). The first page may take a few minutes while the public data is not loaded yet. Read every page until page equals pages. Page 1 also lists the newest files the user uploaded in the app (read them with read_upload).",
       inputSchema: {
         chronicleId,
         page: z.number().int().min(1).optional().describe("1-based, default 1"),

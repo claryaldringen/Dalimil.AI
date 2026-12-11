@@ -68,8 +68,9 @@ describe("/api/municipalities/[id]/chmu-config", () => {
     });
   });
 
-  it("keeps the public data when the water stations change", async () => {
+  it("forgets the water levels read from the old water stations", async () => {
     await post({ type: "chmu_hydro", config: { stations: [] } });
-    expect(forgetPublicData).not.toHaveBeenCalled();
+    expect(forgetPublicData).toHaveBeenCalledTimes(1);
+    expect(forgetPublicData).toHaveBeenCalledWith("m1", "hydro");
   });
 });

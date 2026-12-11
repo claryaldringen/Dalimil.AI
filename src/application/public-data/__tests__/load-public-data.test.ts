@@ -54,16 +54,30 @@ function makeDeps() {
     // shape does not matter, the reader formats what it gets
   }));
   const fetchPosts = vi.fn(async () => []);
+  const fetchDailyHydro = vi.fn(
+    async (
+      _id: string,
+      _y: number,
+      _m: number,
+    ): Promise<
+      { date: string; level: number | null; discharge: number | null }[]
+    > => [],
+  );
+  const fetchHydroStations = vi.fn(async () => []);
+  /** The municipality's water stations (source chmu_hydro): none at first. */
+  let hydroSource: object | null = null;
   const deps = {
-    chmuService: { fetchDailyWeather },
+    chmuService: { fetchDailyWeather, fetchDailyHydro, fetchHydroStations },
     budgetService: { fetchBudgetsForIcos },
     populationService: { fetchPopulationData },
     munipolisService: { fetchPosts },
     municipalitySourceRepository: {
-      findByMunicipalityAndAdapter: vi.fn(async () => ({
-        id: "s1",
-        config: { stationId: "ST1" },
-      })),
+      findByMunicipalityAndAdapter: vi.fn(
+        async (_municipalityId: string, adapterId: string) =>
+          adapterId === "chmu_hydro"
+            ? hydroSource
+            : { id: "s1", config: { stationId: "ST1" } },
+      ),
       create: vi.fn(),
     },
   };
@@ -73,6 +87,19 @@ function makeDeps() {
     fetchBudgetsForIcos,
     fetchPopulationData,
     fetchPosts,
+    fetchDailyHydro,
+    chooseWaterStations: (...ids: string[]) => {
+      hydroSource = {
+        id: "s2",
+        config: {
+          stations: ids.map((stationId) => ({
+            stationId,
+            stationName: `Stanice ${stationId}`,
+            streamName: "Berounka",
+          })),
+        },
+      };
+    },
   };
 }
 
@@ -93,16 +120,25 @@ afterEach(() => {
 });
 
 describe("publicSourcesFor", () => {
-  const statusOf = (m: Partial<Municipality>, year: number, source: string) =>
-    publicSourcesFor({ ...municipality, ...m }, year, NOW).find(
+  const withWaterStation = {
+    ...municipality,
+    hydroStations: [{ stationId: "H1" }],
+  };
+  const statusOf = (
+    m: Partial<Municipality> & { hydroStations?: { stationId: string }[] },
+    year: number,
+    source: string,
+  ) =>
+    publicSourcesFor({ ...withWaterStation, ...m }, year, NOW).find(
       (s) => s.source === source,
     );
 
   it("lists every source in order with its label", () => {
-    const all = publicSourcesFor(municipality, 2024, NOW);
+    const all = publicSourcesFor(withWaterStation, 2024, NOW);
     expect(all.map((s) => s.source)).toEqual([
       "wikipedia",
       "weather",
+      "hydro",
       "elections",
       "budget",
       "population",
@@ -110,6 +146,21 @@ describe("publicSourcesFor", () => {
     ]);
     expect(all.every((s) => s.applies)).toBe(true);
     expect(all[0].label).toBe("Události v ČR a ve světě (Wikipedie)");
+    expect(all[2].label).toBe("Vodní stavy (ČHMÚ)");
+  });
+
+  it("applies the water levels only with a chosen water station", () => {
+    const none = {
+      applies: false,
+      reason: "obec nemá vybranou vodoměrnou stanici",
+    };
+    expect(statusOf({ hydroStations: [] }, 2024, "hydro")).toMatchObject(none);
+    expect(
+      publicSourcesFor(municipality, 2024, NOW).find(
+        (s) => s.source === "hydro",
+      ),
+    ).toMatchObject(none);
+    expect(statusOf({}, 2024, "hydro")?.applies).toBe(true);
   });
 
   it("gives the reason a source does not apply", () => {
@@ -166,9 +217,65 @@ describe("loadPublicData", () => {
     });
     expect(fetchBudgetsForIcos).not.toHaveBeenCalled();
     expect(fetchPosts).toHaveBeenCalledTimes(1);
-    expect(data.notApplicable.map((s) => s.source)).toEqual(["budget"]);
+    expect(data.notApplicable.map((s) => s.source)).toEqual([
+      "hydro",
+      "budget",
+    ]);
     expect(data.entries.some((e) => e.source === "wikipedia")).toBe(true);
     expect(data.failed).toEqual([]);
+  });
+
+  it("reads the water levels of the municipality's water stations", async () => {
+    const { deps, fetchDailyHydro, chooseWaterStations } = makeDeps();
+    chooseWaterStations("H1");
+    fetchDailyHydro.mockImplementation(async (_id, _y, m) =>
+      m === 5 ? [{ date: "2025-05-03", level: 330, discharge: 212 }] : [],
+    );
+    const data = await loadPublicData(deps, { municipality, year: 2025 });
+    expect(data.notApplicable.map((s) => s.source)).not.toContain("hydro");
+    expect(data.entries.filter((e) => e.source === "hydro")).toMatchObject([
+      { title: "Vodní stav – Berounka, Stanice H1 – květen 2025" },
+    ]);
+    expect(data.failed).toEqual([]);
+  });
+
+  it("reads the water levels again when the water stations change", async () => {
+    const { deps, fetchDailyHydro, chooseWaterStations } = makeDeps();
+    chooseWaterStations("H1");
+    await loadPublicData(deps, { municipality, year: 2025 });
+    chooseWaterStations("H2");
+    await loadPublicData(deps, { municipality, year: 2025 });
+    expect(fetchDailyHydro.mock.calls.map(([id]) => id)).toContain("H2");
+  });
+
+  it("reports the water levels as failed when the water stations cannot be looked up", async () => {
+    const { deps } = makeDeps();
+    vi.mocked(
+      deps.municipalitySourceRepository.findByMunicipalityAndAdapter,
+    ).mockImplementation(async (_m, adapterId) => {
+      if (adapterId === "chmu_hydro") throw new Error("databáze neodpověděla");
+      return { id: "s1", config: { stationId: "ST1" } } as never;
+    });
+    const reported: ActivityItem[] = [];
+    const data = await loadPublicData(deps, {
+      municipality,
+      year: 2025,
+      report: (item) => reported.push(item),
+    });
+    expect(data.failed).toEqual([
+      {
+        source: "hydro",
+        label: "Vodní stavy (ČHMÚ)",
+        error: "databáze neodpověděla",
+      },
+    ]);
+    expect(data.entries.some((e) => e.source === "wikipedia")).toBe(true);
+    expect(reported).toContainEqual(
+      expect.objectContaining({
+        label: "Vodní stavy (ČHMÚ)",
+        state: "failed",
+      }),
+    );
   });
 
   it("retries a failing reader once and reports it as failed", async () => {
@@ -390,6 +497,9 @@ describe("loadPublicData", () => {
       deps.municipalitySourceRepository.findByMunicipalityAndAdapter,
     );
     lookup.mockResolvedValue(null);
+    const stationLookups = () =>
+      lookup.mock.calls.filter(([, adapter]) => adapter === "chmu_weather")
+        .length;
     const bare = { ...municipality, context: {} } as unknown as Municipality;
     const reported: ActivityItem[] = [];
     const data = await loadPublicData(deps, {
@@ -397,7 +507,7 @@ describe("loadPublicData", () => {
       year: 2024,
       report: (item) => reported.push(item),
     });
-    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(stationLookups()).toBe(1);
     expect(fetchDailyWeather).not.toHaveBeenCalled();
     expect(data.failed).toEqual([]);
     expect(data.unavailable).toEqual([
@@ -422,7 +532,7 @@ describe("loadPublicData", () => {
       municipality: bare,
       year: 2024,
     });
-    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(stationLookups()).toBe(1);
     expect(formatPublicData(again)).toBe(text);
   });
 
@@ -690,6 +800,9 @@ describe("loadPublicData", () => {
     expect(fetchBudgetsForIcos).not.toHaveBeenCalled();
     expect(fetchPopulationData).not.toHaveBeenCalled();
     expect(fetchPosts).not.toHaveBeenCalled();
+    expect(
+      deps.municipalitySourceRepository.findByMunicipalityAndAdapter,
+    ).not.toHaveBeenCalledWith("m1", "chmu_hydro");
     expect(new Set(data.entries.map((e) => e.source))).toEqual(
       new Set(["wikipedia"]),
     );
@@ -780,6 +893,7 @@ describe("formatPublicData", () => {
     expect(blocks.map((b) => b.split("\n")[0])).toEqual([
       "## Události v ČR a ve světě (Wikipedie)",
       "## Počasí (ČHMÚ)",
+      "## Vodní stavy (ČHMÚ): pro rok 2024 nic",
       "## Výsledky voleb (ČSÚ): pro rok 2024 nic",
       "## Rozpočet obce (Monitor státní pokladny): teď se nepodařilo stáhnout (výpadek)",
       "## Počet obyvatel (ČSÚ): pro rok 2024 nic",

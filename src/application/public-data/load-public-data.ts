@@ -1,7 +1,7 @@
 /**
- * Loads the year's public data (Wikipedia events, weather, elections, budget,
- * population, Munipolis) when the writer needs it. Nothing is saved: results
- * are only held in a short in-memory cache.
+ * Loads the year's public data (Wikipedia events, weather, water levels,
+ * elections, budget, population, Munipolis) when the writer needs it.
+ * Nothing is saved: results are only held in a short in-memory cache.
  */
 
 import type { KnowledgeItem, Municipality } from "@/domain/entities";
@@ -21,6 +21,11 @@ import {
   hasElectionsIn,
   readElectionResults,
 } from "../use-cases/fetch-election-results";
+import {
+  hydroStationsOf,
+  readHydro,
+  type ChosenHydroStation,
+} from "../use-cases/fetch-hydro";
 import { readMunipolis } from "../use-cases/fetch-munipolis";
 import { readPopulation } from "../use-cases/fetch-population";
 import { readWeather } from "../use-cases/fetch-weather";
@@ -53,6 +58,7 @@ export const BUDGET_TIMEOUT_MS = 120_000;
 const MUNIPOLIS_YEARS = 2;
 const NO_ICO = "chybí IČO obce";
 const NO_CSU_CODE = "chybí kód obce ČSÚ";
+const NO_WATER_STATION = "obec nemá vybranou vodoměrnou stanici";
 
 export interface PublicSourceStatus {
   source: PublicSource;
@@ -79,14 +85,26 @@ export type LoadPublicDataDeps = {
   municipalitySourceRepository: MunicipalitySourceRepository;
 };
 
+/**
+ * What decides which public sources apply: the municipality's codes and its
+ * water stations, kept apart in its ČHMÚ setting (`hydroStationsOf`) –
+ * without them the water levels do not apply.
+ */
+export type PublicSourcesSubject = Pick<
+  Municipality,
+  "ico" | "cisObce" | "nutsOkres" | "munipolisSlug"
+> & { hydroStations?: readonly Pick<ChosenHydroStation, "stationId">[] };
+
 /** Which public sources can be read for the municipality and year, and why not. */
 export function publicSourcesFor(
-  m: Pick<Municipality, "ico" | "cisObce" | "nutsOkres" | "munipolisSlug">,
+  m: PublicSourcesSubject,
   year: number,
   now: Date = new Date(),
 ): PublicSourceStatus[] {
   const reasonNot = (source: PublicSource): string | undefined => {
     switch (source) {
+      case "hydro":
+        return m.hydroStations?.length ? undefined : NO_WATER_STATION;
       case "budget":
         return m.ico ? undefined : NO_ICO;
       case "population":
@@ -144,6 +162,7 @@ function sourceKey(
   source: PublicSource,
   municipality: Municipality,
   year: number,
+  hydroStations: readonly ChosenHydroStation[],
 ): string {
   const m = municipality;
   const ctx = (m.context ?? {}) as { lat?: number; lon?: number };
@@ -151,6 +170,8 @@ function sourceKey(
     switch (source) {
       case "weather":
         return [ctx.lat, ctx.lon];
+      case "hydro":
+        return [hydroStations.map((s) => s.stationId), ctx.lat, ctx.lon];
       case "elections":
         return [m.cisObce, m.nutsOkres];
       case "budget":
@@ -214,12 +235,15 @@ function readSource(
   source: PublicSource,
   municipality: Municipality,
   year: number,
+  hydroStations: ChosenHydroStation[],
 ): Promise<PublicDataEntry[]> {
   switch (source) {
     case "wikipedia":
       return readWikipediaEvents(year);
     case "weather":
       return readWeather(deps, municipality, year);
+    case "hydro":
+      return readHydro(deps, municipality, hydroStations, year);
     case "elections":
       return readElectionResults(deps, municipality, year);
     case "budget":
@@ -396,10 +420,32 @@ export async function loadPublicData(
 ): Promise<PublicData> {
   const { municipality, year, abortSignal, report, sources } = input;
   if (abortSignal?.aborted) throw abortSignal.reason;
+  const wanted = (source: PublicSource) => !sources || sources.includes(source);
 
-  const statuses = publicSourcesFor(municipality, year).filter(
-    (s) => !sources || sources.includes(s.source),
-  );
+  // The water levels apply only with the water stations kept in the
+  // municipality's ČHMÚ setting. A lookup that fails is the source's outage,
+  // not a reason to fail the load.
+  let hydroStations: ChosenHydroStation[] = [];
+  let hydroLookupError: string | undefined;
+  if (wanted("hydro")) {
+    try {
+      hydroStations = await hydroStationsOf(
+        deps.municipalitySourceRepository,
+        municipality.id,
+      );
+    } catch (e) {
+      hydroLookupError = shortError("[loadPublicData]", "hydro", e);
+    }
+    if (abortSignal?.aborted) throw abortSignal.reason;
+  }
+
+  const statuses = publicSourcesFor({ ...municipality, hydroStations }, year)
+    .map((s) =>
+      s.source === "hydro" && hydroLookupError !== undefined
+        ? { source: s.source, label: s.label, applies: true }
+        : s,
+    )
+    .filter((s) => wanted(s.source));
   const applicable = statuses.filter((s) => s.applies);
   const result: PublicData = {
     year,
@@ -425,7 +471,11 @@ export async function loadPublicData(
           state: "done",
           note: result.unavailable ?? entriesNote(result.entries.length),
         });
-      const key = sourceKey(status.source, municipality, year);
+      if (status.source === "hydro" && hydroLookupError !== undefined) {
+        report?.({ ...shown, state: "failed", note: hydroLookupError });
+        return { status, error: hydroLookupError };
+      }
+      const key = sourceKey(status.source, municipality, year, hydroStations);
       const hit = cache.get(key);
       if (hit && Date.now() - hit.at < PUBLIC_DATA_CACHE_MS) {
         done(hit);
@@ -439,7 +489,7 @@ export async function loadPublicData(
       report?.({ ...shown, state: "running" });
       try {
         const read = sharedRead(key, status.source, () =>
-          readSource(deps, status.source, municipality, year),
+          readSource(deps, status.source, municipality, year, hydroStations),
         );
         const result = await waitFor(key, read, abortSignal);
         if ("error" in result) {

@@ -29,6 +29,7 @@ import {
   type PublicData,
 } from "@/application/public-data/load-public-data";
 import type { PublicSource } from "@/application/public-data/types";
+import { hydroStationsOf } from "@/application/use-cases/fetch-hydro";
 import {
   isDiscoveringContext,
   publicSourcesForChat,
@@ -284,11 +285,16 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const [items, website, municipality] = await Promise.all([
-            loadYearMaterials(c, ctx.municipalityId, ctx.year),
-            loadYearWebsite(c, ctx.municipalityId, ctx.year),
-            findMunicipality(ctx),
-          ]);
+          const [items, website, municipality, hydroStations] =
+            await Promise.all([
+              loadYearMaterials(c, ctx.municipalityId, ctx.year),
+              loadYearWebsite(c, ctx.municipalityId, ctx.year),
+              findMunicipality(ctx),
+              hydroStationsOf(
+                c.municipalitySourceRepository,
+                ctx.municipalityId,
+              ),
+            ]);
           const byOrigin: Record<string, number> = {};
           for (const item of items) {
             const origin = ORIGIN_LABELS[item.sourceType] ?? item.sourceType;
@@ -298,13 +304,14 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
             ok: true as const,
             materials: { total: items.length, byOrigin },
             website: { items: website.length },
-            publicData: publicSourcesForChat(municipality, ctx.year).map(
-              ({ label, applies, reason }) => ({
-                label,
-                applies,
-                ...(reason !== undefined && { reason }),
-              }),
-            ),
+            publicData: publicSourcesForChat(
+              { ...municipality, hydroStations },
+              ctx.year,
+            ).map(({ label, applies, reason }) => ({
+              label,
+              applies,
+              ...(reason !== undefined && { reason }),
+            })),
           };
         } catch (e) {
           return { ok: false as const, error: errorMessage(e) };
@@ -329,7 +336,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
 
     searchMaterials: tool({
       description:
-        "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, elections, population, budget) – for words such as a name, a place or an event – and returns the matching items with their date and source. Search here before asking the user about something these may already say. The year's events in the Czech Republic and in the world are in the public data: list them all with `events` (words narrow them) before you write about them or look for them on the internet. Takes up to a few minutes when the public data is not loaded yet. `failedSources` names public sources that are not responding now: never ask the user for what they give.",
+        "Searches everything the writer sees for the year: what the user gave, the municipality's website and the public data (events, weather, water levels, elections, population, budget) – for words such as a name, a place or an event – and returns the matching items with their date and source. Search here before asking the user about something these may already say. The year's events in the Czech Republic and in the world are in the public data: list them all with `events` (words narrow them) before you write about them or look for them on the internet. Takes up to a few minutes when the public data is not loaded yet. `failedSources` names public sources that are not responding now: never ask the user for what they give.",
       inputSchema: z
         .object({
           query: z

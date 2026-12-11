@@ -8,6 +8,7 @@ import {
 } from "@/application/chronicle/template";
 import { deletionSummary } from "@/application/use-cases/delete-municipality";
 import { publicSourcesFor } from "@/application/public-data/load-public-data";
+import { parseHydroStations } from "@/application/use-cases/fetch-hydro";
 import { NotFoundError } from "@/domain/errors";
 import { DEFAULT_WRITING_MODEL_ID } from "@/lib/constants";
 import { MunicipalityHeader } from "@/components/municipality/municipality-header";
@@ -63,9 +64,7 @@ export default async function MunicipalityPage({
     : thisYear - 1;
 
   const weatherConfig = weather?.config as Partial<WeatherStation> | undefined;
-  const hydroConfig = hydro?.config as
-    | { stations?: HydroStation[] }
-    | undefined;
+  const hydroStations: HydroStation[] = parseHydroStations(hydro?.config);
 
   return (
     <div className="pb-12">
@@ -100,7 +99,10 @@ export default async function MunicipalityPage({
           defaultAiModelId={DEFAULT_WRITING_MODEL_ID}
           publicSources={{
             year: defaultYear,
-            sources: publicSourcesFor(municipality, defaultYear),
+            sources: publicSourcesFor(
+              { ...municipality, hydroStations },
+              defaultYear,
+            ),
           }}
           chmu={{
             weather:
@@ -110,7 +112,7 @@ export default async function MunicipalityPage({
                     stationName: weatherConfig.stationName,
                   }
                 : null,
-            hydro: hydroConfig?.stations ?? [],
+            hydro: hydroStations,
           }}
         />
       </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloudSun, Loader2, Search, Waves, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -129,11 +130,16 @@ export function ChmuStations({
   municipalityId: string;
   initial: ChmuStationsConfig;
 }) {
+  const router = useRouter();
   const [weather, setWeather] = useState(initial.weather);
   const [hydro, setHydro] = useState(initial.hydro);
   const [changingWeather, setChangingWeather] = useState(!initial.weather);
   const [addingHydro, setAddingHydro] = useState(false);
 
+  /**
+   * Saves the station or stations; the page then shows again which public
+   * data applies (the water levels need a water station).
+   */
   async function save(
     type: "chmu_weather" | "chmu_hydro",
     config: Record<string, unknown>,
@@ -148,6 +154,7 @@ export function ChmuStations({
         },
       );
       if (!res.ok) throw new Error(String(res.status));
+      router.refresh();
       return true;
     } catch {
       toast.error("Stanici se nepodařilo uložit. Zkuste to prosím znovu.");

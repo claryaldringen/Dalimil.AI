@@ -32,6 +32,9 @@ describe("sourceHref", () => {
     expect(sourceHref("weather", 2024, municipality)).toBe(
       "https://www.chmi.cz/",
     );
+    expect(sourceHref("hydro", 2024, municipality)).toBe(
+      "https://hydro.chmi.cz/",
+    );
     expect(sourceHref("population", 2024, municipality)).toBe(
       "https://csu.gov.cz/produkty/pohyb-obyvatel",
     );

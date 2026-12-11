@@ -7,6 +7,7 @@ import {
 } from "@/infrastructure/csu-elections/csu-elections-client";
 import { readWikipediaEvents } from "../../use-cases/fetch-wikipedia-events";
 import { readWeather } from "../../use-cases/fetch-weather";
+import { readHydro } from "../../use-cases/fetch-hydro";
 import { readElectionResults } from "../../use-cases/fetch-election-results";
 import { readBudget } from "../read-budget";
 import { readPopulation } from "../../use-cases/fetch-population";
@@ -529,6 +530,172 @@ describe("readWeather", () => {
     ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(SourceUnavailableError);
+  });
+});
+
+describe("readHydro", () => {
+  const zbecno = {
+    stationId: "H1",
+    stationName: "Zbečno",
+    streamName: "Berounka",
+  };
+  /** Zbečno is listed 3,3 km from the municipality at 50, 14. */
+  const listed = {
+    id: "H1",
+    code: "194500",
+    name: "Zbečno",
+    streamName: "Berounka",
+    lat: 50.03,
+    lon: 14,
+    spa1h: 240,
+    spa2h: 320,
+    spa3h: 400,
+  };
+  const day = (
+    date: string,
+    level: number | null,
+    discharge: number | null,
+  ) => ({
+    date,
+    level,
+    discharge,
+  });
+  /** May has a flood: two days at the 1st level, one at the 2nd. */
+  const may = [
+    day("2024-05-02", 250, 95.7),
+    day("2024-05-03", 330, 212),
+    day("2024-05-04", 200, 60.5),
+  ];
+  const chmu = (
+    days: (id: string, month: number) => Promise<unknown[]>,
+    stations: unknown[] = [listed],
+  ) => ({
+    fetchHydroStations: vi.fn(async () => stations),
+    fetchDailyHydro: vi.fn(async (id: string, _y: number, m: number) =>
+      days(id, m),
+    ),
+  });
+  const read = (
+    chmuService: ReturnType<typeof chmu>,
+    stations: (typeof zbecno)[] = [zbecno],
+  ) =>
+    readHydro(
+      { chmuService: chmuService as never },
+      municipality,
+      stations,
+      2024,
+    );
+  const notFound = () =>
+    Object.assign(new Error("CHMU API error: 404"), { status: 404 });
+
+  it("returns one entry per station and month with data", async () => {
+    const entries = await read(chmu(async (_id, m) => (m === 5 ? may : [])));
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      source: "hydro",
+      title: "Vodní stav – Berounka, Zbečno – květen 2024",
+      type: "weather",
+      category: "voda",
+      tags: ["voda", "květen", "2024"],
+      date: new Date("2024-05-01"),
+      dateEnd: new Date("2024-05-31"),
+    });
+    expect(entries[0].content).toBe(
+      "Měřeno ve vodoměrné stanici ČHMÚ Zbečno na toku Berounka, 3,3 km od obce. " +
+        "Nejvyšší průtok 212 m³/s dne 3.5. Nejvyšší vodní stav 330 cm dne 3.5. " +
+        "Dny s vodním stavem na stupni povodňové aktivity nebo nad ním: " +
+        "1. stupeň (240 cm) 2 dny, 2. stupeň (320 cm) 1 den, 3. stupeň (400 cm) 0 dní.",
+    );
+  });
+
+  it("writes the values as ČHMÚ gives them, with a decimal comma", async () => {
+    const [january] = await read(
+      chmu(async (_id, m) => (m === 1 ? [day("2024-01-09", 175.5, 65.7)] : [])),
+    );
+    expect(january.content).toContain(
+      "Nejvyšší průtok 65,7 m³/s dne 9.1. Nejvyšší vodní stav 175,5 cm dne 9.1.",
+    );
+  });
+
+  it("says when the water stayed below the flood-warning levels", async () => {
+    const [january] = await read(
+      chmu(async (_id, m) => (m === 1 ? [day("2024-01-09", 175, 65.7)] : [])),
+    );
+    expect(january.content).toContain(
+      "Vodní stav nedosáhl 1. stupně povodňové aktivity (240 cm).",
+    );
+  });
+
+  it("leaves out flood-warning levels the station does not have", async () => {
+    const [january] = await read(
+      chmu(
+        async (_id, m) => (m === 1 ? [day("2024-01-09", 175, 65.7)] : []),
+        [{ ...listed, spa1h: null, spa2h: null, spa3h: null }],
+      ),
+    );
+    expect(january.content).not.toContain("povodňové");
+  });
+
+  it("names the station from its setting when ČHMÚ's list does not have it", async () => {
+    const [may5] = await read(chmu(async (_id, m) => (m === 5 ? may : []), []));
+    expect(may5.content).toMatch(
+      /^Měřeno ve vodoměrné stanici ČHMÚ Zbečno na toku Berounka\. Nejvyšší průtok/,
+    );
+    expect(may5.content).not.toContain("povodňové");
+  });
+
+  it("reads every chosen station", async () => {
+    const entries = await read(
+      chmu(async (id, m) =>
+        m === 5
+          ? may
+          : m === 6 && id === "H2"
+            ? [day("2024-06-01", 80, 2)]
+            : [],
+      ),
+      [
+        zbecno,
+        {
+          stationId: "H2",
+          stationName: "Roztoky",
+          streamName: "Rakovnický potok",
+        },
+      ],
+    );
+    expect(entries.map((e) => e.title)).toEqual([
+      "Vodní stav – Berounka, Zbečno – květen 2024",
+      "Vodní stav – Rakovnický potok, Roztoky – květen 2024",
+      "Vodní stav – Rakovnický potok, Roztoky – červen 2024",
+    ]);
+  });
+
+  it("returns nothing for a station without data for the year (HTTP 404)", async () => {
+    const service = chmu(async () => {
+      throw notFound();
+    });
+    await expect(read(service)).resolves.toEqual([]);
+    // ČHMÚ publishes a station's year at once.
+    expect(service.fetchDailyHydro).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws when every month of a station failed to download", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = await read(
+      chmu(async () => {
+        throw new Error("CHMU API error: 503");
+      }),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(SourceUnavailableError);
+  });
+
+  it("fails when ČHMÚ's list of stations cannot be downloaded", async () => {
+    const service = chmu(async () => may);
+    service.fetchHydroStations.mockRejectedValue(
+      new Error("CHMU API error: 503"),
+    );
+    await expect(read(service)).rejects.toThrow();
   });
 });
 

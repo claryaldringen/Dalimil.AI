@@ -28,6 +28,8 @@ vi.mock("@/components/workspace/chronicle-list-context", () => ({
 
 let members = 1;
 let memberOf = ["m1"];
+/** The municipality's water stations (source chmu_hydro). */
+let hydroSource: object | null = null;
 vi.mock("@/container", () => ({
   getContainer: () => ({
     municipalityRepository: {
@@ -65,7 +67,8 @@ vi.mock("@/container", () => ({
     },
     knowledgeItemRepository: { countByMunicipality: async () => 340 },
     municipalitySourceRepository: {
-      findByMunicipalityAndAdapter: async () => null,
+      findByMunicipalityAndAdapter: async (_id: string, adapterId: string) =>
+        adapterId === "chmu_hydro" ? hydroSource : null,
     },
   }),
 }));
@@ -80,7 +83,9 @@ const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
 beforeEach(() => {
   members = 1;
   memberOf = ["m1"];
+  hydroSource = null;
   push.mockClear();
+  refresh.mockClear();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => Response.json({ deleted: true }));
   vi.stubGlobal("fetch", fetchMock);
@@ -179,6 +184,36 @@ describe("municipality page", () => {
         expect.objectContaining({ method: "POST" }),
       ),
     );
+  });
+
+  it("reads the water levels only with a water station, and updates when the stations change", async () => {
+    await renderPage();
+    expect(
+      within(
+        screen.getByRole("list", { name: "Veřejná data pro psaní" }),
+      ).getByText("Vodní stavy (ČHMÚ) – obec nemá vybranou vodoměrnou stanici"),
+    ).toBeInTheDocument();
+    cleanup();
+
+    hydroSource = {
+      id: "s2",
+      config: {
+        stations: [
+          { stationId: "H1", stationName: "Zbečno", streamName: "Berounka" },
+        ],
+      },
+    };
+    await renderPage();
+    expect(
+      within(
+        screen.getByRole("list", { name: "Veřejná data pro psaní" }),
+      ).getByText("Vodní stavy (ČHMÚ)"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Odebrat stanici Zbečno" }),
+    );
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
   it("says when the website was never read", async () => {
