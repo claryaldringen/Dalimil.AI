@@ -5,6 +5,8 @@ const BASE_URL = "https://monitor.statnipokladna.gov.cz";
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 /** The code lists change a few times a year: downloaded once a day. */
 export const CODE_LISTS_KEPT_MS = 24 * 60 * 60 * 1000;
+/** After a failed refresh, the old lists serve this long before the next try. */
+export const CODE_LISTS_RETRY_MS = 5 * 60 * 1000;
 
 /** What a code list says about a code in a budget year. */
 export interface CodeListEntry {
@@ -138,46 +140,61 @@ async function downloadCodeList(
  * Monitor's code lists, downloaded once a day and shared by the reads
  * waiting for them. A failed download is not kept: the next read tries
  * again. When a day-old refresh fails, the lists already downloaded serve
- * on – a code list changes a few times a year; only without any lists does
- * the read fail.
+ * on – a code list changes a few times a year – and the refresh waits
+ * CODE_LISTS_RETRY_MS before it is tried again; only without any lists does
+ * a read fail.
  */
 export class MonitorCodeLists {
   private kept: { at: number; lists: BudgetCodeLists } | null = null;
   private download: Promise<BudgetCodeLists> | null = null;
+  private refreshFailedAt = 0;
 
   get(): Promise<BudgetCodeLists> {
     const kept = this.kept;
-    if (kept && Date.now() - kept.at < CODE_LISTS_KEPT_MS) {
+    const now = Date.now();
+    if (
+      kept &&
+      (now - kept.at < CODE_LISTS_KEPT_MS ||
+        now - this.refreshFailedAt < CODE_LISTS_RETRY_MS)
+    ) {
       return Promise.resolve(kept.lists);
     }
     const download = this.refresh();
-    if (!kept) return download;
-    return download.catch((e: unknown) => {
-      console.warn(
-        `[budget] Monitor code lists not refreshed, using those from ${new Date(kept.at).toISOString()}:`,
-        e instanceof Error ? e.message : e,
-      );
-      return kept.lists;
-    });
+    return kept ? download.catch(() => kept.lists) : download;
   }
 
   /** The download of both lists, started or joined. */
   private refresh(): Promise<BudgetCodeLists> {
     if (!this.download) {
-      const download = Promise.all([
+      // Settled state is set before any read waiting for it goes on.
+      const settled = () => {
+        if (this.download === download) this.download = null;
+      };
+      const download: Promise<BudgetCodeLists> = Promise.all([
         downloadCodeList("polozka"),
         downloadCodeList("paragraf"),
-      ]).then(([items, sectors]) => {
-        const lists = { items, sectors };
-        this.kept = { at: Date.now(), lists };
-        return lists;
-      });
+      ]).then(
+        ([items, sectors]) => {
+          settled();
+          const lists = { items, sectors };
+          this.kept = { at: Date.now(), lists };
+          return lists;
+        },
+        (e: unknown) => {
+          settled();
+          // Once per refresh, and only when there are lists to serve on.
+          const kept = this.kept;
+          if (kept) {
+            this.refreshFailedAt = Date.now();
+            console.warn(
+              `[budget] Monitor code lists not refreshed, using those from ${new Date(kept.at).toISOString()}:`,
+              e instanceof Error ? e.message : e,
+            );
+          }
+          throw e;
+        },
+      );
       this.download = download;
-      download
-        .finally(() => {
-          if (this.download === download) this.download = null;
-        })
-        .catch(() => {});
     }
     return this.download;
   }

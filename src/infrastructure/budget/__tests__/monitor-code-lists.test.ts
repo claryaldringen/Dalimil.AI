@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CODE_LISTS_KEPT_MS,
+  CODE_LISTS_RETRY_MS,
   MonitorCodeLists,
   parseCodeList,
 } from "../monitor-code-lists";
@@ -126,14 +127,24 @@ describe("MonitorCodeLists", () => {
     const fresh = await codeLists.get();
 
     vi.advanceTimersByTime(CODE_LISTS_KEPT_MS + 1000);
-    stubMonitor(() => new Response("", { status: 503 }));
-    await expect(codeLists.get()).resolves.toBe(fresh);
+    const failing = stubMonitor(() => new Response("", { status: 503 }));
+    // Two reads waiting for one failed refresh: one warning.
+    const [a, b] = await Promise.all([codeLists.get(), codeLists.get()]);
+    expect([a, b]).toEqual([fresh, fresh]);
+    expect(failing).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledTimes(1);
 
+    // No new refresh for a while: the stale lists, at once.
+    vi.advanceTimersByTime(CODE_LISTS_RETRY_MS - 1000);
+    await expect(codeLists.get()).resolves.toBe(fresh);
+    expect(failing).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(2000);
     const fetchAgain = stubMonitor();
     const refreshed = await codeLists.get();
     expect(fetchAgain).toHaveBeenCalledTimes(2);
     expect(refreshed).not.toBe(fresh);
+    expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
