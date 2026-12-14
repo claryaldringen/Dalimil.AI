@@ -118,6 +118,25 @@ describe("MonitorCodeLists", () => {
     expect(fetch).toHaveBeenCalledTimes(4);
   });
 
+  it("keeps serving the code lists it has when a refresh fails, and refreshes later", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubMonitor();
+    const codeLists = new MonitorCodeLists();
+    const fresh = await codeLists.get();
+
+    vi.advanceTimersByTime(CODE_LISTS_KEPT_MS + 1000);
+    stubMonitor(() => new Response("", { status: 503 }));
+    await expect(codeLists.get()).resolves.toBe(fresh);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    const fetchAgain = stubMonitor();
+    const refreshed = await codeLists.get();
+    expect(fetchAgain).toHaveBeenCalledTimes(2);
+    expect(refreshed).not.toBe(fresh);
+    warn.mockRestore();
+  });
+
   it("fails when a code list cannot be downloaded, and tries again next time", async () => {
     stubMonitor((list) =>
       list === "paragraf" ? new Response("", { status: 503 }) : undefined,

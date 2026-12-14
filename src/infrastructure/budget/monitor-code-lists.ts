@@ -137,16 +137,32 @@ async function downloadCodeList(
 /**
  * Monitor's code lists, downloaded once a day and shared by the reads
  * waiting for them. A failed download is not kept: the next read tries
- * again.
+ * again. When a day-old refresh fails, the lists already downloaded serve
+ * on – a code list changes a few times a year; only without any lists does
+ * the read fail.
  */
 export class MonitorCodeLists {
   private kept: { at: number; lists: BudgetCodeLists } | null = null;
   private download: Promise<BudgetCodeLists> | null = null;
 
   get(): Promise<BudgetCodeLists> {
-    if (this.kept && Date.now() - this.kept.at < CODE_LISTS_KEPT_MS) {
-      return Promise.resolve(this.kept.lists);
+    const kept = this.kept;
+    if (kept && Date.now() - kept.at < CODE_LISTS_KEPT_MS) {
+      return Promise.resolve(kept.lists);
     }
+    const download = this.refresh();
+    if (!kept) return download;
+    return download.catch((e: unknown) => {
+      console.warn(
+        `[budget] Monitor code lists not refreshed, using those from ${new Date(kept.at).toISOString()}:`,
+        e instanceof Error ? e.message : e,
+      );
+      return kept.lists;
+    });
+  }
+
+  /** The download of both lists, started or joined. */
+  private refresh(): Promise<BudgetCodeLists> {
     if (!this.download) {
       const download = Promise.all([
         downloadCodeList("polozka"),
