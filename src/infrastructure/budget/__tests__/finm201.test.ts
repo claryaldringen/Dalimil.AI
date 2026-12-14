@@ -1,0 +1,79 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest";
+import { createReadStream } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { parseAmount, readFinm201Rows } from "../finm201";
+
+/** Račice's rows of Monitor's FINM201 for 2024, with the file's header. */
+const racice2024 = () =>
+  createReadStream(join(__dirname, "fixtures", "finm201-racice-2024.csv"));
+
+/** The header Monitor's extracts had until about 2020. */
+const OLD_HEADER =
+  "ZC_VYKAZ:ZC_VYKAZ;ZC_VTAB:ZC_VTAB;0FISCPER:0FISCPER;ZC_UCJED:ZC_UCJED;ZC_ICO:ZC_ICO;ZC_KRAJ:ZC_KRAJ;ZC_NUTS:ZC_NUTS;0CI_TYPE:0CI_TYPE;0FUNC_AREA:0FUNC_AREA;ZCMMT_ITM:ZCMMT_ITM;ZU_ROZSCH:ZU_ROZSCH;ZU_ROZPZM:ZU_ROZPZM;ZU_ROZKZ:ZU_ROZKZ";
+
+describe("readFinm201Rows", () => {
+  it("reads each row's odvětví, budget item and actual amount", async () => {
+    const rows = await readFinm201Rows(racice2024(), ["16981901"]);
+
+    const racice = rows.get("16981901") ?? [];
+    expect(racice).toHaveLength(190);
+    expect(racice[0]).toEqual({
+      paragraf: "0000",
+      polozka: "1111",
+      amount: 659232.11,
+    });
+    expect(racice).toContainEqual({
+      paragraf: "2141",
+      polozka: "6122",
+      amount: 441150,
+    });
+  });
+
+  it("keeps only the rows of the IČOs asked for, under the IČO as asked", async () => {
+    const csv = [
+      OLD_HEADER,
+      "051;000100;2010012;1000002186;0075082314;CZ02;CZ02;2;0000;1211;0.00 ;0.00 ;100.00 ",
+      "051;000100;2010012;1000002187;0075082315;CZ02;CZ02;2;0000;1211;0.00 ;0.00 ;200.00 ",
+    ].join("\n");
+
+    const rows = await readFinm201Rows(Readable.from([csv]), ["75082314"]);
+
+    expect([...rows.keys()]).toEqual(["75082314"]);
+    expect(rows.get("75082314")).toEqual([
+      { paragraf: "0000", polozka: "1211", amount: 100 },
+    ]);
+  });
+
+  it("reads a negative amount Monitor writes with a trailing minus", async () => {
+    const csv = [
+      OLD_HEADER,
+      "051;000200;2024012;1000017768;00064581;CZ010;CZ0100;3;6171;5182;50000.00 ;50000.00 ;215016.16-",
+    ].join("\n");
+
+    const rows = await readFinm201Rows(Readable.from([csv]), ["00064581"]);
+
+    expect(rows.get("00064581")?.[0].amount).toBe(-215016.16);
+  });
+
+  it("fails when the file breaks off while it is read", async () => {
+    const broken = new Readable({ read() {} });
+    broken.push(`${OLD_HEADER}\n`);
+    setTimeout(() => broken.destroy(new Error("invalid zip data")), 10);
+
+    await expect(readFinm201Rows(broken, ["00064581"])).rejects.toThrow(
+      "invalid zip data",
+    );
+  });
+});
+
+describe("parseAmount", () => {
+  it("reads Monitor's amounts, a trailing minus included", () => {
+    expect(parseAmount("1883773.45 ")).toBe(1883773.45);
+    expect(parseAmount("1720.79-")).toBe(-1720.79);
+    expect(parseAmount("-1720.79")).toBe(-1720.79);
+    expect(parseAmount("1 234 567,89")).toBe(1234567.89);
+    expect(parseAmount("")).toBe(0);
+  });
+});
