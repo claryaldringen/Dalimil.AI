@@ -921,10 +921,33 @@ describe("searchMaterials tool", () => {
           {
             ico: "00240001",
             year: 2025,
-            revenue: [{ nazev: "Daňové příjmy", skutecnost: 8_000_000 }],
-            expenditure: [{ nazev: "Silnice", skutecnost: 3_000_000 }],
+            revenue: [
+              {
+                code: "0000",
+                name: "Daně, dotace a další příjmy bez odvětví",
+                amount: 8_000_000,
+              },
+            ],
+            expenditure: [{ code: "2212", name: "Silnice", amount: 3_000_000 }],
+            approved: {
+              revenue: 11_000_000,
+              expenditure: 11_000_000,
+              beforeConsolidation: {
+                revenue: 11_000_000,
+                expenditure: 11_000_000,
+              },
+            },
+            adjusted: {
+              revenue: 12_000_000,
+              expenditure: 12_000_000,
+              beforeConsolidation: {
+                revenue: 12_000_000,
+                expenditure: 12_000_000,
+              },
+            },
             totalRevenue: 12_000_000,
             totalExpenditure: 11_000_000,
+            consolidated: { revenue: 0, expenditure: 0, cityDistricts: false },
             balance: 1_000_000,
           },
         ],
@@ -941,8 +964,13 @@ describe("searchMaterials tool", () => {
     expect(result.hits).toContainEqual(
       expect.objectContaining({ title: "Rozpočet obce 2025 – souhrn" }),
     );
-    expect(result.hits[0].content).toContain("Celkové příjmy");
-    expect(result.hits[0].content).toContain("Daňové příjmy");
+    // A hit's first 500 characters: the budget's totals.
+    expect(result.hits[0].content).toContain(
+      "Schválený rozpočet: příjmy 11 000 000,00 Kč, výdaje 11 000 000,00 Kč (vyrovnaný)",
+    );
+    expect(result.hits[0].content).toContain(
+      "Celkové příjmy: 12 000 000,00 Kč",
+    );
   });
 
   it("searches the municipality's website too", async () => {

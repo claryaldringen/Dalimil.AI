@@ -1,0 +1,1411 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ciselnik_POLOZKA_export_20261023>
+<row>
+<polozka_id>1</polozka_id>
+<polozka>1111</polozka>
+<start_date>2010-01-01</start_date>
+<end_date>2016-12-31</end_date>
+<nazev>Daň z příjmů fyzických osob ze závislé činnosti a funkčních požitků</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Daně z příjmů fyzických osob</podseskupeni>
+<poznamka>Daň z příjmů fyzických osob ze závislé činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>2</polozka_id>
+<polozka>1111</polozka>
+<start_date>2017-01-01</start_date>
+<end_date>2021-12-31</end_date>
+<nazev>Daň z příjmů fyzických osob placená plátci</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Daně z příjmů fyzických osob</podseskupeni>
+<poznamka>Daň z příjmů fyzických osob ze závislé činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>3</polozka_id>
+<polozka>1111</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>2024-12-31</end_date>
+<nazev>Příjem z daně z příjmů fyzických osob placené plátci</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Příjem z daní z příjmů fyzických osob</podseskupeni>
+<poznamka>Daň z příjmů fyzických osob ze závislé činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>4</polozka_id>
+<polozka>1111</polozka>
+<start_date>2025-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z daně z příjmů fyzických osob placené plátci</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů a některé další přímé daně</seskupeni>
+<podseskupeni>Příjem z daní z příjmů fyzických osob</podseskupeni>
+<poznamka>Daň z příjmů fyzických osob ze závislé činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>7</polozka_id>
+<polozka>1112</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>2024-12-31</end_date>
+<nazev>Příjem z daně z příjmů fyzických osob placené poplatníky</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Příjem z daní z příjmů fyzických osob</podseskupeni>
+<poznamka>Daně z příjmů fyzických osob - SVČ</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>11</polozka_id>
+<polozka>1113</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>2024-12-31</end_date>
+<nazev>Příjem z daně z příjmů fyzických osob vybírané srážkou podle zvláštní sazby daně</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Příjem z daní z příjmů fyzických osob</podseskupeni>
+<poznamka>Daně z příjmů fyzických osob z kapitálových výnosů</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>15</polozka_id>
+<polozka>1121</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>2024-12-31</end_date>
+<nazev>Příjem z daně z příjmů právnických osob</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Příjem z daní z příjmů právnických osob</podseskupeni>
+<poznamka>Daně z příjmů právnických osob</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>18</polozka_id>
+<polozka>1122</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>2024-12-31</end_date>
+<nazev>Příjem z daně z příjmů právnických osob v případech, kdy poplatníkem je obec, s výjimkou daně vybírané srážkou podle zvláštní sazby daně</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně z příjmů, zisku a kapitálových výnosů</seskupeni>
+<podseskupeni>Příjem z daní z příjmů právnických osob</podseskupeni>
+<poznamka>Daně z příjmů právnických osob za obce</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>26</polozka_id>
+<polozka>1211</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z daně z přidané hodnoty</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně, poplatky a jiná obdobná peněžitá plnění ze zboží a služeb v tuzemsku</seskupeni>
+<podseskupeni>Příjem ze všeobecných daní ze zboží a služeb v tuzemsku</podseskupeni>
+<poznamka>Daň z přidané hodnoty</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>73</polozka_id>
+<polozka>1334</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z odvodů za odnětí půdy ze zemědělského půdního fondu podle zákona upravujícího ochranu zemědělského půdního fondu</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z poplatků a odvodů v oblasti životního prostředí</podseskupeni>
+<poznamka>Odvody za odnětí zemědělské půdy</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>87</polozka_id>
+<polozka>1341</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z poplatku ze psů</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z místních poplatků z vybraných činností a služeb</podseskupeni>
+<poznamka>Poplatek ze psů</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>90</polozka_id>
+<polozka>1342</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z poplatku z pobytu</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z místních poplatků z vybraných činností a služeb</podseskupeni>
+<poznamka>Poplatek za lázeňský nebo rekreační pobyt</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>92</polozka_id>
+<polozka>1343</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z poplatku za užívání veřejného prostranství</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z místních poplatků z vybraných činností a služeb</podseskupeni>
+<poznamka>Poplatek za užívání veřejného prostranství</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>94</polozka_id>
+<polozka>1344</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z poplatku ze vstupného</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z místních poplatků z vybraných činností a služeb</podseskupeni>
+<poznamka>Poplatek ze vstupného</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>96</polozka_id>
+<polozka>1345</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z poplatku za obecní systém odpadového hospodářství a příjem z poplatku za odkládání komunálního odpadu z nemovité věci</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z místních poplatků z vybraných činností a služeb</podseskupeni>
+<poznamka>Poplatek z ubytovací kapacity</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>103</polozka_id>
+<polozka>1349</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem ze zrušených místních poplatků</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z místních poplatků z vybraných činností a služeb</podseskupeni>
+<poznamka>Zrušené místní poplatky</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>122</polozka_id>
+<polozka>1361</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem ze správních poplatků</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem ze správních a soudních poplatků</podseskupeni>
+<poznamka>Správní poplatky</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>136</polozka_id>
+<polozka>1381</polozka>
+<start_date>2024-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z daně z hazardních her s výjimkou dílčí daně z technických her za zdaňovací období do konce roku 2023</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z daní, poplatků a jiných obdobných peněžitých plnění v oblasti hazardních her</podseskupeni>
+<poznamka>Příjem z daně z hazardních her s výjimkou dílčí daně z technických her za zdaňovací období do konce roku 2023</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>146</polozka_id>
+<polozka>1386</polozka>
+<start_date>2024-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z daně z hazardních her s výjimkou technických her neprovozovaných prostřednictvím internetu</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z daní, poplatků a jiných obdobných peněžitých plnění v oblasti hazardních her</podseskupeni>
+<poznamka>Příjem z daně z hazardních her s výjimkou technických her neprovozovaných prostřednictvím internetu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>147</polozka_id>
+<polozka>1387</polozka>
+<start_date>2024-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z daně z technických her neprovozovaných prostřednictvím internetu</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Daně a poplatky z vybraných činností a služeb</seskupeni>
+<podseskupeni>Příjem z daní, poplatků a jiných obdobných peněžitých plnění v oblasti hazardních her</podseskupeni>
+<poznamka>Příjem z daně z technických her neprovozovaných prostřednictvím internetu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>157</polozka_id>
+<polozka>1511</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z daně z nemovitých věcí</nazev>
+<druh>Příjmy</druh>
+<trida>Daňové příjmy</trida>
+<seskupeni>Příjem z majetkových daní</seskupeni>
+<podseskupeni>Příjem z daní z majetku</podseskupeni>
+<poznamka>Daň z nemovitých věcí</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>217</polozka_id>
+<polozka>2111</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z poskytování služeb, výrobků, prací, výkonů a práv</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Příjem z vlastní činnosti</podseskupeni>
+<poznamka>Příjmy z poskytování služeb a výrobků</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>219</polozka_id>
+<polozka>2112</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z prodeje zboží (již nakoupeného za účelem prodeje)</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Příjem z vlastní činnosti</podseskupeni>
+<poznamka>Příjmy z prodeje zboží (nakoup. za účel. prodeje)</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>226</polozka_id>
+<polozka>2119</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní příjmy z vlastní činnosti</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Příjem z vlastní činnosti</podseskupeni>
+<poznamka>Ostatní příjmy z vlastní činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>241</polozka_id>
+<polozka>2131</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z pronájmu nebo pachtu pozemků</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Příjem z pronájmu nebo pachtu majetku</podseskupeni>
+<poznamka>Příjmy z pronájmu pozemků</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>244</polozka_id>
+<polozka>2132</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z pronájmu nebo pachtu ostatních nemovitých věcí a jejich částí</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Příjem z pronájmu nebo pachtu majetku</podseskupeni>
+<poznamka>Příjmy z pronájmu ost. nemovitostí a jejich částí</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>252</polozka_id>
+<polozka>2141</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z úroků</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Přijaté výnosy z finančního majetku</podseskupeni>
+<poznamka>Příjmy z úroků</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>254</polozka_id>
+<polozka>2142</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z podílů na zisku a dividend</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z vlastní činnosti a odvody přebytků organizací s přímým vztahem</seskupeni>
+<podseskupeni>Přijaté výnosy z finančního majetku</podseskupeni>
+<poznamka>Příjmy z podílů na zisku a dividend</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>315</polozka_id>
+<polozka>2324</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Přijaté neinvestiční příspěvky a náhrady</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z prodeje neinvestičního majetku a ostatní nedaňové příjmy</seskupeni>
+<podseskupeni>Ostatní nedaňové příjmy</podseskupeni>
+<poznamka>Přijaté nekapitálové příspěvky a náhrady</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>327</polozka_id>
+<polozka>2329</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní nedaňové příjmy jinde nezařazené</nazev>
+<druh>Příjmy</druh>
+<trida>Nedaňové příjmy</trida>
+<seskupeni>Příjem z prodeje neinvestičního majetku a ostatní nedaňové příjmy</seskupeni>
+<podseskupeni>Ostatní nedaňové příjmy</podseskupeni>
+<poznamka>Ostatní nedaňové příjmy jinde nezařazené</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>400</polozka_id>
+<polozka>3111</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z prodeje pozemků</nazev>
+<druh>Příjmy</druh>
+<trida>Kapitálové příjmy</trida>
+<seskupeni>Příjem z prodeje dlouhodobého majetku a ostatní kapitálové příjmy</seskupeni>
+<podseskupeni>Příjem z prodeje dlouhodobého majetku (kromě drobného)</podseskupeni>
+<poznamka>Příjmy z prodeje pozemků</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>405</polozka_id>
+<polozka>3113</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Příjem z prodeje ostatního hmotného dlouhodobého majetku</nazev>
+<druh>Příjmy</druh>
+<trida>Kapitálové příjmy</trida>
+<seskupeni>Příjem z prodeje dlouhodobého majetku a ostatní kapitálové příjmy</seskupeni>
+<podseskupeni>Příjem z prodeje dlouhodobého majetku (kromě drobného)</podseskupeni>
+<poznamka>Příjmy z prodeje ost. hmotného dlouhodob. majetku</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>425</polozka_id>
+<polozka>4111</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční přijaté transfery z všeobecné pokladní správy státního rozpočtu</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční přijaté transfery od rozpočtů ústřední úrovně</podseskupeni>
+<poznamka>Neinv.přij.transf. z všeobecné pokladní správy SR</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>427</polozka_id>
+<polozka>4112</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční přijaté transfery ze státního rozpočtu v rámci souhrnného dotačního vztahu</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční přijaté transfery od rozpočtů ústřední úrovně</podseskupeni>
+<poznamka>Neinv.přij.transf. z SR v rámci souhr.dotač.vztahu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>436</polozka_id>
+<polozka>4116</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní neinvestiční přijaté transfery ze státního rozpočtu</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční přijaté transfery od rozpočtů ústřední úrovně</podseskupeni>
+<poznamka>Ostatní neinv. přij. transf. ze státního rozpočtu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>444</polozka_id>
+<polozka>4122</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční přijaté transfery od krajů</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční přijaté transfery od rozpočtů územní úrovně</podseskupeni>
+<poznamka>Neinvestiční přijaté transfery od krajů</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>451</polozka_id>
+<polozka>4131</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Převody z vlastních fondů podnikatelské činnosti</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční převody z vlastních fondů a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody z vlastních fondů hospodářské činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>463</polozka_id>
+<polozka>4134</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Převody z rozpočtových účtů</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční převody z vlastních fondů a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody z rozpočtových účtů</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>474</polozka_id>
+<polozka>4137</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční převody z vlastních fondů a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody mezi statutár. m. a měst. částmi - př.</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>502</polozka_id>
+<polozka>4213</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Investiční přijaté transfery ze státních fondů</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Investiční přijaté transfery</seskupeni>
+<podseskupeni>Investiční přijaté transfery od rozpočtů ústřední úrovně</podseskupeni>
+<poznamka>Investiční přijaté transfery ze státních fondů</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>506</polozka_id>
+<polozka>4216</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní investiční přijaté transfery ze státního rozpočtu</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Investiční přijaté transfery</seskupeni>
+<podseskupeni>Investiční přijaté transfery od rozpočtů ústřední úrovně</podseskupeni>
+<poznamka>Ostatní inv.přijaté transfery ze státního rozpočtu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>528</polozka_id>
+<polozka>4251</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Investiční přijaté transfery</seskupeni>
+<podseskupeni>Investiční převody z vlastních fondů a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>532</polozka_id>
+<polozka>5011</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>2026-12-31</end_date>
+<nazev>Platy zaměstnanců v pracovním poměru vyjma zaměstnanců na služebních místech</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na platy a obdobné a související výdaje</seskupeni>
+<podseskupeni>Platy</podseskupeni>
+<poznamka>Platy zaměstnanců v pracovním poměru</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>551</polozka_id>
+<polozka>5021</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní osobní výdaje</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na platy a obdobné a související výdaje</seskupeni>
+<podseskupeni>Výdaje na ostatní platby za provedenou práci</podseskupeni>
+<poznamka>Ostatní osobní výdaje</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>557</polozka_id>
+<polozka>5023</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Odměny členů zastupitelstev obcí a krajů</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na platy a obdobné a související výdaje</seskupeni>
+<podseskupeni>Výdaje na ostatní platby za provedenou práci</podseskupeni>
+<poznamka>Odměny členů zastupitelstev obcí a krajů</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>578</polozka_id>
+<polozka>5031</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Povinné pojistné na sociální zabezpečení a příspěvek na státní politiku zaměstnanosti</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na platy a obdobné a související výdaje</seskupeni>
+<podseskupeni>Povinné a zákonné pojistné placené zaměstnavatelem</podseskupeni>
+<poznamka>Povinné pojistné na sociální zabezp. a SPZ</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>581</polozka_id>
+<polozka>5032</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Povinné pojistné na veřejné zdravotní pojištění</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na platy a obdobné a související výdaje</seskupeni>
+<podseskupeni>Povinné a zákonné pojistné placené zaměstnavatelem</podseskupeni>
+<poznamka>Povinné pojistné na veřejné zdravotní pojištění</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>584</polozka_id>
+<polozka>5038</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pojistné na zákonné pojištění odpovědnosti zaměstnavatele za škodu při pracovním úrazu nebo nemoci z povolání</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na platy a obdobné a související výdaje</seskupeni>
+<podseskupeni>Povinné a zákonné pojistné placené zaměstnavatelem</podseskupeni>
+<poznamka>Povinné pojistné na úrazové pojištění</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>610</polozka_id>
+<polozka>5134</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Prádlo, oděv a obuv s výjimkou ochranných pomůcek</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup materiálu</podseskupeni>
+<poznamka>Prádlo, oděv a obuv</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>614</polozka_id>
+<polozka>5136</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Knihy a obdobné listinné informační prostředky</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup materiálu</podseskupeni>
+<poznamka>Knihy, učební pomůcky a tisk</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>617</polozka_id>
+<polozka>5137</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Drobný dlouhodobý hmotný majetek</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup materiálu</podseskupeni>
+<poznamka>Drobný hmotný dlouhodobý majetek</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>621</polozka_id>
+<polozka>5139</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Nákup materiálu jinde nezařazený</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup materiálu</podseskupeni>
+<poznamka>Nákup materiálu jinde nezařazený</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>645</polozka_id>
+<polozka>5151</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Studená voda včetně stočného a úplaty za odvod dešťových vod</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup vody, paliv a energie</podseskupeni>
+<poznamka>Studená voda</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>651</polozka_id>
+<polozka>5154</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Elektrická energie</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup vody, paliv a energie</podseskupeni>
+<poznamka>Elektrická energie</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>653</polozka_id>
+<polozka>5155</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pevná paliva</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup vody, paliv a energie</podseskupeni>
+<poznamka>Pevná paliva</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>655</polozka_id>
+<polozka>5156</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pohonné hmoty a maziva</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup vody, paliv a energie</podseskupeni>
+<poznamka>Pohonné hmoty a maziva</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>662</polozka_id>
+<polozka>5161</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Poštovní služby</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Poštovní služby</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>665</polozka_id>
+<polozka>5162</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Služby elektronických komunikací</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Služby telekomunikací a radiokomunikací</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>667</polozka_id>
+<polozka>5163</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Služby peněžních ústavů</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Služby peněžních ústavů</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>669</polozka_id>
+<polozka>5164</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Nájemné</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Nájemné</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>673</polozka_id>
+<polozka>5166</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Konzultační, poradenské a právní služby</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Konzultační, poradenské a právní služby</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>675</polozka_id>
+<polozka>5167</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Služby školení a vzdělávání</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Služby školení a vzdělávání</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>679</polozka_id>
+<polozka>5168</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Zpracování dat a služby související s informačními a komunikačními technologiemi</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Zpracov. dat a služby souvisej. s inform. technol.</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>681</polozka_id>
+<polozka>5169</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Nákup ostatních služeb</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na nákup služeb</podseskupeni>
+<poznamka>Nákup ostatních služeb</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>683</polozka_id>
+<polozka>5171</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Opravy a udržování</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na ostatní nákupy</podseskupeni>
+<poznamka>Opravy a udržování</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>688</polozka_id>
+<polozka>5173</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Cestovné</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na ostatní nákupy</podseskupeni>
+<poznamka>Cestovné (tuzemské i zahraniční)</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>690</polozka_id>
+<polozka>5175</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pohoštění</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na ostatní nákupy</podseskupeni>
+<poznamka>Pohoštění</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>700</polozka_id>
+<polozka>5179</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní nákupy jinde nezařazené</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje na ostatní nákupy</podseskupeni>
+<poznamka>Ostatní nákupy jinde nezařazené</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>728</polozka_id>
+<polozka>5194</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Výdaje na věcné dary</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Výdaje na neinvestiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Výdaje související s neinvestičními nákupy, příspěvky, náhrady a výdaje na věcné dary</podseskupeni>
+<poznamka>Věcné dary</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>759</polozka_id>
+<polozka>5222</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční transfery spolkům</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery soukromoprávním osobám</seskupeni>
+<podseskupeni>Neinvestiční transfery neziskovým a podobným osobám</podseskupeni>
+<poznamka>Neinvestiční transfery spolkům</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>767</polozka_id>
+<polozka>5229</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní neinvestiční transfery neziskovým a podobným osobám</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery soukromoprávním osobám</seskupeni>
+<podseskupeni>Neinvestiční transfery neziskovým a podobným osobám</podseskupeni>
+<poznamka>Ostatní neinv. transfery neziskovým a pod. org.</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>801</polozka_id>
+<polozka>5321</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční transfery obcím</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční transfery rozpočtům územní úrovně</podseskupeni>
+<poznamka>Neinvestiční transfery obcím</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>816</polozka_id>
+<polozka>5329</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní neinvestiční transfery rozpočtům územní úrovně</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční transfery rozpočtům územní úrovně</podseskupeni>
+<poznamka>Ost. neinv. transfery veř. rozpočtům územní úrovně</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>840</polozka_id>
+<polozka>5339</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční transfery cizím příspěvkovým organizacím</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční transfery příspěvkovým a podobným organizacím</podseskupeni>
+<poznamka>Neinvestiční transfery cizím PO</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>845</polozka_id>
+<polozka>5341</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Převody vlastním fondům podnikatelské činnosti</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční převody vlastním fondům a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody vlastním fondům hospodářské činnosti</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>867</polozka_id>
+<polozka>5345</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Převody vlastním rozpočtovým účtům</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční převody vlastním fondům a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody vlastním rozpočtovým účtům</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>876</polozka_id>
+<polozka>5347</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi – výdaje</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční převody vlastním fondům a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody mezi statutár. m. a měst. částmi - výd.</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
+<polozka_id>890</polozka_id>
+<polozka>5361</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Nákup kolků</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Ostatní neinvestiční transfery jiným rozpočtům a platby daní</podseskupeni>
+<poznamka>Nákup kolků</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>893</polozka_id>
+<polozka>5362</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Platby daní státnímu rozpočtu</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Ostatní neinvestiční transfery jiným rozpočtům a platby daní</podseskupeni>
+<poznamka>Platby daní a poplatků státnímu rozpočtu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>896</polozka_id>
+<polozka>5363</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Úhrady sankcí jiným rozpočtům</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Ostatní neinvestiční transfery jiným rozpočtům a platby daní</podseskupeni>
+<poznamka>Úhrady sankcí jiným rozpočtům</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>904</polozka_id>
+<polozka>5365</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Platby daní krajům, obcím a státním fondům</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Ostatní neinvestiční transfery jiným rozpočtům a platby daní</podseskupeni>
+<poznamka>Platby daní a poplatků krajům, obcím a stát.fondům</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>935</polozka_id>
+<polozka>5492</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Dary fyzickým osobám</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery a některé náhrady fyzickým osobám</seskupeni>
+<podseskupeni>Ostatní neinvestiční transfery fyzickým osobám</podseskupeni>
+<poznamka>Dary obyvatelstvu</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1039</polozka_id>
+<polozka>5901</polozka>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Nespecifikované rezervy</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Ostatní neinvestiční výdaje</seskupeni>
+<podseskupeni>Ostatní neinvestiční výdaje</podseskupeni>
+<poznamka>Nespecifikované rezervy</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1042</polozka_id>
+<polozka>5903</polozka>
+<start_date>2019-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Rezerva na krizová opatření</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Ostatní neinvestiční výdaje</seskupeni>
+<podseskupeni>Ostatní neinvestiční výdaje</podseskupeni>
+<poznamka>Rezerva na krizová opatření</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1045</polozka_id>
+<polozka>5909</polozka>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní neinvestiční výdaje jinde nezařazené</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Ostatní neinvestiční výdaje</seskupeni>
+<podseskupeni>Ostatní neinvestiční výdaje</podseskupeni>
+<poznamka>Ostatní neinvestiční výdaje jinde nezařazené</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1052</polozka_id>
+<polozka>6121</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Stavby</nazev>
+<druh>Výdaje</druh>
+<trida>Kapitálové výdaje</trida>
+<seskupeni>Investiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Pořízení dlouhodobého hmotného majetku</podseskupeni>
+<poznamka>Budovy, haly a stavby</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1053</polozka_id>
+<polozka>6122</polozka>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Stroje, přístroje a zařízení</nazev>
+<druh>Výdaje</druh>
+<trida>Kapitálové výdaje</trida>
+<seskupeni>Investiční nákupy a související výdaje</seskupeni>
+<podseskupeni>Pořízení dlouhodobého hmotného majetku</podseskupeni>
+<poznamka>Stroje, přístroje a zařízení</poznamka>
+<kon_pol>false</kon_pol>
+<kon_okr>false</kon_okr>
+<kon_kraj>false</kon_kraj>
+<kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1151</polozka_id>
+<polozka>6363</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi - výdaje</nazev>
+<druh>Výdaje</druh>
+<trida>Kapitálové výdaje</trida>
+<seskupeni>Investiční transfery</seskupeni>
+<podseskupeni>Investiční převody vlastním fondům a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi - výdaje</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+</ciselnik_POLOZKA_export_20261023>
