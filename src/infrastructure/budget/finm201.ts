@@ -56,7 +56,17 @@ export async function readFinm201Rows(
   const records = csv.pipe(
     parse({
       delimiter: ";",
-      columns: (header: string[]) => header.map(technicalName),
+      columns: (header: string[]) => {
+        const names = header.map(technicalName);
+        // A renamed column would read as no budget: an outage instead.
+        const missing = Object.values(COLUMNS).filter(
+          (c) => !names.includes(c),
+        );
+        if (missing.length > 0) {
+          throw new Error(`FINM201 without columns ${missing.join(", ")}`);
+        }
+        return names;
+      },
       skip_empty_lines: true,
       relax_column_count: true,
       quote: false,
