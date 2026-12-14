@@ -133,6 +133,41 @@ describe("searchMaterials", () => {
     expect(dates).toEqual([...dates].sort());
   });
 
+  it("gives a long item whole when it is the only match", () => {
+    const budget = `Rozpočet obce 2024 – souhrn\n${"Výdaje podle odvětví: Činnost místní správy 1 550 084,68 Kč\n".repeat(60)}`;
+    const result = searchMaterials(
+      [
+        item({
+          id: "b",
+          title: "Rozpočet obce 2024 – souhrn",
+          content: budget,
+        }),
+      ],
+      "odvětví",
+    );
+    expect(result.hits[0].content).toBe(budget);
+  });
+
+  it("shares the room among many matches, the best one first, and says what is cut", () => {
+    const long = (word: string) => `${word} ${"x".repeat(5000)}`;
+    const items = [
+      item({ id: "best", title: "Rozpočet obce", content: long("rozpočet") }),
+      ...Array.from({ length: 11 }, (_, i) =>
+        item({ id: `w${i}`, title: `Zápis ${i}`, content: long("rozpočet") }),
+      ),
+    ];
+    const result = searchMaterials(items, "rozpočet");
+    const total = result.hits.reduce((sum, h) => sum + h.content.length, 0);
+
+    expect(result.hits[0].id).toBe("best");
+    expect(result.hits[0].content.length).toBeGreaterThan(5000);
+    expect(result.hits[0].content.endsWith("…")).toBe(false);
+    expect(result.hits[1].content.endsWith("…")).toBe(true);
+    expect(result.hits[11].content.length).toBe(501);
+    expect(result.hits[11].content.endsWith("…")).toBe(true);
+    expect(total).toBeLessThanOrEqual(12_000 + 12);
+  });
+
   it("finds nothing for a query without real words", () => {
     const result = searchMaterials([item({ title: "Pouť" })], "a v");
     expect(result).toEqual({ total: 0, hits: [] });

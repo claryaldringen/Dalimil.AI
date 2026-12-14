@@ -5,8 +5,14 @@ import { ORIGIN_LABELS } from "./materials";
 
 /** Most items one search returns to the model. */
 export const SEARCH_MATERIALS_LIMIT = 12;
-/** Content of a found item is cut to this many characters. */
+/** Every found item shows at least this much of its content. */
 const HIT_CONTENT_CHARS = 500;
+/**
+ * All found items together show at most this much: what the others leave
+ * goes to the best matches first, so a long item that matches well (the
+ * year's budget, by odvětví) comes whole instead of cut after its header.
+ */
+const HITS_CONTENT_CHARS = 12_000;
 
 export interface MaterialHit {
   /** To remove the item when it is a wrong fact (removeFacts). */
@@ -108,7 +114,25 @@ export function searchMaterials(
     total += matches.length;
     hits.push(...takeFromEachSource(matches, limit - hits.length));
   }
-  return { total, hits: hits.map(toHit) };
+  return { total, hits: withRoom(hits) };
+}
+
+/**
+ * The hits, best first, each with as much content as the room allows: every
+ * one its first HIT_CONTENT_CHARS, then the rest of HITS_CONTENT_CHARS to the
+ * best ones in turn. A cut content ends with "…".
+ */
+function withRoom(items: KnowledgeItem[]): MaterialHit[] {
+  const lengths = items.map((i) =>
+    Math.min((i.content ?? "").length, HIT_CONTENT_CHARS),
+  );
+  let left = HITS_CONTENT_CHARS - lengths.reduce((sum, n) => sum + n, 0);
+  for (let i = 0; i < items.length && left > 0; i++) {
+    const more = Math.min((items[i].content ?? "").length - lengths[i], left);
+    lengths[i] += more;
+    left -= more;
+  }
+  return items.map((item, i) => toHit(item, lengths[i]));
 }
 
 /** Most items one listing returns (a year has about twenty national events). */
@@ -120,14 +144,18 @@ export function listMaterials(
   limit = LIST_MATERIALS_LIMIT,
 ): { total: number; hits: MaterialHit[] } {
   const sorted = [...items].sort(byDate);
-  return { total: items.length, hits: sorted.slice(0, limit).map(toHit) };
+  return {
+    total: items.length,
+    hits: sorted.slice(0, limit).map((item) => toHit(item, HIT_CONTENT_CHARS)),
+  };
 }
 
-function toHit(item: KnowledgeItem): MaterialHit {
+function toHit(item: KnowledgeItem, room: number): MaterialHit {
+  const content = item.content ?? "";
   return {
     id: item.id,
     title: item.title,
-    content: (item.content ?? "").slice(0, HIT_CONTENT_CHARS),
+    content: content.length > room ? `${content.slice(0, room)}…` : content,
     date: formatDate(item.date),
     source: sourceOf(item),
   };
