@@ -23,6 +23,15 @@ export interface BudgetTotals {
   expenditure: number;
 }
 
+/** A budget of the year (approved, or after changes), after consolidation. */
+export interface PlannedBudget extends BudgetTotals {
+  /**
+   * The same before consolidation, with the transfers within the
+   * municipality it budgeted: what its council approved.
+   */
+  beforeConsolidation: BudgetTotals;
+}
+
 export interface MunicipalityBudget {
   ico: string;
   year: number;
@@ -37,12 +46,12 @@ export interface MunicipalityBudget {
    * The budget as approved for the year (schválený rozpočet), after
    * consolidation; null when Monitor's file does not give it.
    */
-  approved: BudgetTotals | null;
+  approved: PlannedBudget | null;
   /**
    * The budget after the year's changes (rozpočet po změnách), after
    * consolidation; null when Monitor's file does not give it.
    */
-  adjusted: BudgetTotals | null;
+  adjusted: PlannedBudget | null;
   /** Total revenue after consolidation: the figure Monitor shows. */
   totalRevenue: number;
   /** Total expenditure after consolidation: the figure Monitor shows. */

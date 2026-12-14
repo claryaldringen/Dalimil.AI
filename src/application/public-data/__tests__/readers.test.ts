@@ -1111,8 +1111,16 @@ describe("readBudget", () => {
       },
       { code: "6171", name: "Činnost místní správy", amount: 1550084.68 },
     ],
-    approved: { revenue: 6170485.09, expenditure: 6170485.09 },
-    adjusted: { revenue: 8371632.77, expenditure: 8100000 },
+    approved: {
+      revenue: 6170485.09,
+      expenditure: 6170485.09,
+      beforeConsolidation: { revenue: 6170485.09, expenditure: 6170485.09 },
+    },
+    adjusted: {
+      revenue: 8371632.77,
+      expenditure: 8100000,
+      beforeConsolidation: { revenue: 8371632.77, expenditure: 8100000 },
+    },
     totalRevenue: 2910679.59,
     totalExpenditure: 2732683.11,
     consolidated: {
@@ -1201,21 +1209,49 @@ describe("readBudget", () => {
       "Rozpočet po změnách: příjmy 8 371 632,77 Kč, výdaje 8 100 000,00 Kč (přebytkový)",
       "Skutečnost za celý rok 2024:",
     ]);
+    expect(content).not.toMatch(/před konsolidací/);
     expect(
       await contentOf({
         ...budget,
-        approved: { revenue: 5000000, expenditure: 6000000 },
+        approved: {
+          revenue: 5000000,
+          expenditure: 6000000,
+          beforeConsolidation: { revenue: 5000000, expenditure: 6000000 },
+        },
       }),
     ).toContain(
       "Schválený rozpočet: příjmy 5 000 000,00 Kč, výdaje 6 000 000,00 Kč (schodkový)",
     );
   });
 
-  it("leaves out a budget Monitor has no figures of", async () => {
+  it("gives the budget as the council approved it when it budgeted transfers within the municipality", async () => {
     const content = await contentOf({
       ...budget,
-      approved: { revenue: 0, expenditure: 0 },
-      adjusted: { revenue: 0, expenditure: 0 },
+      approved: {
+        revenue: 6170485.09,
+        expenditure: 6170485.09,
+        beforeConsolidation: { revenue: 6670485.09, expenditure: 6670485.09 },
+      },
+    });
+
+    expect(content).toContain(
+      "Schválený rozpočet: příjmy 6 170 485,09 Kč, výdaje 6 170 485,09 Kč (vyrovnaný), před konsolidací příjmy 6 670 485,09 Kč, výdaje 6 670 485,09 Kč",
+    );
+    expect(content).toContain(
+      "Rozpočet po změnách: příjmy 8 371 632,77 Kč, výdaje 8 100 000,00 Kč (přebytkový)\n",
+    );
+  });
+
+  it("leaves out a budget Monitor has no figures of", async () => {
+    const none = {
+      revenue: 0,
+      expenditure: 0,
+      beforeConsolidation: { revenue: 0, expenditure: 0 },
+    };
+    const content = await contentOf({
+      ...budget,
+      approved: none,
+      adjusted: none,
     });
 
     expect(content).not.toMatch(/Schválený rozpočet|Rozpočet po změnách/);

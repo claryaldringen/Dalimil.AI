@@ -52,6 +52,7 @@ export type {
   BudgetSector,
   BudgetTotals,
   MunicipalityBudget,
+  PlannedBudget,
 } from "./budget-service";
 export type { PopulationService, PopulationData } from "./population-service";
 export type { MunipolisService, MunipolisPost } from "./munipolis-service";

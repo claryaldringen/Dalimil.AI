@@ -50,14 +50,17 @@ describe("summarizeBudget – Račice 2024, as Monitor shows it", () => {
 
   it("gives the approved and the adjusted budget after consolidation", () => {
     // FINM203 rows 4200 and 4430: approved 6 170 485,09 Kč both ways,
-    // after changes 8 371 632,77 Kč both ways.
+    // after changes 8 371 632,77 Kč both ways. Račice budgeted no
+    // transfers within the municipality: the same before consolidation.
     expect(budget.approved).toEqual({
       revenue: 6170485.09,
       expenditure: 6170485.09,
+      beforeConsolidation: { revenue: 6170485.09, expenditure: 6170485.09 },
     });
     expect(budget.adjusted).toEqual({
       revenue: 8371632.77,
       expenditure: 8371632.77,
+      beforeConsolidation: { revenue: 8371632.77, expenditure: 8371632.77 },
     });
   });
 
@@ -199,7 +202,7 @@ describe("summarizeBudget", () => {
     expect(village.consolidated.cityDistricts).toBe(false);
   });
 
-  it("sums the approved and the adjusted budget without the consolidated items", () => {
+  it("sums the approved and the adjusted budget without the consolidated items, and with them", () => {
     const budget = summarizeBudget(
       "1",
       2024,
@@ -212,8 +215,18 @@ describe("summarizeBudget", () => {
       ],
       codeLists,
     );
-    expect(budget.approved).toEqual({ revenue: 0.1, expenditure: 0.2 });
-    expect(budget.adjusted).toEqual({ revenue: 0.2, expenditure: -0.5 });
+    // Before consolidation as the council approves it: the transfers within
+    // the municipality included; financing (třída 8) never.
+    expect(budget.approved).toEqual({
+      revenue: 0.1,
+      expenditure: 0.2,
+      beforeConsolidation: { revenue: 500.1, expenditure: 500.2 },
+    });
+    expect(budget.adjusted).toEqual({
+      revenue: 0.2,
+      expenditure: -0.5,
+      beforeConsolidation: { revenue: 700.2, expenditure: 699.5 },
+    });
   });
 
   it("has no approved or adjusted budget when the file did not give them", () => {

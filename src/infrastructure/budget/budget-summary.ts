@@ -3,6 +3,7 @@ import type {
   BudgetSector,
   BudgetTotals,
   MunicipalityBudget,
+  PlannedBudget,
 } from "@/domain/services/budget-service";
 import type { Finm201Row } from "./finm201";
 import type { BudgetCodeLists } from "./monitor-code-lists";
@@ -32,7 +33,8 @@ interface Sums {
  * lists, the revenue without an odvětví broken down by budget item, and
  * the totals after consolidation – without the transfers within the
  * municipality, left out of the odvětví too; the approved budget and the
- * budget after changes as totals, consolidated alike.
+ * budget after changes as totals, consolidated alike and as the council
+ * approved them (before consolidation).
  */
 export function summarizeBudget(
   ico: string,
@@ -44,10 +46,10 @@ export function summarizeBudget(
   const expenditure = new Map<string, Sums>();
   const consolidated = { revenue: 0, expenditure: 0 };
   let cityDistricts = false;
-  // The budget only as totals, without the consolidated items like the
-  // actual amounts.
-  const approved = { revenue: 0, expenditure: 0 };
-  const adjusted = { revenue: 0, expenditure: 0 };
+  // The budget only as totals: without the consolidated items like the
+  // actual amounts, and with them as the council approved it.
+  const approved = plannedSums();
+  const adjusted = plannedSums();
 
   for (const row of rows) {
     const trida = row.polozka.charAt(0);
@@ -59,7 +61,11 @@ export function summarizeBudget(
           : null;
     if (!side) continue;
     const amount = halere(row.amount);
-    if (codeLists.items.entry(row.polozka, year)?.consolidated) {
+    const isConsolidated = !!codeLists.items.entry(row.polozka, year)
+      ?.consolidated;
+    approved.beforeConsolidation[side] += halere(row.approved ?? 0);
+    adjusted.beforeConsolidation[side] += halere(row.adjusted ?? 0);
+    if (isConsolidated) {
       consolidated[side] += amount;
       if (amount !== 0 && CITY_DISTRICT_TRANSFERS.has(row.polozka)) {
         cityDistricts = true;
@@ -114,10 +120,10 @@ export function summarizeBudget(
     expenditure: sectorsOf(expenditure, "expenditure"),
     // The file gives a budgeted amount on every row or on none.
     approved: rows.every((r) => r.approved !== undefined)
-      ? totalsInCzk(approved)
+      ? plannedInCzk(approved)
       : null,
     adjusted: rows.every((r) => r.adjusted !== undefined)
-      ? totalsInCzk(adjusted)
+      ? plannedInCzk(adjusted)
       : null,
     totalRevenue: czk(totalRevenue),
     totalExpenditure: czk(totalExpenditure),
@@ -136,4 +142,20 @@ function czk(halere: number): number {
 
 function totalsInCzk(totals: BudgetTotals): BudgetTotals {
   return { revenue: czk(totals.revenue), expenditure: czk(totals.expenditure) };
+}
+
+/** A budget's sums in haléře, after and before consolidation. */
+function plannedSums(): PlannedBudget {
+  return {
+    revenue: 0,
+    expenditure: 0,
+    beforeConsolidation: { revenue: 0, expenditure: 0 },
+  };
+}
+
+function plannedInCzk(sums: PlannedBudget): PlannedBudget {
+  return {
+    ...totalsInCzk(sums),
+    beforeConsolidation: totalsInCzk(sums.beforeConsolidation),
+  };
 }

@@ -4,6 +4,7 @@ import type {
   BudgetSector,
   BudgetService,
   BudgetTotals,
+  PlannedBudget,
   MunicipalityBudget,
 } from "@/domain/services";
 import { MATERIAL_ITEM_MAX_CHARS } from "../chronicle/materials";
@@ -97,19 +98,29 @@ function consolidationNote({
   ];
 }
 
+const sameTotals = (a: BudgetTotals, b: BudgetTotals) =>
+  Math.round(a.revenue * 100) === Math.round(b.revenue * 100) &&
+  Math.round(a.expenditure * 100) === Math.round(b.expenditure * 100);
+
 /**
  * A budget's revenue and expenditure and what kind of budget that is
- * (vyrovnaný, přebytkový, schodkový); none when Monitor has no figures.
+ * (vyrovnaný, přebytkový, schodkový) – and, when the municipality budgeted
+ * transfers within it, the figures before consolidation, as its council
+ * approved them; none when Monitor has no figures.
  */
-function budgetLine(label: string, totals: BudgetTotals | null) {
-  if (!totals) return [];
-  const { revenue, expenditure } = totals;
-  if (revenue === 0 && expenditure === 0) return [];
+function budgetLine(label: string, budget: PlannedBudget | null) {
+  if (!budget) return [];
+  const { revenue, expenditure, beforeConsolidation: before } = budget;
+  const none = { revenue: 0, expenditure: 0 };
+  if (sameTotals(budget, none) && sameTotals(before, none)) return [];
   const balance = Math.round(revenue * 100) - Math.round(expenditure * 100);
   const kind =
     balance === 0 ? "vyrovnaný" : balance > 0 ? "přebytkový" : "schodkový";
+  const unconsolidated = sameTotals(budget, before)
+    ? ""
+    : `, před konsolidací příjmy ${formatCzk(before.revenue)}, výdaje ${formatCzk(before.expenditure)}`;
   return [
-    `${label}: příjmy ${formatCzk(revenue)}, výdaje ${formatCzk(expenditure)} (${kind})`,
+    `${label}: příjmy ${formatCzk(revenue)}, výdaje ${formatCzk(expenditure)} (${kind})${unconsolidated}`,
   ];
 }
 

@@ -929,8 +929,22 @@ describe("searchMaterials tool", () => {
               },
             ],
             expenditure: [{ code: "2212", name: "Silnice", amount: 3_000_000 }],
-            approved: { revenue: 11_000_000, expenditure: 11_000_000 },
-            adjusted: { revenue: 12_000_000, expenditure: 12_000_000 },
+            approved: {
+              revenue: 11_000_000,
+              expenditure: 11_000_000,
+              beforeConsolidation: {
+                revenue: 11_000_000,
+                expenditure: 11_000_000,
+              },
+            },
+            adjusted: {
+              revenue: 12_000_000,
+              expenditure: 12_000_000,
+              beforeConsolidation: {
+                revenue: 12_000_000,
+                expenditure: 12_000_000,
+              },
+            },
             totalRevenue: 12_000_000,
             totalExpenditure: 11_000_000,
             consolidated: { revenue: 0, expenditure: 0, cityDistricts: false },
