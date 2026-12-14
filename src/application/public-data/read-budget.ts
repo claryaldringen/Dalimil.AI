@@ -101,7 +101,9 @@ function consolidationNote({
  * A budget's revenue and expenditure and what kind of budget that is
  * (vyrovnaný, přebytkový, schodkový); none when Monitor has no figures.
  */
-function budgetLine(label: string, { revenue, expenditure }: BudgetTotals) {
+function budgetLine(label: string, totals: BudgetTotals | null) {
+  if (!totals) return [];
+  const { revenue, expenditure } = totals;
   if (revenue === 0 && expenditure === 0) return [];
   const balance = Math.round(revenue * 100) - Math.round(expenditure * 100);
   const kind =

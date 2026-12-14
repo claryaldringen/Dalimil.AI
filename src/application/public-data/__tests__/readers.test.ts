@@ -1220,6 +1220,14 @@ describe("readBudget", () => {
 
     expect(content).not.toMatch(/Schválený rozpočet|Rozpočet po změnách/);
     expect(content).toContain("Celkové příjmy: 2 910 679,59 Kč");
+
+    const noColumns = await contentOf({
+      ...budget,
+      approved: null,
+      adjusted: null,
+    });
+    expect(noColumns).not.toMatch(/Schválený rozpočet|Rozpočet po změnách/);
+    expect(noColumns).toContain("Skutečnost za celý rok 2024:");
   });
 
   it("says the amounts are after consolidation, as Monitor shows them", async () => {

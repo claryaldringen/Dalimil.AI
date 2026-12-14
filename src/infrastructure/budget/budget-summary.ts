@@ -66,8 +66,8 @@ export function summarizeBudget(
       }
       continue;
     }
-    approved[side] += halere(row.approved);
-    adjusted[side] += halere(row.adjusted);
+    approved[side] += halere(row.approved ?? 0);
+    adjusted[side] += halere(row.adjusted ?? 0);
     const sectors = side === "revenue" ? revenue : expenditure;
     const sums = sectors.get(row.paragraf) ?? { total: 0, items: new Map() };
     sums.total += amount;
@@ -112,8 +112,13 @@ export function summarizeBudget(
     year,
     revenue: sectorsOf(revenue, "revenue"),
     expenditure: sectorsOf(expenditure, "expenditure"),
-    approved: totalsInCzk(approved),
-    adjusted: totalsInCzk(adjusted),
+    // The file gives a budgeted amount on every row or on none.
+    approved: rows.every((r) => r.approved !== undefined)
+      ? totalsInCzk(approved)
+      : null,
+    adjusted: rows.every((r) => r.adjusted !== undefined)
+      ? totalsInCzk(adjusted)
+      : null,
     totalRevenue: czk(totalRevenue),
     totalExpenditure: czk(totalExpenditure),
     consolidated: { ...totalsInCzk(consolidated), cityDistricts },

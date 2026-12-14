@@ -33,10 +33,16 @@ export interface MunicipalityBudget {
   revenue: BudgetSector[];
   /** Expenditure (třída 5–6) by odvětví, likewise. */
   expenditure: BudgetSector[];
-  /** The budget as approved for the year (schválený rozpočet), after consolidation. */
-  approved: BudgetTotals;
-  /** The budget after the year's changes (rozpočet po změnách), after consolidation. */
-  adjusted: BudgetTotals;
+  /**
+   * The budget as approved for the year (schválený rozpočet), after
+   * consolidation; null when Monitor's file does not give it.
+   */
+  approved: BudgetTotals | null;
+  /**
+   * The budget after the year's changes (rozpočet po změnách), after
+   * consolidation; null when Monitor's file does not give it.
+   */
+  adjusted: BudgetTotals | null;
   /** Total revenue after consolidation: the figure Monitor shows. */
   totalRevenue: number;
   /** Total expenditure after consolidation: the figure Monitor shows. */

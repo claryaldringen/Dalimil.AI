@@ -9,10 +9,10 @@ export interface Finm201Row {
   paragraf: string;
   /** Budget item (položka), e.g. "1211"; its first digit is its třída. */
   polozka: string;
-  /** The approved budget (schválený rozpočet) in CZK. */
-  approved: number;
-  /** The budget after the year's changes (rozpočet po změnách) in CZK. */
-  adjusted: number;
+  /** The approved budget (schválený rozpočet) in CZK; none without its column. */
+  approved?: number;
+  /** The budget after the year's changes (rozpočet po změnách) in CZK; none without its column. */
+  adjusted?: number;
   /** The actual amount from the start of the year (skutečnost) in CZK. */
   amount: number;
 }
@@ -26,9 +26,12 @@ const COLUMNS = {
   ico: "ZC_ICO",
   paragraf: "0FUNC_AREA",
   polozka: "ZCMMT_ITM",
+  amount: "ZU_ROZKZ",
+} as const;
+/** The budgeted amounts: without them a row has the actual amount only. */
+const BUDGET_COLUMNS = {
   approved: "ZU_ROZSCH",
   adjusted: "ZU_ROZPZM",
-  amount: "ZU_ROZKZ",
 } as const;
 
 /**
@@ -43,7 +46,9 @@ const COLUMNS = {
  * ZC_KRAJ, ZC_NUTS, 0CI_TYPE, 0FUNC_AREA (paragraf), ZCMMT_ITM (položka),
  * ZU_ROZSCH (approved budget), ZU_ROZPZM (budget after changes), ZU_ROZKZ
  * (result from the start of the year) and, lately, ZC_FCOPY. Amounts look
- * like "1883773.45 ", a negative one "1720.79-".
+ * like "1883773.45 ", a negative one "1720.79-". Without ZC_ICO,
+ * 0FUNC_AREA, ZCMMT_ITM or ZU_ROZKZ the read fails; without ZU_ROZSCH or
+ * ZU_ROZPZM the rows lack that amount.
  */
 export async function readFinm201Rows(
   csv: Readable,
@@ -54,6 +59,7 @@ export async function readFinm201Rows(
 
   const parse = await loadCsvParse();
   const rowsByIco = new Map<string, Finm201Row[]>();
+  const budgeted = { approved: false, adjusted: false };
   const records = csv.pipe(
     parse({
       delimiter: ";",
@@ -66,6 +72,8 @@ export async function readFinm201Rows(
         if (missing.length > 0) {
           throw new Error(`FINM201 without columns ${missing.join(", ")}`);
         }
+        budgeted.approved = names.includes(BUDGET_COLUMNS.approved);
+        budgeted.adjusted = names.includes(BUDGET_COLUMNS.adjusted);
         return names;
       },
       skip_empty_lines: true,
@@ -93,8 +101,12 @@ export async function readFinm201Rows(
       rows.push({
         paragraf: (record[COLUMNS.paragraf] ?? "").trim(),
         polozka,
-        approved: parseAmount(record[COLUMNS.approved] ?? ""),
-        adjusted: parseAmount(record[COLUMNS.adjusted] ?? ""),
+        ...(budgeted.approved && {
+          approved: parseAmount(record[BUDGET_COLUMNS.approved] ?? ""),
+        }),
+        ...(budgeted.adjusted && {
+          adjusted: parseAmount(record[BUDGET_COLUMNS.adjusted] ?? ""),
+        }),
         amount: parseAmount(record[COLUMNS.amount] ?? ""),
       });
     }

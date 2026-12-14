@@ -73,16 +73,31 @@ describe("readFinm201Rows", () => {
 
   it("fails when the file lacks a column it needs, instead of finding nothing", async () => {
     const csv = [
-      OLD_HEADER.replace("0FUNC_AREA:0FUNC_AREA", "0FUNC:0FUNC").replace(
-        "ZU_ROZPZM:ZU_ROZPZM",
-        "ZU_ROZUP:ZU_ROZUP",
-      ),
+      OLD_HEADER.replace("0FUNC_AREA:0FUNC_AREA", "0FUNC:0FUNC")
+        .replace("ZU_ROZPZM:ZU_ROZPZM", "ZU_ROZUP:ZU_ROZUP")
+        .replace("ZU_ROZKZ:ZU_ROZKZ", "ZU_SKUT:ZU_SKUT"),
       "051;000100;2010012;1000002186;0075082314;CZ02;CZ02;2;0000;1211;0.00 ;0.00 ;100.00 ",
     ].join("\n");
 
     await expect(
       readFinm201Rows(Readable.from([csv]), ["75082314"]),
-    ).rejects.toThrow(/0FUNC_AREA, ZU_ROZPZM/);
+    ).rejects.toThrow(/without columns 0FUNC_AREA, ZU_ROZKZ$/);
+  });
+
+  it("reads the rows without the approved and adjusted budget when the file lacks them", async () => {
+    const csv = [
+      OLD_HEADER.replace("ZU_ROZSCH:ZU_ROZSCH", "X:X").replace(
+        "ZU_ROZPZM:ZU_ROZPZM",
+        "Y:Y",
+      ),
+      "051;000100;2010012;1000002186;0075082314;CZ02;CZ02;2;0000;1211;5.00 ;6.00 ;100.00 ",
+    ].join("\n");
+
+    const rows = await readFinm201Rows(Readable.from([csv]), ["75082314"]);
+
+    expect(rows.get("75082314")).toStrictEqual([
+      { paragraf: "0000", polozka: "1211", amount: 100 },
+    ]);
   });
 
   it("stops reading the file when it fails, so that its zip can be closed", async () => {

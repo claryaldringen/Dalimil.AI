@@ -216,6 +216,21 @@ describe("summarizeBudget", () => {
     expect(budget.adjusted).toEqual({ revenue: 0.2, expenditure: -0.5 });
   });
 
+  it("has no approved or adjusted budget when the file did not give them", () => {
+    const budget = summarizeBudget(
+      "1",
+      2024,
+      [
+        { paragraf: "0000", polozka: "1211", amount: 10 },
+        { paragraf: "6171", polozka: "5169", approved: 4, amount: 3 },
+      ],
+      codeLists,
+    );
+    expect(budget.approved).toBeNull();
+    expect(budget.adjusted).toBeNull();
+    expect(budget.totalRevenue).toBe(10);
+  });
+
   it("sums without rounding errors and keeps a negative amount negative", () => {
     const budget = summarizeBudget(
       "1",
