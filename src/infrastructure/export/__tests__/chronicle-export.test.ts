@@ -83,6 +83,16 @@ describe("chronicleAsDocx", () => {
     expect(doc).not.toContain("|");
   });
 
+  it("keeps a line break inside a paragraph, as the editor shows it", async () => {
+    // Račice 2024: every event is "● date:" and its text on the next line.
+    const doc = await html(
+      "● 19. ledna:\nByla spuštěna aplikace **eDoklady**.\nA další řádek.",
+    );
+    expect(doc).toContain(
+      "<p>● 19. ledna:<br />Byla spuštěna aplikace <strong>eDoklady</strong>.<br />A další řádek.</p>",
+    );
+  });
+
   it("has the chapters as headings and the text without Markdown marks", async () => {
     const doc = await html(CHRONICLE);
     expect(doc).toContain("Kronika 2024");

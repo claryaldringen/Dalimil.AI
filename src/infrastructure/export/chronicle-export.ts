@@ -188,24 +188,32 @@ interface WordContext {
 
 const TOP: WordContext = { list: 0, indent: 0 };
 
+/**
+ * The paragraph's text as runs. A line break inside a text node (the editor
+ * shows it as one) becomes a Word line break: a run's text cannot hold it.
+ */
 function runs(nodes: JSONContent[], ctx: WordContext): ParagraphChild[] {
   return nodes.flatMap((node): ParagraphChild[] => {
     if (node.type === "hardBreak") return [new TextRun({ text: "", break: 1 })];
     if (!node.text) return [];
     const marks = new Set(node.marks?.map((m) => m.type));
-    const run = (style?: string) =>
-      new TextRun({
-        text: node.text,
-        bold: ctx.bold || marks.has("bold") || undefined,
-        italics: marks.has("italic") || undefined,
-        strike: marks.has("strike") || undefined,
-        font: marks.has("code") ? MONOSPACE : undefined,
-        style,
-      });
+    const lines = (style?: string) =>
+      node.text!.split("\n").map(
+        (line, i) =>
+          new TextRun({
+            text: line,
+            break: i > 0 ? 1 : undefined,
+            bold: ctx.bold || marks.has("bold") || undefined,
+            italics: marks.has("italic") || undefined,
+            strike: marks.has("strike") || undefined,
+            font: marks.has("code") ? MONOSPACE : undefined,
+            style,
+          }),
+      );
     const href = linkOf(node);
     return href
-      ? [new ExternalHyperlink({ link: href, children: [run("Hyperlink")] })]
-      : [run()];
+      ? [new ExternalHyperlink({ link: href, children: lines("Hyperlink") })]
+      : lines();
   });
 }
 
