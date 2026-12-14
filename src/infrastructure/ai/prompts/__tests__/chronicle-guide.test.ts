@@ -69,6 +69,39 @@ describe("buildChronicleGuide", () => {
   });
 });
 
+describe("tables", () => {
+  it("are Markdown pipe tables with a header row, whatever the style shows", () => {
+    // The style of an older chronicle read from a PDF describes its tables
+    // as lines with tabs (Račice 2024): what the text extraction left.
+    const guide = buildChronicleGuide({
+      municipalityName: "Račice",
+      year: 2024,
+      styleText: templateToStyleText({
+        chapters: [
+          { name: "Úvod", description: "Rok v obci." },
+          { name: "Volby", description: "Výsledky voleb v obci." },
+          { name: "Hospodaření obce", description: "Rozpočet." },
+          { name: "Počasí", description: "Počasí po měsících." },
+        ],
+        style: {
+          paragraphStyle:
+            "Tabulky (výsledky voleb, rozpočet, pohyb obyvatel) jsou řádky s pořadím a hodnotami oddělenými tabulátorem.",
+        },
+      }),
+    });
+    expect(guide).toContain(
+      "- Tabulka je vždy markdownová tabulka se svislítky a řádkem záhlaví: „| Pořadí | Strana | Počet hlasů | Procento |“, pod ním „|---|---|---|---|“, před ní i za ní prázdný řádek.",
+    );
+    expect(guide).toContain(
+      "Nikdy ji nepiš jako řádky s hodnotami oddělenými tabulátorem nebo mezerami, ani když to tak ukazuje styl: vzor kroniky je přepsaný z PDF, kde se tabulky rozpadly na řádky, takže ukazuje jen sloupce tabulky a jejich pořadí.",
+    );
+    // The rule follows the style, under FORMÁT.
+    expect(guide.indexOf("svislítky")).toBeGreaterThan(
+      guide.indexOf("tabulátorem."),
+    );
+  });
+});
+
 describe("chapter descriptions", () => {
   it("says the descriptions are no facts about this year", () => {
     const guide = buildChronicleGuide({

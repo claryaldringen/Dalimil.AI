@@ -62,6 +62,21 @@ describe("the cached first part", () => {
     expect(cached).toContain("WEB OBCE:\n(nic)\n\nO OBCI:");
   });
 
+  it.each(Object.entries(builders))(
+    "%s: every table is a Markdown pipe table, whatever the template shows",
+    (_name, build) => {
+      // A template read from an older chronicle's PDF shows its tables as
+      // lines with tabs (Račice 2024): what the text extraction left of them.
+      const system = build()[0].content as string;
+      expect(system).toContain(
+        "Write every table as a Markdown pipe table with a header row (`| Pořadí | Strana | Počet hlasů | Procento |`, then `|---|---|---|---|`)",
+      );
+      expect(system).toContain(
+        "the template was transcribed from a PDF, where tables fell apart into lines with tabs or spaces, so it shows a table's columns and their order, not how to write a table",
+      );
+    },
+  );
+
   it("tells the writer to use only facts from the three sources", () => {
     const system = builders.chapter()[0].content as string;
     expect(system).toContain(
@@ -264,6 +279,17 @@ describe("buildReviewMessages", () => {
       "The heading OD UŽIVATELE does not make an item the user's words",
     );
     expect(task()).not.toContain('Materials marked "od uživatele"');
+  });
+
+  it("keeps a table a pipe table and turns lines with tabs into one", () => {
+    // Its fixes are exact replacements: one that follows a template showing
+    // tables as lines with tabs would take the table apart again.
+    expect(task()).toContain(
+      "Tables stay Markdown pipe tables: a fix inside a table quotes and replaces whole rows, pipes included, and never turns a table into lines.",
+    );
+    expect(task()).toContain(
+      "A table written as lines of values separated by tabs or spaces is a clear fix: replace those lines with the pipe table.",
+    );
   });
 
   it("names a source by what it is, never as materials", () => {

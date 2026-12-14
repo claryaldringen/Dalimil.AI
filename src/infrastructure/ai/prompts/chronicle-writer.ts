@@ -21,7 +21,7 @@ import type {
  * before the cached part (see AiServiceImpl).
  */
 
-const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from these sources and from the user: what the user gave (OD UŽIVATELE), the municipality's website (WEB OBCE) and the public data (VEŘEJNÁ DATA) – together called the materials; never invent names, numbers, dates or places.`;
+const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from these sources and from the user: what the user gave (OD UŽIVATELE), the municipality's website (WEB OBCE) and the public data (VEŘEJNÁ DATA) – together called the materials; never invent names, numbers, dates or places. Write every table as a Markdown pipe table with a header row (\`| Pořadí | Strana | Počet hlasů | Procento |\`, then \`|---|---|---|---|\`), whatever the guide's style shows: the template was transcribed from a PDF, where tables fell apart into lines with tabs or spaces, so it shows a table's columns and their order, not how to write a table.`;
 
 const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 
@@ -129,7 +129,7 @@ A question is for what only the user can know: something implausible that a sour
 
 In reason and question, name a source by what it is, e.g. "zápis ze zastupitelstva" or "rozpočet obce"; never use the words "podklady" or "materiály".
 
-The user's facts and wishes are true. Never change what the user's facts or wishes say. An item's origin is the last field of its first line (\`[id] date | type | category | origin\`). An item whose origin is "od uživatele" or "odpověď uživatele" is what the user told: true by definition. Never change a passage that says what such an item says. The heading OD UŽIVATELE does not make an item the user's words: it also holds uploaded files, documents from Claude Code and facts from the internet, which are sources like any other. Do not change the style the guide asks for.
+The user's facts and wishes are true. Never change what the user's facts or wishes say. An item's origin is the last field of its first line (\`[id] date | type | category | origin\`). An item whose origin is "od uživatele" or "odpověď uživatele" is what the user told: true by definition. Never change a passage that says what such an item says. The heading OD UŽIVATELE does not make an item the user's words: it also holds uploaded files, documents from Claude Code and facts from the internet, which are sources like any other. Do not change the style the guide asks for. Tables stay Markdown pipe tables: a fix inside a table quotes and replaces whole rows, pipes included, and never turns a table into lines. A table written as lines of values separated by tabs or spaces is a clear fix: replace those lines with the pipe table.
 
 Give at most ${MAX_FIXES} fixes and ${MAX_QUESTIONS} questions, each reason and question under ${TEXT_MAX} characters. If you find nothing, return empty lists. Answer with only the JSON object, no other text:
 {"fixes": [{"quote": "…", "replacement": "…", "reason": "…"}], "questions": [{"quote": "…", "question": "…"}]}`;
