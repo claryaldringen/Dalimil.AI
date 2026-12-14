@@ -83,6 +83,17 @@ describe("chronicleAsDocx", () => {
     expect(doc).not.toContain("|");
   });
 
+  it("keeps an empty cell and an escaped pipe in a table right after a heading", async () => {
+    const doc = await html(
+      "## Volby\n| Strana | Hlasy |\n|---|---|\n| ODS \\| TOP 09 |  |",
+    );
+    expect(doc).toContain("<h2>Volby</h2><table>");
+    expect(tableRows(doc)).toEqual([
+      ["Strana", "Hlasy"],
+      ["ODS | TOP 09", ""],
+    ]);
+  });
+
   it("keeps a line break inside a paragraph, as the editor shows it", async () => {
     // Račice 2024: every event is "● date:" and its text on the next line.
     const doc = await html(

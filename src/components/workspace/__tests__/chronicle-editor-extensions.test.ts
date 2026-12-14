@@ -30,7 +30,10 @@ const ROWS = [
   ["3.", "Podíl na DPH", "12,5 %"],
 ];
 
-/** The cells of a pipe table's rows, without its delimiter row. */
+/**
+ * The cells of a pipe table's rows, without its delimiter row; an escaped
+ * pipe (`\|`) stays in its cell.
+ */
 function tableRows(markdown: string): string[][] {
   return markdown
     .split("\n")
@@ -38,7 +41,7 @@ function tableRows(markdown: string): string[][] {
     .map((line) =>
       line
         .slice(1, -1)
-        .split("|")
+        .split(/(?<!\\)\|/)
         .map((cell) => cell.trim()),
     );
 }
@@ -103,6 +106,47 @@ describe("a table in the chronicle editor", () => {
       ),
     );
     expect(tableRows(text)[1]).toEqual(["2024", "1 883 773,50 Kč"]);
+  });
+
+  it("keeps empty cells", () => {
+    const text = saved(
+      load(
+        "| Pořadí | Položka | Částka |\n|---|---|---|\n| 1. |  | 0 Kč |\n|  | Celkem |  |",
+      ),
+    );
+    expect(tableRows(text)).toEqual([
+      ["Pořadí", "Položka", "Částka"],
+      ["1.", "", "0 Kč"],
+      ["", "Celkem", ""],
+    ]);
+    expect(saved(load(text))).toBe(text);
+  });
+
+  it("keeps an escaped pipe in its cell", () => {
+    const e = load("| Strana | Hlasy |\n|---|---|\n| ODS \\| TOP 09 | 12 |");
+    const cells: string[] = [];
+    e.state.doc.descendants((node) => {
+      if (node.type.name === "tableCell") cells.push(node.textContent);
+    });
+    expect(cells).toEqual(["ODS | TOP 09", "12"]);
+    const text = saved(e);
+    expect(tableRows(text)[1]).toEqual(["ODS \\| TOP 09", "12"]);
+    expect(saved(load(text))).toBe(text);
+  });
+
+  it("keeps a table right after a heading, without a blank line", () => {
+    const text = saved(
+      load(
+        "## Volby\n| Strana | Hlasy |\n|---|---|\n| ANO 2011 | 17 |\n\nKonec.",
+      ),
+    );
+    expect(text.startsWith("## Volby\n")).toBe(true);
+    expect(tableRows(text)).toEqual([
+      ["Strana", "Hlasy"],
+      ["ANO 2011", "17"],
+    ]);
+    expect(text.endsWith("Konec.")).toBe(true);
+    expect(saved(load(text))).toBe(text);
   });
 });
 
