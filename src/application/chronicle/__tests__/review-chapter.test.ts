@@ -91,6 +91,77 @@ describe("applyReviewFixes", () => {
   });
 });
 
+describe("applyReviewFixes in a table", () => {
+  // The reviewer's fixes are exact replacements: one that follows a template
+  // showing tables as lines would take a table apart.
+  const table = [
+    "| Pořadí | Strana | Počet hlasů |",
+    "|---|---|---|",
+    "| 1. | ANO 2011 | 17 |",
+    "| 2. | SPOLU | 12 |",
+  ].join("\n");
+  const text = `# Volby\n\nÚčast byla 67 osob.\n\n${table}\n\nVolby proběhly klidně.`;
+  const fix = (quote: string, replacement: string) => ({
+    quote,
+    replacement,
+    reason: "r",
+  });
+
+  it("fixes a row or a cell's text", () => {
+    const fixes = [
+      fix("| 2. | SPOLU | 12 |", "| 2. | SPOLU | 13 |"),
+      fix("ANO 2011 | 17", "ANO 2011 | 18"),
+    ];
+    const out = applyReviewFixes(text, fixes);
+    expect(out.applied).toEqual(fixes);
+    expect(out.text).toContain("| 1. | ANO 2011 | 18 |\n| 2. | SPOLU | 13 |");
+  });
+
+  it("skips a fix that turns table rows into lines", () => {
+    const out = applyReviewFixes(text, [
+      fix(
+        "| 1. | ANO 2011 | 17 |\n| 2. | SPOLU | 12 |",
+        "1.\tANO 2011\t17\n2.\tSPOLU\t12",
+      ),
+    ]);
+    expect(out.text).toBe(text);
+    expect(out.applied).toEqual([]);
+  });
+
+  it("skips a fix that drops a row, a column or splits the table", () => {
+    const out = applyReviewFixes(text, [
+      fix(
+        "| 1. | ANO 2011 | 17 |\n| 2. | SPOLU | 12 |",
+        "| 1. | ANO 2011 | 17 |",
+      ),
+      fix("ANO 2011 | 17", "ANO 2011 17"),
+      fix("| 1. | ANO 2011 | 17 |\n", "| 1. | ANO 2011 | 17 |\n\n"),
+    ]);
+    expect(out.text).toBe(text);
+    expect(out.applied).toEqual([]);
+  });
+
+  it("skips a fix that takes away the blank line around the table", () => {
+    const out = applyReviewFixes(text, [
+      fix("67 osob.\n\n| Pořadí", "67 osob.\n| Pořadí"),
+      fix("| 12 |\n\nVolby", "| 12 |\nVolby"),
+    ]);
+    expect(out.text).toBe(text);
+    expect(out.applied).toEqual([]);
+  });
+
+  it("turns lines with tabs into a table", () => {
+    const lines = "1.\t1211\t1 883 773 Kč\n2.\t1121\t940 520 Kč";
+    const budget = `# Hospodaření obce\n\nHlavní příjmy:\n\n${lines}\n\nKonec.`;
+    const pipeTable =
+      "| Pořadí | Položka | Částka |\n|---|---|---|\n| 1. | 1211 | 1 883 773 Kč |\n| 2. | 1121 | 940 520 Kč |";
+    const out = applyReviewFixes(budget, [fix(lines, pipeTable)]);
+    expect(out.text).toBe(
+      `# Hospodaření obce\n\nHlavní příjmy:\n\n${pipeTable}\n\nKonec.`,
+    );
+  });
+});
+
 describe("reviewChapter", () => {
   it("has Sonnet review the chapter", async () => {
     const d = deps({ fixes: [], questions: [] });

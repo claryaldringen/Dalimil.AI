@@ -7,11 +7,67 @@ import { czechPlural, type ActivityItem } from "@/lib/activity";
 import { REVIEW_MODEL_ID } from "@/lib/constants";
 import { reviewTimeoutMs } from "@/lib/ai-models";
 
+const TABLE_ROW = /^\s*\|/;
+
+/** Each run of pipe-table rows, as the number of cells in each row. */
+function tableShape(lines: string[]): number[][] {
+  const tables: number[][] = [];
+  let inTable = false;
+  for (const line of lines) {
+    const isRow = TABLE_ROW.test(line);
+    if (isRow) {
+      if (!inTable) tables.push([]);
+      tables.at(-1)!.push(line.trim().replace(/\\\|/g, "").split("|").length);
+    }
+    inTable = isRow;
+  }
+  return tables;
+}
+
+/** Table rows next to a line of text, with no blank line between them. */
+function tableEdgesWithoutBlankLine(text: string): number {
+  const lines = text.split("\n");
+  return lines.filter(
+    (line, i) =>
+      i > 0 &&
+      line.trim() &&
+      lines[i - 1].trim() &&
+      TABLE_ROW.test(line) !== TABLE_ROW.test(lines[i - 1]),
+  ).length;
+}
+
+/**
+ * Whether a fix leaves the tables it touches as they were: the same rows
+ * with the same cells in the lines it changes, and a blank line around them.
+ * Lines turned into a table are a table more, which is fine.
+ */
+function keepsTables(
+  text: string,
+  at: number,
+  quote: string,
+  replacement: string,
+): boolean {
+  const start = text.lastIndexOf("\n", at - 1) + 1;
+  const lineEnd = text.indexOf("\n", at + quote.length);
+  const end = lineEnd === -1 ? text.length : lineEnd;
+  const fixed =
+    text.slice(start, at) + replacement + text.slice(at + quote.length, end);
+  const before = tableShape(text.slice(start, end).split("\n"));
+  if (
+    before.length > 0 &&
+    JSON.stringify(before) !== JSON.stringify(tableShape(fixed.split("\n")))
+  ) {
+    return false;
+  }
+  const result = text.slice(0, start) + fixed + text.slice(end);
+  return tableEdgesWithoutBlankLine(result) <= tableEdgesWithoutBlankLine(text);
+}
+
 /**
  * Applies the reviewer's fixes in order, each on the text left by the
  * previous ones. A fix is skipped when its passage is empty, does not change,
- * is not found exactly once, or touches the heading (the first line and its
- * line break).
+ * is not found exactly once, touches the heading (the first line and its
+ * line break), or would take a table apart (`keepsTables`).
  */
 export function applyReviewFixes(
   chapterText: string,
@@ -26,6 +82,7 @@ export function applyReviewFixes(
     if (at === -1 || text.indexOf(quote, at + 1) !== -1) continue;
     const headingEnd = text.indexOf("\n");
     if (headingEnd === -1 || at <= headingEnd) continue;
+    if (!keepsTables(text, at, quote, replacement)) continue;
     text = text.slice(0, at) + replacement + text.slice(at + quote.length);
     applied.push(fix);
   }
