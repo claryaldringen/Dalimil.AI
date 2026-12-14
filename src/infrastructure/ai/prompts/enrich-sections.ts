@@ -41,6 +41,8 @@ PRAVIDLA:
 - Upřednostni konkrétní entity (jména, čísla tratí, názvy organizací) před obecnými pojmy.
 - exemplars musí být PŘESNÉ kopie textu — ne parafrázované. Pokrývej různé aspekty (úvod, popis události, čísla, komentáře).
 - typicalPhrases musí být skutečně nalezené v textu sekce, ne vymyšlené.
+- Tabulku popiš v description jejími sloupci a jejich pořadím (např. „tabulka se sloupci Pořadí, Strana, Počet hlasů, Procento“), nikdy tabulátory, mezerami ani zalomením řádků: text je vytažený ze souboru (PDF, Word), kde se tabulky rozpadly na řádky – to je vada převodu, ne styl kroniky.
+- Řádky a záhlaví tabulek necituj v exemplars ani v typicalPhrases.
 - lengthGuidance odhadni z délky textu sekce — nepiš "1-2 strany A4" pokud text má jen odstavec.
 - Pokud sekce nemá dostatek obsahu, uveď prázdná pole a "lengthGuidance": "nedostatek vzorového obsahu".
 - Odpověz POUZE JSON objektem — žádný další text.`;

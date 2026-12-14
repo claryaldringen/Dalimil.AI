@@ -52,7 +52,7 @@ PRAVIDLA:
 
 5. **detailLevel**: 1 = stručné shrnutí, 5 = velmi detailní s přesnými jmény, daty, čísly, programy jednání.
 
-6. **paragraphStyle**: Popiš zda kronika používá odrážky, číslované seznamy, tabulky, plynulý text, nebo kombinaci. Zahrň i formátování (tučné písmo pro data, kurzíva pro názvy akcí apod.).
+6. **paragraphStyle**: Popiš zda kronika používá odrážky, číslované seznamy, tabulky, plynulý text, nebo kombinaci. Zahrň i formátování (tučné písmo pro data, kurzíva pro názvy akcí apod.). Tabulky popiš jejich sloupci a pořadím sloupců (např. „rozpočet jako tabulka se sloupci Položka a Částka“), nikdy tabulátory, mezerami mezi hodnotami ani zalomením řádků: text je vytažený ze souboru (PDF, Word), kde se tabulky rozpadly na řádky – to je vada převodu, ne styl kroniky.
 
 7. **voice**: Urči, zda kronika preferuje činný rod ("Obec opravila cestu"), trpný rod ("Cesta byla opravena"), nebo kombinaci.
 

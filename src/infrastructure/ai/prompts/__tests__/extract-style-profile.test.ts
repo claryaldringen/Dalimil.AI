@@ -15,6 +15,15 @@ describe("buildStyleProfilePrompt", () => {
     );
   });
 
+  it("describes tables by their columns, not by what the file's text left of them", () => {
+    // Račice 2024: "Tabulky … jsou řádky s pořadím a hodnotami oddělenými
+    // tabulátorem" – the writer copied the extraction's lines as the style.
+    const prompt = buildStyleProfilePrompt("Volby\n\n1. \tANO 2011 \t17");
+    expect(prompt).toContain(
+      "Tabulky popiš jejich sloupci a pořadím sloupců (např. „rozpočet jako tabulka se sloupci Položka a Částka“), nikdy tabulátory, mezerami mezi hodnotami ani zalomením řádků: text je vytažený ze souboru (PDF, Word), kde se tabulky rozpadly na řádky – to je vada převodu, ne styl kroniky.",
+    );
+  });
+
   it("keeps lasting entities only in keyTerms", () => {
     const prompt = buildStyleProfilePrompt("Úvod");
     expect(prompt).toContain(
