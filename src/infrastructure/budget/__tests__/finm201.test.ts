@@ -85,6 +85,36 @@ describe("readFinm201Rows", () => {
     ).rejects.toThrow(/0FUNC_AREA, ZU_ROZPZM/);
   });
 
+  it("stops reading the file when it fails, so that its zip can be closed", async () => {
+    // A zip entry still being read: it ends only when it is read whole, and
+    // lets its file go a while after it is destroyed.
+    let first = true;
+    const entry = new Readable({
+      read() {
+        this.push(
+          first
+            ? `${OLD_HEADER.replace("ZU_ROZKZ:ZU_ROZKZ", "X:X")}\n`
+            : "051;000100;2010012;1;0075082314;CZ02;CZ02;2;0000;1211;0.00 ;0.00 ;1.00 \n",
+        );
+        first = false;
+      },
+      destroy(error, callback) {
+        setTimeout(() => callback(error), 20);
+      },
+    });
+
+    // Closed – not only destroyed – by the time the read fails: the zip is
+    // closed right after that.
+    const closedWhenFailed = await readFinm201Rows(entry, ["75082314"]).then(
+      () => null,
+      (e: Error) => ({ message: e.message, closed: entry.closed }),
+    );
+    expect(closedWhenFailed).toEqual({
+      message: expect.stringMatching(/ZU_ROZKZ/),
+      closed: true,
+    });
+  });
+
   it("fails when the file breaks off while it is read", async () => {
     const broken = new Readable({ read() {} });
     broken.push(`${OLD_HEADER}\n`);

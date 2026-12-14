@@ -1,4 +1,5 @@
 import type { Readable } from "node:stream";
+import { finished } from "node:stream/promises";
 // Lazy import to avoid Turbopack native binding issues
 const loadCsvParse = () => import("csv-parse").then((m) => m.parse);
 
@@ -75,28 +76,38 @@ export async function readFinm201Rows(
   // A pipe does not pass on its source's error: the read would never end.
   csv.once("error", (e) => records.destroy(e));
 
-  for await (const record of records as AsyncIterable<
-    Record<string, string | undefined>
-  >) {
-    const ico = asked.get(unpadded(record[COLUMNS.ico] ?? ""));
-    if (!ico) continue;
-    const polozka = (record[COLUMNS.polozka] ?? "").trim();
-    if (polozka.length < 4) continue;
+  try {
+    for await (const record of records as AsyncIterable<
+      Record<string, string | undefined>
+    >) {
+      const ico = asked.get(unpadded(record[COLUMNS.ico] ?? ""));
+      if (!ico) continue;
+      const polozka = (record[COLUMNS.polozka] ?? "").trim();
+      if (polozka.length < 4) continue;
 
-    let rows = rowsByIco.get(ico);
-    if (!rows) {
-      rows = [];
-      rowsByIco.set(ico, rows);
+      let rows = rowsByIco.get(ico);
+      if (!rows) {
+        rows = [];
+        rowsByIco.set(ico, rows);
+      }
+      rows.push({
+        paragraf: (record[COLUMNS.paragraf] ?? "").trim(),
+        polozka,
+        approved: parseAmount(record[COLUMNS.approved] ?? ""),
+        adjusted: parseAmount(record[COLUMNS.adjusted] ?? ""),
+        amount: parseAmount(record[COLUMNS.amount] ?? ""),
+      });
     }
-    rows.push({
-      paragraf: (record[COLUMNS.paragraf] ?? "").trim(),
-      polozka,
-      approved: parseAmount(record[COLUMNS.approved] ?? ""),
-      adjusted: parseAmount(record[COLUMNS.adjusted] ?? ""),
-      amount: parseAmount(record[COLUMNS.amount] ?? ""),
-    });
+    return rowsByIco;
+  } finally {
+    // A failed parse leaves its source unread: a zip entry still being
+    // read keeps its zip from closing (and its file open). The entry's
+    // inner streams are let go once it has closed.
+    if (!csv.closed) {
+      csv.destroy();
+      await finished(csv).catch(() => {});
+    }
   }
-  return rowsByIco;
 }
 
 /** A header cell's technical name: what follows its last colon. */
