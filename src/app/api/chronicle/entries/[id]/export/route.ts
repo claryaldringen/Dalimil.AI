@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
-import { Document, Packer, Paragraph, TextRun, HeadingLevel } from "docx";
 import { sessionChronicle } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
+import {
+  chronicleAsDocx,
+  chronicleAsText,
+} from "@/infrastructure/export/chronicle-export";
 
 export async function GET(
   request: Request,
@@ -21,10 +24,11 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const format = searchParams.get("format") ?? "txt";
   const baseName = `kronika-${entry.year}-${entry.id.slice(0, 8)}`;
+  const subtitle = `${municipalityName} – ${entry.period ?? entry.year}`;
+  const content = entry.content ?? "";
 
   if (format === "txt") {
-    const header = `${entry.title}\n${municipalityName} — ${entry.period ?? entry.year}\n\n`;
-    const body = header + (entry.content ?? "");
+    const body = `${entry.title}\n${subtitle}\n\n${chronicleAsText(content)}`;
     return new Response(body, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
@@ -34,9 +38,8 @@ export async function GET(
   }
 
   if (format === "md") {
-    const header = `# ${entry.title}\n\n**${municipalityName}** — ${entry.period ?? entry.year}\n\n`;
-    const body = header + (entry.content ?? "");
-    return new Response(body, {
+    const header = `# ${entry.title}\n\n**${municipalityName}** – ${entry.period ?? entry.year}\n\n`;
+    return new Response(header + content, {
       headers: {
         "Content-Type": "text/markdown; charset=utf-8",
         "Content-Disposition": `attachment; filename="${baseName}.md"`,
@@ -45,40 +48,12 @@ export async function GET(
   }
 
   if (format === "docx") {
-    const contentText = entry.content ?? "";
-    const contentParagraphs = contentText
-      .split("\n\n")
-      .filter((para) => para.trim().length > 0)
-      .map((para) => new Paragraph({ text: para }));
-
-    const doc = new Document({
-      sections: [
-        {
-          properties: {},
-          children: [
-            new Paragraph({
-              text: entry.title,
-              heading: HeadingLevel.HEADING_1,
-            }),
-            new Paragraph({
-              children: [
-                new TextRun({
-                  text: `${municipalityName} — ${entry.period ?? entry.year}`,
-                  italics: true,
-                }),
-              ],
-            }),
-            new Paragraph({}),
-            ...contentParagraphs,
-          ],
-        },
-      ],
+    const buffer = await chronicleAsDocx({
+      title: entry.title,
+      subtitle,
+      markdown: content,
     });
-
-    const buffer = await Packer.toBuffer(doc);
-    const uint8 = new Uint8Array(buffer);
-
-    return new Response(uint8, {
+    return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

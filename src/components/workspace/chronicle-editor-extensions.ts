@@ -1,22 +1,14 @@
 import { Editor, type AnyExtension } from "@tiptap/core";
-import { TableKit } from "@tiptap/extension-table";
 import { Placeholder } from "@tiptap/extensions";
-import { Markdown } from "@tiptap/markdown";
-import StarterKit from "@tiptap/starter-kit";
+import { chronicleMarkdownExtensions } from "@/lib/chronicle-markdown";
 
 /**
- * What the chronicle editor understands. The chronicle is stored as Markdown,
- * so everything here must read from and write back to Markdown; underline
- * has no Markdown form and stays out.
+ * What the chronicle editor understands: the chronicle's Markdown
+ * (`chronicleMarkdownExtensions`, shared with the exports) and a placeholder.
  */
 export function chronicleExtensions(placeholder?: string): AnyExtension[] {
   return [
-    StarterKit.configure({
-      underline: false,
-      link: { openOnClick: false },
-    }),
-    TableKit.configure({ table: { resizable: false } }),
-    Markdown,
+    ...chronicleMarkdownExtensions(),
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
   ];
 }
