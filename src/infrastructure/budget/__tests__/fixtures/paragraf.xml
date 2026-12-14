@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ciselnik_PARAGRAF_export_20261023>
+<row>
+<paragraf>0000</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pro příjmy (technický záznam)</nazev>
+<skupina>Příjmy</skupina>
+<oddil>Příjmy</oddil>
+<pododdil>Příjmy</pododdil>
+<poznamka>Pro příjmy (technický záznam)</poznamka>
+</row>
+<row>
+<paragraf>1012</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Podnikání a restrukturalizace v zemědělství a potravinářství</nazev>
+<skupina>Zemědělství, lesní hospodářství a rybářství</skupina>
+<oddil>Zemědělství, lesní hospodářství a rybářství</oddil>
+<pododdil>Zemědělská a potravinářská činnost a rozvoj</pododdil>
+<poznamka>Podnikání a restr. v zemědělství a potravinářství</poznamka>
+</row>
+<row>
+<paragraf>2141</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Vnitřní obchod</nazev>
+<skupina>Průmyslová a ostatní odvětví hospodářství</skupina>
+<oddil>Průmysl, stavebnictví, obchod a služby</oddil>
+<pododdil>Vnitřní obchod, služby a cestovní ruch</pododdil>
+<poznamka>Vnitřní obchod</poznamka>
+</row>
+<row>
+<paragraf>2142</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ubytování a stravování</nazev>
+<skupina>Průmyslová a ostatní odvětví hospodářství</skupina>
+<oddil>Průmysl, stavebnictví, obchod a služby</oddil>
+<pododdil>Vnitřní obchod, služby a cestovní ruch</pododdil>
+<poznamka>Ubytování a stravování</poznamka>
+</row>
+<row>
+<paragraf>2212</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Silnice</nazev>
+<skupina>Průmyslová a ostatní odvětví hospodářství</skupina>
+<oddil>Doprava</oddil>
+<pododdil>Pozemní komunikace</pododdil>
+<poznamka>Silnice</poznamka>
+</row>
+<row>
+<paragraf>2310</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pitná voda</nazev>
+<skupina>Průmyslová a ostatní odvětví hospodářství</skupina>
+<oddil>Vodní hospodářství</oddil>
+<pododdil>Pitná voda</pododdil>
+<poznamka>Pitná voda</poznamka>
+</row>
+<row>
+<paragraf>3113</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Základní školy</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Vzdělávání a školské služby</oddil>
+<pododdil>Předškolní a základní vzdělávání</pododdil>
+<poznamka>Základní školy</poznamka>
+</row>
+<row>
+<paragraf>3314</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Činnosti knihovnické</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Kultura, církve a sdělovací prostředky</oddil>
+<pododdil>Kultura</pododdil>
+<poznamka>Činnosti knihovnické</poznamka>
+</row>
+<row>
+<paragraf>3319</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní záležitosti kultury</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Kultura, církve a sdělovací prostředky</oddil>
+<pododdil>Kultura</pododdil>
+<poznamka>Ostatní záležitosti kultury</poznamka>
+</row>
+<row>
+<paragraf>3412</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Sportovní zařízení ve vlastnictví obce</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Sport a zájmová činnost</oddil>
+<pododdil>Sport</pododdil>
+<poznamka>Sportovní zařízení v majetku obce</poznamka>
+</row>
+<row>
+<paragraf>3421</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Využití volného času dětí a mládeže</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Sport a zájmová činnost</oddil>
+<pododdil>Zájmová činnost a rekreace</pododdil>
+<poznamka>Využití volného času dětí a mládeže</poznamka>
+</row>
+<row>
+<paragraf>3612</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Bytové hospodářství</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Bydlení, komunální služby a územní rozvoj</oddil>
+<pododdil>Rozvoj bydlení a bytové hospodářství</pododdil>
+<poznamka>Bytové hospodářství</poznamka>
+</row>
+<row>
+<paragraf>3631</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Veřejné osvětlení</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Bydlení, komunální služby a územní rozvoj</oddil>
+<pododdil>Komunální služby a územní rozvoj</pododdil>
+<poznamka>Veřejné osvětlení</poznamka>
+</row>
+<row>
+<paragraf>3639</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Komunální služby a územní rozvoj jinde nezařazené</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Bydlení, komunální služby a územní rozvoj</oddil>
+<pododdil>Komunální služby a územní rozvoj</pododdil>
+<poznamka>Komunální služby a územní rozvoj JN</poznamka>
+</row>
+<row>
+<paragraf>3722</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Sběr a svoz komunálních odpadů</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Ochrana životního prostředí</oddil>
+<pododdil>Nakládání s odpady</pododdil>
+<poznamka>Sběr a svoz komunálních odpadů</poznamka>
+</row>
+<row>
+<paragraf>3723</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Sběr a svoz ostatních odpadů jiných než nebezpečných a komunálních</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Ochrana životního prostředí</oddil>
+<pododdil>Nakládání s odpady</pododdil>
+<poznamka>Sběr a svoz ost.odpadů (jiných než nebezp. a kom.)</poznamka>
+</row>
+<row>
+<paragraf>3724</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Využívání a zneškodňování nebezpečných odpadů</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Ochrana životního prostředí</oddil>
+<pododdil>Nakládání s odpady</pododdil>
+<poznamka>Využívání a zneškodňování nebezpečných odpadů</poznamka>
+</row>
+<row>
+<paragraf>3725</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Využívání a zneškodňování komunálních odpadů</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Ochrana životního prostředí</oddil>
+<pododdil>Nakládání s odpady</pododdil>
+<poznamka>Využívání a zneškodňování komunálních odpadů</poznamka>
+</row>
+<row>
+<paragraf>3745</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Péče o vzhled obcí a veřejnou zeleň</nazev>
+<skupina>Služby pro fyzické osoby</skupina>
+<oddil>Ochrana životního prostředí</oddil>
+<pododdil>Ochrana přírody a krajiny</pododdil>
+<poznamka>Péče o vzhled obcí a veřejnou zeleň</poznamka>
+</row>
+<row>
+<paragraf>5213</paragraf>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Krizová opatření</nazev>
+<skupina>Bezpečnost státu a právní ochrana</skupina>
+<oddil>Civilní připravenost na krizové stavy</oddil>
+<pododdil>Ochrana fyzických osob</pododdil>
+<poznamka>Krizová opatření</poznamka>
+</row>
+<row>
+<paragraf>6112</paragraf>
+<start_date>2013-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Zastupitelstva obcí</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Státní moc, státní správa, územní samospráva a politické strany</oddil>
+<pododdil>Zastupitelské orgány a volby</pododdil>
+<poznamka>Zastupitelstva obcí</poznamka>
+</row>
+<row>
+<paragraf>6115</paragraf>
+<start_date>2013-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Volby do zastupitelstev územních samosprávných celků</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Státní moc, státní správa, územní samospráva a politické strany</oddil>
+<pododdil>Zastupitelské orgány a volby</pododdil>
+<poznamka>Volby do zastupitelstev územních samospráv. celků</poznamka>
+</row>
+<row>
+<paragraf>6117</paragraf>
+<start_date>2013-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Volby do Evropského parlamentu</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Státní moc, státní správa, územní samospráva a politické strany</oddil>
+<pododdil>Zastupitelské orgány a volby</pododdil>
+<poznamka>Volby do Evropského parlamentu</poznamka>
+</row>
+<row>
+<paragraf>6171</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Činnost místní správy</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Státní moc, státní správa, územní samospráva a politické strany</oddil>
+<pododdil>Regionální a místní správa</pododdil>
+<poznamka>Činnost místní správy</poznamka>
+</row>
+<row>
+<paragraf>6310</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Obecné příjmy a výdaje z finančních operací</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Finanční operace</oddil>
+<pododdil>Obecné příjmy a výdaje z finančních operací</pododdil>
+<poznamka>Obecné příjmy a výdaje z finančních operací</poznamka>
+</row>
+<row>
+<paragraf>6320</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Pojištění funkčně nespecifikované</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Finanční operace</oddil>
+<pododdil>Pojištění funkčně nespecifikované</pododdil>
+<poznamka>Pojištění funkčně nespecifikované</poznamka>
+</row>
+<row>
+<paragraf>6330</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Převody vlastním fondům v rozpočtech územní úrovně</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Finanční operace</oddil>
+<pododdil>Převody vlastním fondům v rozpočtech územní úrovně</pododdil>
+<poznamka>Převody vlastním fondům v rozpočtech územní úrovně</poznamka>
+</row>
+<row>
+<paragraf>6399</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní finanční operace</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Finanční operace</oddil>
+<pododdil>Ostatní finanční operace</pododdil>
+<poznamka>Ostatní finanční operace</poznamka>
+</row>
+<row>
+<paragraf>6409</paragraf>
+<start_date>2010-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Ostatní činnosti jinde nezařazené</nazev>
+<skupina>Všeobecná veřejná správa a služby</skupina>
+<oddil>Ostatní činnosti</oddil>
+<pododdil>Ostatní činnosti</pododdil>
+<poznamka>Ostatní činnosti jinde nezařazené</poznamka>
+</row>
+</ciselnik_PARAGRAF_export_20261023>
