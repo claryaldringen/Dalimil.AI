@@ -75,12 +75,15 @@ export function summarizeBudget(
     sectors.set(row.paragraf, sums);
   }
 
-  const sectorsOf = (sums: Map<string, Sums>): BudgetSector[] =>
+  const sectorsOf = (
+    sums: Map<string, Sums>,
+    side: "revenue" | "expenditure",
+  ): BudgetSector[] =>
     [...sums]
       .filter(([, s]) => s.total !== 0)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([code, s]) =>
-        code === REVENUE_WITHOUT_SECTOR.code
+        side === "revenue" && code === REVENUE_WITHOUT_SECTOR.code
           ? {
               ...REVENUE_WITHOUT_SECTOR,
               amount: czk(s.total),
@@ -107,8 +110,8 @@ export function summarizeBudget(
   return {
     ico,
     year,
-    revenue: sectorsOf(revenue),
-    expenditure: sectorsOf(expenditure),
+    revenue: sectorsOf(revenue, "revenue"),
+    expenditure: sectorsOf(expenditure, "expenditure"),
     approved: totalsInCzk(approved),
     adjusted: totalsInCzk(adjusted),
     totalRevenue: czk(totalRevenue),

@@ -157,6 +157,21 @@ describe("summarizeBudget", () => {
     amount,
   });
 
+  it("calls only revenue at paragraf 0000 revenue without an odvětví", () => {
+    const budget = summarizeBudget(
+      "1",
+      2024,
+      [row("0000", "1211", 10), row("0000", "5169", 3)],
+      codeLists,
+    );
+    expect(budget.revenue[0]).toMatchObject({
+      name: REVENUE_WITHOUT_SECTOR.name,
+    });
+    expect(budget.expenditure).toEqual([
+      { code: "0000", name: "Pro příjmy (technický záznam)", amount: 3 },
+    ]);
+  });
+
   it("tells when a statutory city's transfers with its districts were consolidated", () => {
     const city = summarizeBudget(
       "1",
