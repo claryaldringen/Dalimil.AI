@@ -1115,7 +1115,11 @@ describe("readBudget", () => {
     adjusted: { revenue: 8371632.77, expenditure: 8100000 },
     totalRevenue: 2910679.59,
     totalExpenditure: 2732683.11,
-    consolidated: { revenue: 683240, expenditure: 683240 },
+    consolidated: {
+      revenue: 683240,
+      expenditure: 683240,
+      cityDistricts: false,
+    },
     balance: 177996.48,
   };
 
@@ -1219,21 +1223,27 @@ describe("readBudget", () => {
   });
 
   it("says the amounts are after consolidation, as Monitor shows them", async () => {
-    expect(await contentOf(budget)).toContain(
-      "Všechny částky jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – ve skutečnosti 683 240,00 Kč v příjmech i ve výdajích.",
+    const village = await contentOf(budget);
+    expect(village).toContain(
+      "Všechny částky jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce mezi jejími účty a fondy – ve skutečnosti 683 240,00 Kč v příjmech i ve výdajích.",
     );
+    expect(village).not.toMatch(/obvod/);
     expect(
       await contentOf({
         ...budget,
-        consolidated: { revenue: 683240, expenditure: 600000 },
+        consolidated: {
+          revenue: 683240,
+          expenditure: 600000,
+          cityDistricts: true,
+        },
       }),
     ).toContain(
-      "– ve skutečnosti 683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích.",
+      "bez převodů uvnitř obce mezi jejími účty a fondy a mezi městem a jeho městskými obvody – ve skutečnosti 683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích.",
     );
     expect(
       await contentOf({
         ...budget,
-        consolidated: { revenue: 0, expenditure: 0 },
+        consolidated: { revenue: 0, expenditure: 0, cityDistricts: false },
       }),
     ).not.toMatch(/konsolidac/);
   });

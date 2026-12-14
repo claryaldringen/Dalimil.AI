@@ -82,14 +82,18 @@ function sectorLines(
 function consolidationNote({
   revenue,
   expenditure,
+  cityDistricts,
 }: MunicipalityBudget["consolidated"]): string[] {
   if (revenue === 0 && expenditure === 0) return [];
+  const transfers = cityDistricts
+    ? "mezi jejími účty a fondy a mezi městem a jeho městskými obvody"
+    : "mezi jejími účty a fondy";
   const amounts =
     revenue === expenditure
       ? `${formatCzk(revenue)} v příjmech i ve výdajích`
       : `${formatCzk(revenue)} v příjmech, ${formatCzk(expenditure)} ve výdajích`;
   return [
-    `Všechny částky jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – ve skutečnosti ${amounts}.`,
+    `Všechny částky jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce ${transfers} – ve skutečnosti ${amounts}.`,
   ];
 }
 

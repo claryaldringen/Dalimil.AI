@@ -46,7 +46,10 @@ export interface MunicipalityBudget {
    * (e.g. 4134 and 5345) or a statutory city and its districts –
    * consolidated away: left out of the totals and the odvětví.
    */
-  consolidated: BudgetTotals;
+  consolidated: BudgetTotals & {
+    /** Whether they include a statutory city's transfers with its districts. */
+    cityDistricts: boolean;
+  };
   /** Revenue - Expenditure */
   balance: number;
 }

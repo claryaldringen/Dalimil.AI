@@ -609,6 +609,22 @@
 <kon_rep>true</kon_rep>
 </row>
 <row>
+<polozka_id>474</polozka_id>
+<polozka>4137</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Neinvestiční přijaté transfery</seskupeni>
+<podseskupeni>Neinvestiční převody z vlastních fondů a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody mezi statutár. m. a měst. částmi - př.</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
 <polozka_id>502</polozka_id>
 <polozka>4213</polozka>
 <start_date>2022-01-01</start_date>
@@ -639,6 +655,22 @@
 <kon_okr>false</kon_okr>
 <kon_kraj>false</kon_kraj>
 <kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>528</polozka_id>
+<polozka>4251</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi</nazev>
+<druh>Příjmy</druh>
+<trida>Přijaté transfery</trida>
+<seskupeni>Investiční přijaté transfery</seskupeni>
+<podseskupeni>Investiční převody z vlastních fondů a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
 </row>
 <row>
 <polozka_id>532</polozka_id>
@@ -1185,6 +1217,22 @@
 <kon_rep>true</kon_rep>
 </row>
 <row>
+<polozka_id>876</polozka_id>
+<polozka>5347</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Neinvestiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi – výdaje</nazev>
+<druh>Výdaje</druh>
+<trida>Běžné výdaje</trida>
+<seskupeni>Neinvestiční transfery veřejnoprávním osobám a mezi peněžními fondy téže osoby a platby daní</seskupeni>
+<podseskupeni>Neinvestiční převody vlastním fondům a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Převody mezi statutár. m. a měst. částmi - výd.</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
+</row>
+<row>
 <polozka_id>890</polozka_id>
 <polozka>5361</polozka>
 <start_date>2022-01-01</start_date>
@@ -1343,5 +1391,21 @@
 <kon_okr>false</kon_okr>
 <kon_kraj>false</kon_kraj>
 <kon_rep>false</kon_rep>
+</row>
+<row>
+<polozka_id>1151</polozka_id>
+<polozka>6363</polozka>
+<start_date>2022-01-01</start_date>
+<end_date>9999-12-31</end_date>
+<nazev>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi - výdaje</nazev>
+<druh>Výdaje</druh>
+<trida>Kapitálové výdaje</trida>
+<seskupeni>Investiční transfery</seskupeni>
+<podseskupeni>Investiční převody vlastním fondům a ve vztahu k útvarům bez právní osobnosti</podseskupeni>
+<poznamka>Investiční převody mezi statutárními městy včetně hl. m. Prahy a jejich městskými obvody nebo částmi - výdaje</poznamka>
+<kon_pol>true</kon_pol>
+<kon_okr>true</kon_okr>
+<kon_kraj>true</kon_kraj>
+<kon_rep>true</kon_rep>
 </row>
 </ciselnik_POLOZKA_export_20261023>

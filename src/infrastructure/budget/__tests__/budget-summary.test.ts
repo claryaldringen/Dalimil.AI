@@ -44,6 +44,7 @@ describe("summarizeBudget – Račice 2024, as Monitor shows it", () => {
     expect(budget.consolidated).toEqual({
       revenue: 683240,
       expenditure: 683240,
+      cityDistricts: false,
     });
   });
 
@@ -154,6 +155,33 @@ describe("summarizeBudget", () => {
     approved: budgeted.approved ?? 0,
     adjusted: budgeted.adjusted ?? 0,
     amount,
+  });
+
+  it("tells when a statutory city's transfers with its districts were consolidated", () => {
+    const city = summarizeBudget(
+      "1",
+      2024,
+      [
+        row("6330", "4134", 100),
+        row("6330", "5345", 100),
+        row("6409", "5347", 250),
+        row("6409", "4137", 0),
+      ],
+      codeLists,
+    );
+    expect(city.consolidated).toEqual({
+      revenue: 100,
+      expenditure: 350,
+      cityDistricts: true,
+    });
+
+    const village = summarizeBudget(
+      "1",
+      2024,
+      [row("6330", "4134", 100), row("6409", "6363", 0)],
+      codeLists,
+    );
+    expect(village.consolidated.cityDistricts).toBe(false);
   });
 
   it("sums the approved and the adjusted budget without the consolidated items", () => {

@@ -49,7 +49,11 @@ describe("StatniPokladnaService – a budget from Monitor's files", () => {
       adjusted: { revenue: 8371632.77, expenditure: 8371632.77 },
       totalRevenue: 7027595.98,
       totalExpenditure: 7030140.61,
-      consolidated: { revenue: 683240, expenditure: 683240 },
+      consolidated: {
+        revenue: 683240,
+        expenditure: 683240,
+        cityDistricts: false,
+      },
       balance: -2544.63,
     });
     expect(budget?.expenditure[0]).toEqual({

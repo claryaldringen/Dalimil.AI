@@ -17,6 +17,9 @@ export const REVENUE_WITHOUT_SECTOR = {
   name: "Daně, dotace a další příjmy bez odvětví",
 } as const;
 
+/** Transfers between a statutory city and its districts (consolidated). */
+const CITY_DISTRICT_TRANSFERS = new Set(["4137", "4251", "5347", "6363"]);
+
 /** A sector's items, summed in haléře so that no rounding error adds up. */
 interface Sums {
   total: number;
@@ -40,6 +43,7 @@ export function summarizeBudget(
   const revenue = new Map<string, Sums>();
   const expenditure = new Map<string, Sums>();
   const consolidated = { revenue: 0, expenditure: 0 };
+  let cityDistricts = false;
   // The budget only as totals, without the consolidated items like the
   // actual amounts.
   const approved = { revenue: 0, expenditure: 0 };
@@ -57,6 +61,9 @@ export function summarizeBudget(
     const amount = halere(row.amount);
     if (codeLists.items.entry(row.polozka, year)?.consolidated) {
       consolidated[side] += amount;
+      if (amount !== 0 && CITY_DISTRICT_TRANSFERS.has(row.polozka)) {
+        cityDistricts = true;
+      }
       continue;
     }
     approved[side] += halere(row.approved);
@@ -106,7 +113,7 @@ export function summarizeBudget(
     adjusted: totalsInCzk(adjusted),
     totalRevenue: czk(totalRevenue),
     totalExpenditure: czk(totalExpenditure),
-    consolidated: totalsInCzk(consolidated),
+    consolidated: { ...totalsInCzk(consolidated), cityDistricts },
     balance: czk(totalRevenue - totalExpenditure),
   };
 }

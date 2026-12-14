@@ -933,7 +933,7 @@ describe("searchMaterials tool", () => {
             adjusted: { revenue: 12_000_000, expenditure: 12_000_000 },
             totalRevenue: 12_000_000,
             totalExpenditure: 11_000_000,
-            consolidated: { revenue: 0, expenditure: 0 },
+            consolidated: { revenue: 0, expenditure: 0, cityDistricts: false },
             balance: 1_000_000,
           },
         ],
