@@ -68,7 +68,7 @@ describe("parseCodeList", () => {
     );
   });
 
-  it("tells which items are transfers between the municipality's own accounts", () => {
+  it("tells which items are transfers within the municipality", () => {
     expect(items.entry("4134", 2024)?.consolidated).toBe(true);
     expect(items.entry("5345", 2024)?.consolidated).toBe(true);
     expect(items.entry("4131", 2024)?.consolidated).toBe(false);

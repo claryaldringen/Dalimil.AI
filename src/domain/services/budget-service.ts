@@ -22,7 +22,7 @@ export interface MunicipalityBudget {
   year: number;
   /**
    * Revenue (třída 1–4) by odvětví with an amount, in code order; without
-   * the transfers between the municipality's own accounts.
+   * the transfers within the municipality (`consolidated`).
    */
   revenue: BudgetSector[];
   /** Expenditure (třída 5–6) by odvětví, likewise. */
@@ -32,7 +32,8 @@ export interface MunicipalityBudget {
   /** Total expenditure after consolidation: the figure Monitor shows. */
   totalExpenditure: number;
   /**
-   * Transfers between the municipality's own accounts (e.g. 4134 and 5345),
+   * Transfers within the municipality – between its own accounts and funds
+   * (e.g. 4134 and 5345) or a statutory city and its districts –
    * consolidated away: left out of the totals and the odvětví.
    */
   consolidated: { revenue: number; expenditure: number };

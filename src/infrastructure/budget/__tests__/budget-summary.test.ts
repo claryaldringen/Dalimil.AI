@@ -86,7 +86,7 @@ describe("summarizeBudget – Račice 2024, as Monitor shows it", () => {
     expect(budget.expenditure.every((s) => s.amount !== 0)).toBe(true);
   });
 
-  it("leaves transfers between the municipality's own accounts out of the odvětví", () => {
+  it("leaves transfers within the municipality out of the odvětví", () => {
     // 6330 has 4131 (301 303,03) and 4134 (683 240, consolidated) in
     // revenue, 5341 (137 240) and 5345 (683 240, consolidated) in
     // expenditure.

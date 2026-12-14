@@ -26,8 +26,8 @@ interface Sums {
  * The municipality's budget of the year as Monitor shows it: revenue and
  * expenditure summed by odvětví (paragraf) and named from Monitor's code
  * lists, the revenue without an odvětví broken down by budget item, and
- * the totals after consolidation – without the transfers between the
- * municipality's own accounts.
+ * the totals after consolidation – without the transfers within the
+ * municipality, left out of the odvětví too.
  */
 export function summarizeBudget(
   ico: string,

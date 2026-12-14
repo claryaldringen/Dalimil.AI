@@ -88,7 +88,7 @@ function consolidationNote({
       ? `${formatCzk(revenue)} v příjmech i ve výdajích`
       : `${formatCzk(revenue)} v příjmech, ${formatCzk(expenditure)} ve výdajích`;
   return [
-    `Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů mezi vlastními účty obce (${amounts}).`,
+    `Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – ${amounts}.`,
   ];
 }
 

@@ -1184,14 +1184,14 @@ describe("readBudget", () => {
 
   it("says the totals are after consolidation, as Monitor shows them", async () => {
     expect(await contentOf(budget)).toContain(
-      "Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů mezi vlastními účty obce (683 240,00 Kč v příjmech i ve výdajích).",
+      "Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – 683 240,00 Kč v příjmech i ve výdajích.",
     );
     expect(
       await contentOf({
         ...budget,
         consolidated: { revenue: 683240, expenditure: 600000 },
       }),
-    ).toContain("(683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích)");
+    ).toContain("– 683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích.");
     expect(
       await contentOf({
         ...budget,

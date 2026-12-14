@@ -11,8 +11,9 @@ export interface CodeListEntry {
   name: string;
   /**
    * Whether Monitor leaves the item out of the municipality's totals: a
-   * transfer between its own accounts (e.g. 4134 and 5345), consolidated
-   * away (`kon_pol`).
+   * transfer within the municipality – between its own accounts and funds
+   * (e.g. 4134 and 5345) or a statutory city and its districts (4137,
+   * 5347) – consolidated away (`kon_pol`).
    */
   consolidated: boolean;
 }
