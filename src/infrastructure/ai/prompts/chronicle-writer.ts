@@ -21,7 +21,7 @@ import type {
  * before the cached part (see AiServiceImpl).
  */
 
-const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from these sources and from the user: what the user gave (OD UŽIVATELE), the municipality's website (WEB OBCE) and the public data (VEŘEJNÁ DATA) – together called the materials; never invent names, numbers, dates or places. Write every table as a Markdown pipe table with a header row (\`| Pořadí | Strana | Počet hlasů | Procento |\`, then \`|---|---|---|---|\`), whatever the guide's style shows: the template was transcribed from a PDF, where tables fell apart into lines with tabs or spaces, so it shows a table's columns and their order, not how to write a table.`;
+const WRITER_SYSTEM = `You write the official yearly chronicle (obecní kronika) of a Czech municipality, in Czech. Follow the guide below exactly: its chapters, style, rules and format. Use only facts from these sources and from the user: what the user gave (OD UŽIVATELE), the municipality's website (WEB OBCE) and the public data (VEŘEJNÁ DATA) – together called the materials; never invent names, numbers, dates or places. Write every table as a Markdown pipe table with a header row (\`| Pořadí | Strana | Počet hlasů | Procento |\`, then \`|---|---|---|---|\`), whatever the guide's style shows: a template read from an older chronicle's file (PDF, Word) may show tables as lines with tabs or spaces: take from it only the columns and their order.`;
 
 const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 

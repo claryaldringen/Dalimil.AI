@@ -72,6 +72,6 @@ export function buildChronicleGuide(input: {
     "FORMÁT:",
     "- Markdown. Každá kapitola začíná nadpisem „# Název“, podkapitola „## Název“.",
     "- Události v kapitole řaď podle data; čísla (rozpočet, obyvatelé, počasí) můžeš dát do tabulky.",
-    "- Tabulka je vždy markdownová tabulka se svislítky a řádkem záhlaví: „| Pořadí | Strana | Počet hlasů | Procento |“, pod ním „|---|---|---|---|“, před ní i za ní prázdný řádek. Nikdy ji nepiš jako řádky s hodnotami oddělenými tabulátorem nebo mezerami, ani když to tak ukazuje styl: vzor kroniky je přepsaný z PDF, kde se tabulky rozpadly na řádky, takže ukazuje jen sloupce tabulky a jejich pořadí.",
+    "- Tabulka je vždy markdownová tabulka se svislítky a řádkem záhlaví: „| Pořadí | Strana | Počet hlasů | Procento |“, pod ním „|---|---|---|---|“, před ní i za ní prázdný řádek. Nikdy ji nepiš jako řádky s hodnotami oddělenými tabulátorem nebo mezerami, ani když to tak ukazuje styl: vzor přečtený ze souboru starší kroniky (PDF, Word) může tabulky ukazovat jako řádky – ber z něj jen sloupce a jejich pořadí.",
   ].join("\n");
 }

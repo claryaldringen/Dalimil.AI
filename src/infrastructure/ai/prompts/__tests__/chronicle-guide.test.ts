@@ -93,7 +93,7 @@ describe("tables", () => {
       "- Tabulka je vždy markdownová tabulka se svislítky a řádkem záhlaví: „| Pořadí | Strana | Počet hlasů | Procento |“, pod ním „|---|---|---|---|“, před ní i za ní prázdný řádek.",
     );
     expect(guide).toContain(
-      "Nikdy ji nepiš jako řádky s hodnotami oddělenými tabulátorem nebo mezerami, ani když to tak ukazuje styl: vzor kroniky je přepsaný z PDF, kde se tabulky rozpadly na řádky, takže ukazuje jen sloupce tabulky a jejich pořadí.",
+      "Nikdy ji nepiš jako řádky s hodnotami oddělenými tabulátorem nebo mezerami, ani když to tak ukazuje styl: vzor přečtený ze souboru starší kroniky (PDF, Word) může tabulky ukazovat jako řádky – ber z něj jen sloupce a jejich pořadí.",
     );
     // The rule follows the style, under FORMÁT.
     expect(guide.indexOf("svislítky")).toBeGreaterThan(

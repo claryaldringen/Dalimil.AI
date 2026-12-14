@@ -72,7 +72,7 @@ describe("the cached first part", () => {
         "Write every table as a Markdown pipe table with a header row (`| Pořadí | Strana | Počet hlasů | Procento |`, then `|---|---|---|---|`)",
       );
       expect(system).toContain(
-        "the template was transcribed from a PDF, where tables fell apart into lines with tabs or spaces, so it shows a table's columns and their order, not how to write a table",
+        "a template read from an older chronicle's file (PDF, Word) may show tables as lines with tabs or spaces: take from it only the columns and their order.",
       );
     },
   );
