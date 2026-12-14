@@ -1,0 +1,179 @@
+// @vitest-environment node
+import { describe, it, expect, beforeAll } from "vitest";
+import { createReadStream, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { MunicipalityBudget } from "@/domain/services/budget-service";
+import { REVENUE_WITHOUT_SECTOR, summarizeBudget } from "../budget-summary";
+import { readFinm201Rows, type Finm201Row } from "../finm201";
+import { parseCodeList, type BudgetCodeLists } from "../monitor-code-lists";
+
+const fixture = (name: string) => join(__dirname, "fixtures", name);
+const codeLists: BudgetCodeLists = {
+  items: parseCodeList(
+    readFileSync(fixture("polozka.xml"), "utf-8"),
+    "polozka",
+  ),
+  sectors: parseCodeList(
+    readFileSync(fixture("paragraf.xml"), "utf-8"),
+    "paragraf",
+  ),
+};
+
+describe("summarizeBudget – Račice 2024, as Monitor shows it", () => {
+  let budget: MunicipalityBudget;
+  beforeAll(async () => {
+    const rows = await readFinm201Rows(
+      createReadStream(fixture("finm201-racice-2024.csv")),
+      ["16981901"],
+    );
+    budget = summarizeBudget(
+      "16981901",
+      2024,
+      rows.get("16981901") ?? [],
+      codeLists,
+    );
+  });
+
+  it("gives the totals after consolidation, as Monitor shows them", () => {
+    // Monitor: příjmy 7 027 595,98 Kč, výdaje 7 030 140,61 Kč (FINM203
+    // rows 4200 and 4430); before consolidation 7 710 835,98 and
+    // 7 713 380,61 Kč.
+    expect(budget.totalRevenue).toBe(7027595.98);
+    expect(budget.totalExpenditure).toBe(7030140.61);
+    expect(budget.balance).toBe(-2544.63);
+    expect(budget.consolidated).toEqual({
+      revenue: 683240,
+      expenditure: 683240,
+    });
+  });
+
+  it("sums each odvětví and names it as the code list does", () => {
+    expect(budget.expenditure[0]).toEqual({
+      code: "2141",
+      name: "Vnitřní obchod",
+      amount: 1158961.87,
+    });
+    expect(budget.expenditure).toContainEqual({
+      code: "6171",
+      name: "Činnost místní správy",
+      amount: 1550084.68,
+    });
+    expect(budget.revenue).toContainEqual({
+      code: "3639",
+      name: "Komunální služby a územní rozvoj jinde nezařazené",
+      amount: 767612,
+    });
+  });
+
+  it("lists every odvětví with an amount once, in code order", () => {
+    const codes = (sectors: { code: string }[]) => sectors.map((s) => s.code);
+    expect(codes(budget.revenue)).toEqual([
+      "0000",
+      "1012",
+      "2142",
+      "2310",
+      "3113",
+      "3319",
+      "3612",
+      "3639",
+      "3722",
+      "3725",
+      "6171",
+      "6310",
+      "6330",
+    ]);
+    expect(budget.expenditure).toHaveLength(22);
+    expect(budget.expenditure.every((s) => s.amount !== 0)).toBe(true);
+  });
+
+  it("leaves transfers between the municipality's own accounts out of the odvětví", () => {
+    // 6330 has 4131 (301 303,03) and 4134 (683 240, consolidated) in
+    // revenue, 5341 (137 240) and 5345 (683 240, consolidated) in
+    // expenditure.
+    expect(budget.revenue.find((s) => s.code === "6330")?.amount).toBe(
+      301303.03,
+    );
+    expect(budget.expenditure.find((s) => s.code === "6330")?.amount).toBe(
+      137240,
+    );
+    const sum = (sectors: { amount: number }[]) =>
+      Math.round(sectors.reduce((s, x) => s + x.amount * 100, 0)) / 100;
+    expect(sum(budget.revenue)).toBe(budget.totalRevenue);
+    expect(sum(budget.expenditure)).toBe(budget.totalExpenditure);
+  });
+
+  it("tells what the revenue without an odvětví is made of", () => {
+    const noSector = budget.revenue[0];
+    expect(noSector).toMatchObject({
+      code: REVENUE_WITHOUT_SECTOR.code,
+      name: REVENUE_WITHOUT_SECTOR.name,
+      amount: 5580110.32,
+    });
+    expect(noSector.name).not.toMatch(/technický záznam/);
+    expect(noSector.items).toContainEqual({
+      code: "1211",
+      name: "Příjem z daně z přidané hodnoty",
+      amount: 1883773.45,
+    });
+    expect(noSector.items).toContainEqual({
+      code: "4116",
+      name: "Ostatní neinvestiční přijaté transfery ze státního rozpočtu",
+      amount: 396353.21,
+    });
+    // 1344 and 1349 had nothing in 2024.
+    expect(noSector.items?.map((i) => i.code)).not.toContain("1344");
+    expect(noSector.items).toHaveLength(22);
+    expect(budget.revenue.slice(1).every((s) => s.items === undefined)).toBe(
+      true,
+    );
+  });
+});
+
+describe("summarizeBudget", () => {
+  const row = (paragraf: string, polozka: string, amount: number) =>
+    ({ paragraf, polozka, amount }) satisfies Finm201Row;
+
+  it("sums without rounding errors and keeps a negative amount negative", () => {
+    const budget = summarizeBudget(
+      "1",
+      2024,
+      [
+        row("6171", "5169", 0.1),
+        row("6171", "5169", 0.2),
+        row("6171", "5182", -215016.16),
+        row("6171", "5021", 300000),
+      ],
+      codeLists,
+    );
+    expect(budget.expenditure).toEqual([
+      { code: "6171", name: "Činnost místní správy", amount: 84984.14 },
+    ]);
+  });
+
+  it("names a code the code list does not know by its code", () => {
+    const budget = summarizeBudget(
+      "1",
+      2024,
+      [row("9999", "5999", 10), row("0000", "1999", 5)],
+      codeLists,
+    );
+    expect(budget.expenditure).toEqual([
+      { code: "9999", name: "Paragraf 9999", amount: 10 },
+    ]);
+    expect(budget.revenue[0].items).toEqual([
+      { code: "1999", name: "Položka 1999", amount: 5 },
+    ]);
+  });
+
+  it("leaves out financing (třída 8)", () => {
+    const budget = summarizeBudget(
+      "1",
+      2024,
+      [row("6171", "8115", 2544.63)],
+      codeLists,
+    );
+    expect(budget.revenue).toEqual([]);
+    expect(budget.expenditure).toEqual([]);
+    expect(budget.totalRevenue).toBe(0);
+  });
+});

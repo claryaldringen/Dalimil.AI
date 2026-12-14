@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Municipality } from "@/domain/entities";
+import type { MunicipalityBudget } from "@/domain/services";
+import { MATERIAL_ITEM_MAX_CHARS } from "../../chronicle/materials";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
   fetchMunicipalElectionResults,
@@ -1061,31 +1063,173 @@ describe("readElectionResults", () => {
 });
 
 describe("readBudget", () => {
-  const budget = {
+  /** A piece of Račice's 2024 budget, as the budget service names it. */
+  const budget: MunicipalityBudget = {
     ico: "00240001",
     year: 2024,
     revenue: [
       {
-        polozka: "1111",
-        nazev: "Daň",
-        schvaleny: 0,
-        upraveny: 0,
-        skutecnost: 6000000,
+        code: "0000",
+        name: "Daně, dotace a další příjmy bez odvětví",
+        amount: 2543126.56,
+        items: [
+          {
+            code: "1211",
+            name: "Příjem z daně z přidané hodnoty",
+            amount: 1883773.45,
+          },
+          {
+            code: "1341",
+            name: "Příjem z poplatku ze psů",
+            amount: 2400,
+          },
+          {
+            code: "4116",
+            name: "Ostatní neinvestiční přijaté transfery ze státního rozpočtu",
+            amount: 396353.21,
+          },
+          {
+            code: "4122",
+            name: "Neinvestiční přijaté transfery od krajů",
+            amount: 260599.9,
+          },
+        ],
+      },
+      { code: "2142", name: "Ubytování a stravování", amount: 66250 },
+      {
+        code: "6330",
+        name: "Převody vlastním fondům v rozpočtech územní úrovně",
+        amount: 301303.03,
       },
     ],
     expenditure: [
+      { code: "2141", name: "Vnitřní obchod", amount: 1158961.87 },
       {
-        polozka: "5021",
-        nazev: "Platy",
-        schvaleny: 0,
-        upraveny: 0,
-        skutecnost: 5000000,
+        code: "6117",
+        name: "Volby do Evropského parlamentu",
+        amount: 23636.56,
       },
+      { code: "6171", name: "Činnost místní správy", amount: 1550084.68 },
     ],
-    totalRevenue: 6000000,
-    totalExpenditure: 5000000,
-    balance: 1000000,
+    totalRevenue: 2910679.59,
+    totalExpenditure: 2732683.11,
+    consolidated: { revenue: 683240, expenditure: 683240 },
+    balance: 177996.48,
   };
+
+  const contentOf = async (b: MunicipalityBudget) => {
+    const entries = await readBudget(
+      {
+        budgetService: {
+          fetchBudgetsForIcos: async () => new Map([["00240001", b]]),
+        },
+      },
+      municipality,
+      2024,
+    );
+    return entries[0].content;
+  };
+
+  /** A budget with `count` odvětví on each side, named at `nameLength`. */
+  const bigBudget = (count: number, nameLength = 20): MunicipalityBudget => {
+    const sectors = Array.from({ length: count }, (_, i) => ({
+      code: String(1000 + i),
+      name: `Odvětví ${1000 + i} `.padEnd(nameLength, "x"),
+      amount: (i + 1) * 1000,
+    }));
+    return {
+      ...budget,
+      revenue: [
+        {
+          ...budget.revenue[0],
+          items: Array.from({ length: count }, (_, i) => ({
+            code: String(1100 + i),
+            name: `Položka ${1100 + i} `.padEnd(nameLength, "y"),
+            amount: (i + 1) * 100,
+          })),
+        },
+        ...sectors,
+      ],
+      expenditure: sectors,
+    };
+  };
+
+  it("names the year's revenue and expenditure by odvětví, amounts as Czech writes them", async () => {
+    const content = await contentOf(budget);
+
+    expect(content).toContain("Celkové příjmy: 2 910 679,59 Kč");
+    expect(content).toContain("Celkové výdaje: 2 732 683,11 Kč");
+    expect(content).toContain("Saldo: 177 996,48 Kč");
+    expect(content).toMatch(/za celý rok 2024/);
+    expect(content).toContain(
+      [
+        "Příjmy podle odvětví:",
+        "  Daně, dotace a další příjmy bez odvětví: 2 543 126,56 Kč, z toho:",
+        "    Příjem z daně z přidané hodnoty: 1 883 773,45 Kč",
+        "    Příjem z poplatku ze psů: 2 400,00 Kč",
+        "    Ostatní neinvestiční přijaté transfery ze státního rozpočtu: 396 353,21 Kč",
+        "    Neinvestiční přijaté transfery od krajů: 260 599,90 Kč",
+        "  Ubytování a stravování: 66 250,00 Kč",
+        "  Převody vlastním fondům v rozpočtech územní úrovně: 301 303,03 Kč",
+        "",
+        "Výdaje podle odvětví:",
+        "  Vnitřní obchod: 1 158 961,87 Kč",
+        "  Volby do Evropského parlamentu: 23 636,56 Kč",
+        "  Činnost místní správy: 1 550 084,68 Kč",
+      ].join("\n"),
+    );
+    // No bare budget codes.
+    expect(content).not.toMatch(/\b(1211|2141|6171)\b/);
+  });
+
+  it("says the totals are after consolidation, as Monitor shows them", async () => {
+    expect(await contentOf(budget)).toContain(
+      "Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů mezi vlastními účty obce (683 240,00 Kč v příjmech i ve výdajích).",
+    );
+    expect(
+      await contentOf({
+        ...budget,
+        consolidated: { revenue: 683240, expenditure: 600000 },
+      }),
+    ).toContain("(683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích)");
+    expect(
+      await contentOf({
+        ...budget,
+        consolidated: { revenue: 0, expenditure: 0 },
+      }),
+    ).not.toMatch(/konsolidac/);
+  });
+
+  it("writes a negative balance with a minus", async () => {
+    expect(await contentOf({ ...budget, balance: -2544.63 })).toContain(
+      "Saldo: -2 544,63 Kč",
+    );
+  });
+
+  it("gives a village every odvětví, and a city its largest ones and the rest summed", async () => {
+    // 30 odvětví of revenue with the one without an odvětví.
+    const village = await contentOf(bigBudget(29));
+    expect(village).toContain("  Odvětví 1000 xxxxxxx: 1 000,00 Kč");
+    expect(village).not.toMatch(/Ostatní/);
+
+    const city = await contentOf(bigBudget(60));
+    // The 29 largest (1031–1059) in code order, then the 31 smallest.
+    const expenditure = city.slice(city.indexOf("Výdaje podle odvětví:"));
+    const lines = expenditure.split("\n").slice(1);
+    expect(lines).toHaveLength(30);
+    expect(lines[0]).toBe("  Odvětví 1031 xxxxxxx: 32 000,00 Kč");
+    expect(lines[28]).toBe("  Odvětví 1059 xxxxxxx: 60 000,00 Kč");
+    expect(lines[29]).toBe("  Ostatní odvětví (31): 496 000,00 Kč");
+    expect(city).toContain("    Ostatní položky (31): 49 600,00 Kč");
+  });
+
+  it("stays within what the writer gets of one entry", async () => {
+    const content = await contentOf(bigBudget(400, 120));
+
+    expect(content.length).toBeLessThanOrEqual(MATERIAL_ITEM_MAX_CHARS);
+    expect(content).toContain("Výdaje podle odvětví:");
+    expect(content).toMatch(/\n {2}Ostatní odvětví \(\d+\): [\d ]+,\d\d Kč$/);
+  });
 
   it("returns one summary asking only for the municipality's IČO", async () => {
     const fetchBudgetsForIcos = vi.fn(
@@ -1107,7 +1251,7 @@ describe("readBudget", () => {
       category: "finance",
       tags: ["rozpocet", "monitor-sp"],
     });
-    expect(entries[0].content).toContain("Daň:");
+    expect(entries[0].content).toContain("Vnitřní obchod:");
   });
 
   it("returns nothing when Monitor has no file for the year (HTTP 404)", async () => {

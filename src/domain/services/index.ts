@@ -48,7 +48,8 @@ export type {
 } from "./chmu-service";
 export type {
   BudgetService,
-  BudgetRow,
+  BudgetLine,
+  BudgetSector,
   MunicipalityBudget,
 } from "./budget-service";
 export type { PopulationService, PopulationData } from "./population-service";

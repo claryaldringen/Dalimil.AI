@@ -1,17 +1,147 @@
 import type { Municipality } from "@/domain/entities";
-import type { BudgetService, MunicipalityBudget } from "@/domain/services";
+import type {
+  BudgetLine,
+  BudgetSector,
+  BudgetService,
+  MunicipalityBudget,
+} from "@/domain/services";
+import { MATERIAL_ITEM_MAX_CHARS } from "../chronicle/materials";
 import { isNotPublished } from "./not-published";
 import type { PublicDataEntry } from "./types";
 
-const formatCzk = (n: number) =>
-  new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 }).format(n);
+/**
+ * Lines of a list at most: every odvětví of a village, a city's largest
+ * ones and the rest summed.
+ */
+const MAX_LINES = 30;
+/** A list is cut to no fewer lines to fit the writer's entry. */
+const MIN_LINES = 5;
 
-function topBudgetLines(rows: { nazev: string; skutecnost: number }[]) {
-  return rows
-    .filter((r) => r.skutecnost !== 0)
-    .sort((a, b) => Math.abs(b.skutecnost) - Math.abs(a.skutecnost))
-    .slice(0, 10)
-    .map((r) => `  ${r.nazev}: ${formatCzk(r.skutecnost)} Kč`);
+type ListLimits = { revenue: number; items: number; expenditure: number };
+
+/** An amount as Czech writes it, haléře included: "4 713 780,70 Kč". */
+function formatCzk(amount: number): string {
+  const halere = Math.round(amount * 100);
+  const abs = Math.abs(halere);
+  const whole = String(Math.floor(abs / 100)).replace(
+    /\B(?=(\d{3})+(?!\d))/g,
+    " ",
+  );
+  const fraction = String(abs % 100).padStart(2, "0");
+  return `${halere < 0 ? "-" : ""}${whole},${fraction} Kč`;
+}
+
+function sumOf(lines: readonly BudgetLine[]): number {
+  return lines.reduce((s, l) => s + Math.round(l.amount * 100), 0) / 100;
+}
+
+/**
+ * The lines, at most `limit` of them: when there are more, the largest
+ * `limit - 1` in their order and the rest summed as `rest(count)`.
+ */
+function shortened<T extends BudgetLine>(
+  lines: readonly T[],
+  limit: number,
+  rest: (count: number) => string,
+): BudgetLine[] {
+  if (lines.length <= limit) return [...lines];
+  const largest = new Set(
+    [...lines]
+      .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+      .slice(0, limit - 1),
+  );
+  const others = lines.filter((l) => !largest.has(l));
+  return [
+    ...lines.filter((l) => largest.has(l)),
+    { code: "", name: rest(others.length), amount: sumOf(others) },
+  ];
+}
+
+function sectorLines(
+  sectors: readonly BudgetSector[],
+  limit: number,
+  itemsLimit: number,
+): string[] {
+  return shortened(sectors, limit, (n) => `Ostatní odvětví (${n})`).flatMap(
+    (sector: BudgetSector) => {
+      const line = `  ${sector.name}: ${formatCzk(sector.amount)}`;
+      if (!sector.items?.length) return [line];
+      return [
+        `${line}, z toho:`,
+        ...shortened(
+          sector.items,
+          itemsLimit,
+          (n) => `Ostatní položky (${n})`,
+        ).map((item) => `    ${item.name}: ${formatCzk(item.amount)}`),
+      ];
+    },
+  );
+}
+
+function consolidationNote({
+  revenue,
+  expenditure,
+}: MunicipalityBudget["consolidated"]): string[] {
+  if (revenue === 0 && expenditure === 0) return [];
+  const amounts =
+    revenue === expenditure
+      ? `${formatCzk(revenue)} v příjmech i ve výdajích`
+      : `${formatCzk(revenue)} v příjmech, ${formatCzk(expenditure)} ve výdajích`;
+  return [
+    `Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů mezi vlastními účty obce (${amounts}).`,
+  ];
+}
+
+function budgetText(
+  budget: MunicipalityBudget,
+  year: number,
+  limits: ListLimits,
+): string {
+  const list = (heading: string, lines: string[]) =>
+    lines.length > 0 ? ["", heading, ...lines] : [];
+  return [
+    `Skutečnost za celý rok ${year} podle Monitoru státní pokladny (výkaz FIN 2-12 M k 31. 12. ${year}).`,
+    `Celkové příjmy: ${formatCzk(budget.totalRevenue)}`,
+    `Celkové výdaje: ${formatCzk(budget.totalExpenditure)}`,
+    `Saldo: ${formatCzk(budget.balance)}`,
+    ...consolidationNote(budget.consolidated),
+    ...list(
+      "Příjmy podle odvětví:",
+      sectorLines(budget.revenue, limits.revenue, limits.items),
+    ),
+    ...list(
+      "Výdaje podle odvětví:",
+      sectorLines(budget.expenditure, limits.expenditure, limits.items),
+    ),
+  ].join("\n");
+}
+
+/**
+ * The budget's text, within what the writer gets of one entry: while it is
+ * longer, the list showing the most lines gives one up to its "ostatní".
+ */
+function budgetContent(budget: MunicipalityBudget, year: number): string {
+  const counts: ListLimits = {
+    revenue: budget.revenue.length,
+    items: budget.revenue.find((s) => s.items)?.items?.length ?? 0,
+    expenditure: budget.expenditure.length,
+  };
+  const limits: ListLimits = {
+    revenue: MAX_LINES,
+    items: MAX_LINES,
+    expenditure: MAX_LINES,
+  };
+  const shown = (list: keyof ListLimits) =>
+    Math.min(limits[list], counts[list]);
+  for (;;) {
+    const content = budgetText(budget, year, limits);
+    if (content.length <= MATERIAL_ITEM_MAX_CHARS) return content;
+    const longest = (["revenue", "items", "expenditure"] as const).reduce(
+      (a, b) => (shown(b) > shown(a) ? b : a),
+    );
+    if (shown(longest) <= MIN_LINES) return content;
+    limits[longest] = shown(longest) - 1;
+  }
 }
 
 function budgetEntry(
@@ -22,17 +152,7 @@ function budgetEntry(
   return {
     source: "budget",
     title: `Rozpočet obce ${year} – souhrn`,
-    content: [
-      `Celkové příjmy: ${formatCzk(budget.totalRevenue)} Kč`,
-      `Celkové výdaje: ${formatCzk(budget.totalExpenditure)} Kč`,
-      `Saldo: ${formatCzk(budget.balance)} Kč`,
-      "",
-      "Hlavní příjmy:",
-      ...topBudgetLines(budget.revenue),
-      "",
-      "Hlavní výdaje:",
-      ...topBudgetLines(budget.expenditure),
-    ].join("\n"),
+    content: budgetContent(budget, year),
     type: "statistic",
     category: "finance",
     date: new Date(`${year}-12-31`),
@@ -49,9 +169,10 @@ function hasBudgetFigures(budget: MunicipalityBudget | undefined) {
 }
 
 /**
- * The municipality's budget summary of the year; none when it has no figures
- * or Monitor has no extract for the year (before it is published, or a year
- * before Monitor's extracts).
+ * The municipality's budget summary of the year – revenue and expenditure
+ * by odvětví with their names, the totals as Monitor shows them – none
+ * when it has no figures or Monitor has no extract for the year (before it
+ * is published, or a year before Monitor's extracts).
  */
 export async function readBudget(
   deps: { budgetService: BudgetService },
