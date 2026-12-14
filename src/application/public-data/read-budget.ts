@@ -3,6 +3,7 @@ import type {
   BudgetLine,
   BudgetSector,
   BudgetService,
+  BudgetTotals,
   MunicipalityBudget,
 } from "@/domain/services";
 import { MATERIAL_ITEM_MAX_CHARS } from "../chronicle/materials";
@@ -88,7 +89,21 @@ function consolidationNote({
       ? `${formatCzk(revenue)} v příjmech i ve výdajích`
       : `${formatCzk(revenue)} v příjmech, ${formatCzk(expenditure)} ve výdajích`;
   return [
-    `Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – ${amounts}.`,
+    `Všechny částky jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – ve skutečnosti ${amounts}.`,
+  ];
+}
+
+/**
+ * A budget's revenue and expenditure and what kind of budget that is
+ * (vyrovnaný, přebytkový, schodkový); none when Monitor has no figures.
+ */
+function budgetLine(label: string, { revenue, expenditure }: BudgetTotals) {
+  if (revenue === 0 && expenditure === 0) return [];
+  const balance = Math.round(revenue * 100) - Math.round(expenditure * 100);
+  const kind =
+    balance === 0 ? "vyrovnaný" : balance > 0 ? "přebytkový" : "schodkový";
+  return [
+    `${label}: příjmy ${formatCzk(revenue)}, výdaje ${formatCzk(expenditure)} (${kind})`,
   ];
 }
 
@@ -100,17 +115,20 @@ function budgetText(
   const list = (heading: string, lines: string[]) =>
     lines.length > 0 ? ["", heading, ...lines] : [];
   return [
-    `Skutečnost za celý rok ${year} podle Monitoru státní pokladny (výkaz FIN 2-12 M k 31. 12. ${year}).`,
+    `Rozpočet obce na rok ${year} podle Monitoru státní pokladny (výkaz FIN 2-12 M k 31. 12. ${year}).`,
+    ...budgetLine("Schválený rozpočet", budget.approved),
+    ...budgetLine("Rozpočet po změnách", budget.adjusted),
+    `Skutečnost za celý rok ${year}:`,
     `Celkové příjmy: ${formatCzk(budget.totalRevenue)}`,
     `Celkové výdaje: ${formatCzk(budget.totalExpenditure)}`,
     `Saldo: ${formatCzk(budget.balance)}`,
     ...consolidationNote(budget.consolidated),
     ...list(
-      "Příjmy podle odvětví:",
+      "Příjmy podle odvětví (skutečnost):",
       sectorLines(budget.revenue, limits.revenue, limits.items),
     ),
     ...list(
-      "Výdaje podle odvětví:",
+      "Výdaje podle odvětví (skutečnost):",
       sectorLines(budget.expenditure, limits.expenditure, limits.items),
     ),
   ].join("\n");

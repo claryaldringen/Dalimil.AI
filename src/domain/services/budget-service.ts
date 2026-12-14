@@ -17,6 +17,12 @@ export interface BudgetSector extends BudgetLine {
   items?: BudgetLine[];
 }
 
+/** Total revenue and expenditure in CZK. */
+export interface BudgetTotals {
+  revenue: number;
+  expenditure: number;
+}
+
 export interface MunicipalityBudget {
   ico: string;
   year: number;
@@ -27,6 +33,10 @@ export interface MunicipalityBudget {
   revenue: BudgetSector[];
   /** Expenditure (třída 5–6) by odvětví, likewise. */
   expenditure: BudgetSector[];
+  /** The budget as approved for the year (schválený rozpočet), after consolidation. */
+  approved: BudgetTotals;
+  /** The budget after the year's changes (rozpočet po změnách), after consolidation. */
+  adjusted: BudgetTotals;
   /** Total revenue after consolidation: the figure Monitor shows. */
   totalRevenue: number;
   /** Total expenditure after consolidation: the figure Monitor shows. */
@@ -36,7 +46,7 @@ export interface MunicipalityBudget {
    * (e.g. 4134 and 5345) or a statutory city and its districts –
    * consolidated away: left out of the totals and the odvětví.
    */
-  consolidated: { revenue: number; expenditure: number };
+  consolidated: BudgetTotals;
   /** Revenue - Expenditure */
   balance: number;
 }

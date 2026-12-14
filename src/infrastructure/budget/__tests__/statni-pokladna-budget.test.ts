@@ -45,6 +45,8 @@ describe("StatniPokladnaService – a budget from Monitor's files", () => {
     expect(budget).toMatchObject({
       ico: "16981901",
       year: 2024,
+      approved: { revenue: 6170485.09, expenditure: 6170485.09 },
+      adjusted: { revenue: 8371632.77, expenditure: 8371632.77 },
       totalRevenue: 7027595.98,
       totalExpenditure: 7030140.61,
       consolidated: { revenue: 683240, expenditure: 683240 },

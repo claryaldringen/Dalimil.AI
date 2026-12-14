@@ -1111,6 +1111,8 @@ describe("readBudget", () => {
       },
       { code: "6171", name: "Činnost místní správy", amount: 1550084.68 },
     ],
+    approved: { revenue: 6170485.09, expenditure: 6170485.09 },
+    adjusted: { revenue: 8371632.77, expenditure: 8100000 },
     totalRevenue: 2910679.59,
     totalExpenditure: 2732683.11,
     consolidated: { revenue: 683240, expenditure: 683240 },
@@ -1157,13 +1159,17 @@ describe("readBudget", () => {
   it("names the year's revenue and expenditure by odvětví, amounts as Czech writes them", async () => {
     const content = await contentOf(budget);
 
-    expect(content).toContain("Celkové příjmy: 2 910 679,59 Kč");
-    expect(content).toContain("Celkové výdaje: 2 732 683,11 Kč");
-    expect(content).toContain("Saldo: 177 996,48 Kč");
-    expect(content).toMatch(/za celý rok 2024/);
     expect(content).toContain(
       [
-        "Příjmy podle odvětví:",
+        "Skutečnost za celý rok 2024:",
+        "Celkové příjmy: 2 910 679,59 Kč",
+        "Celkové výdaje: 2 732 683,11 Kč",
+        "Saldo: 177 996,48 Kč",
+      ].join("\n"),
+    );
+    expect(content).toContain(
+      [
+        "Příjmy podle odvětví (skutečnost):",
         "  Daně, dotace a další příjmy bez odvětví: 2 543 126,56 Kč, z toho:",
         "    Příjem z daně z přidané hodnoty: 1 883 773,45 Kč",
         "    Příjem z poplatku ze psů: 2 400,00 Kč",
@@ -1172,7 +1178,7 @@ describe("readBudget", () => {
         "  Ubytování a stravování: 66 250,00 Kč",
         "  Převody vlastním fondům v rozpočtech územní úrovně: 301 303,03 Kč",
         "",
-        "Výdaje podle odvětví:",
+        "Výdaje podle odvětví (skutečnost):",
         "  Vnitřní obchod: 1 158 961,87 Kč",
         "  Volby do Evropského parlamentu: 23 636,56 Kč",
         "  Činnost místní správy: 1 550 084,68 Kč",
@@ -1182,16 +1188,48 @@ describe("readBudget", () => {
     expect(content).not.toMatch(/\b(1211|2141|6171)\b/);
   });
 
-  it("says the totals are after consolidation, as Monitor shows them", async () => {
+  it("gives the approved budget and the budget after changes first, and whether they are balanced", async () => {
+    const content = await contentOf(budget);
+
+    expect(content.split("\n").slice(0, 4)).toEqual([
+      "Rozpočet obce na rok 2024 podle Monitoru státní pokladny (výkaz FIN 2-12 M k 31. 12. 2024).",
+      "Schválený rozpočet: příjmy 6 170 485,09 Kč, výdaje 6 170 485,09 Kč (vyrovnaný)",
+      "Rozpočet po změnách: příjmy 8 371 632,77 Kč, výdaje 8 100 000,00 Kč (přebytkový)",
+      "Skutečnost za celý rok 2024:",
+    ]);
+    expect(
+      await contentOf({
+        ...budget,
+        approved: { revenue: 5000000, expenditure: 6000000 },
+      }),
+    ).toContain(
+      "Schválený rozpočet: příjmy 5 000 000,00 Kč, výdaje 6 000 000,00 Kč (schodkový)",
+    );
+  });
+
+  it("leaves out a budget Monitor has no figures of", async () => {
+    const content = await contentOf({
+      ...budget,
+      approved: { revenue: 0, expenditure: 0 },
+      adjusted: { revenue: 0, expenditure: 0 },
+    });
+
+    expect(content).not.toMatch(/Schválený rozpočet|Rozpočet po změnách/);
+    expect(content).toContain("Celkové příjmy: 2 910 679,59 Kč");
+  });
+
+  it("says the amounts are after consolidation, as Monitor shows them", async () => {
     expect(await contentOf(budget)).toContain(
-      "Celkové příjmy a výdaje jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – 683 240,00 Kč v příjmech i ve výdajích.",
+      "Všechny částky jsou po konsolidaci, jak je uvádí Monitor: bez převodů uvnitř obce (mezi jejími účty a fondy, u statutárních měst i s městskými obvody) – ve skutečnosti 683 240,00 Kč v příjmech i ve výdajích.",
     );
     expect(
       await contentOf({
         ...budget,
         consolidated: { revenue: 683240, expenditure: 600000 },
       }),
-    ).toContain("– 683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích.");
+    ).toContain(
+      "– ve skutečnosti 683 240,00 Kč v příjmech, 600 000,00 Kč ve výdajích.",
+    );
     expect(
       await contentOf({
         ...budget,
@@ -1214,7 +1252,9 @@ describe("readBudget", () => {
 
     const city = await contentOf(bigBudget(60));
     // The 29 largest (1031–1059) in code order, then the 31 smallest.
-    const expenditure = city.slice(city.indexOf("Výdaje podle odvětví:"));
+    const expenditure = city.slice(
+      city.indexOf("Výdaje podle odvětví (skutečnost):"),
+    );
     const lines = expenditure.split("\n").slice(1);
     expect(lines).toHaveLength(30);
     expect(lines[0]).toBe("  Odvětví 1031 xxxxxxx: 32 000,00 Kč");
@@ -1227,7 +1267,7 @@ describe("readBudget", () => {
     const content = await contentOf(bigBudget(400, 120));
 
     expect(content.length).toBeLessThanOrEqual(MATERIAL_ITEM_MAX_CHARS);
-    expect(content).toContain("Výdaje podle odvětví:");
+    expect(content).toContain("Výdaje podle odvětví (skutečnost):");
     expect(content).toMatch(/\n {2}Ostatní odvětví \(\d+\): [\d ]+,\d\d Kč$/);
   });
 

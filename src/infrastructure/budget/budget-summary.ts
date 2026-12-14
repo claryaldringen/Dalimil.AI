@@ -1,6 +1,7 @@
 import type {
   BudgetLine,
   BudgetSector,
+  BudgetTotals,
   MunicipalityBudget,
 } from "@/domain/services/budget-service";
 import type { Finm201Row } from "./finm201";
@@ -27,7 +28,8 @@ interface Sums {
  * expenditure summed by odvětví (paragraf) and named from Monitor's code
  * lists, the revenue without an odvětví broken down by budget item, and
  * the totals after consolidation – without the transfers within the
- * municipality, left out of the odvětví too.
+ * municipality, left out of the odvětví too; the approved budget and the
+ * budget after changes as totals, consolidated alike.
  */
 export function summarizeBudget(
   ico: string,
@@ -38,6 +40,10 @@ export function summarizeBudget(
   const revenue = new Map<string, Sums>();
   const expenditure = new Map<string, Sums>();
   const consolidated = { revenue: 0, expenditure: 0 };
+  // The budget only as totals, without the consolidated items like the
+  // actual amounts.
+  const approved = { revenue: 0, expenditure: 0 };
+  const adjusted = { revenue: 0, expenditure: 0 };
 
   for (const row of rows) {
     const trida = row.polozka.charAt(0);
@@ -48,11 +54,13 @@ export function summarizeBudget(
           ? "expenditure"
           : null;
     if (!side) continue;
-    const amount = Math.round(row.amount * 100);
+    const amount = halere(row.amount);
     if (codeLists.items.entry(row.polozka, year)?.consolidated) {
       consolidated[side] += amount;
       continue;
     }
+    approved[side] += halere(row.approved);
+    adjusted[side] += halere(row.adjusted);
     const sectors = side === "revenue" ? revenue : expenditure;
     const sums = sectors.get(row.paragraf) ?? { total: 0, items: new Map() };
     sums.total += amount;
@@ -94,16 +102,23 @@ export function summarizeBudget(
     year,
     revenue: sectorsOf(revenue),
     expenditure: sectorsOf(expenditure),
+    approved: totalsInCzk(approved),
+    adjusted: totalsInCzk(adjusted),
     totalRevenue: czk(totalRevenue),
     totalExpenditure: czk(totalExpenditure),
-    consolidated: {
-      revenue: czk(consolidated.revenue),
-      expenditure: czk(consolidated.expenditure),
-    },
+    consolidated: totalsInCzk(consolidated),
     balance: czk(totalRevenue - totalExpenditure),
   };
 }
 
+function halere(czk: number): number {
+  return Math.round(czk * 100);
+}
+
 function czk(halere: number): number {
   return halere / 100;
+}
+
+function totalsInCzk(totals: BudgetTotals): BudgetTotals {
+  return { revenue: czk(totals.revenue), expenditure: czk(totals.expenditure) };
 }

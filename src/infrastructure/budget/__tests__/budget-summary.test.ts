@@ -47,6 +47,19 @@ describe("summarizeBudget – Račice 2024, as Monitor shows it", () => {
     });
   });
 
+  it("gives the approved and the adjusted budget after consolidation", () => {
+    // FINM203 rows 4200 and 4430: approved 6 170 485,09 Kč both ways,
+    // after changes 8 371 632,77 Kč both ways.
+    expect(budget.approved).toEqual({
+      revenue: 6170485.09,
+      expenditure: 6170485.09,
+    });
+    expect(budget.adjusted).toEqual({
+      revenue: 8371632.77,
+      expenditure: 8371632.77,
+    });
+  });
+
   it("sums each odvětví and names it as the code list does", () => {
     expect(budget.expenditure[0]).toEqual({
       code: "2141",
@@ -130,8 +143,35 @@ describe("summarizeBudget – Račice 2024, as Monitor shows it", () => {
 });
 
 describe("summarizeBudget", () => {
-  const row = (paragraf: string, polozka: string, amount: number) =>
-    ({ paragraf, polozka, amount }) satisfies Finm201Row;
+  const row = (
+    paragraf: string,
+    polozka: string,
+    amount: number,
+    budgeted: { approved?: number; adjusted?: number } = {},
+  ): Finm201Row => ({
+    paragraf,
+    polozka,
+    approved: budgeted.approved ?? 0,
+    adjusted: budgeted.adjusted ?? 0,
+    amount,
+  });
+
+  it("sums the approved and the adjusted budget without the consolidated items", () => {
+    const budget = summarizeBudget(
+      "1",
+      2024,
+      [
+        row("0000", "1211", 0, { approved: 0.1, adjusted: 0.2 }),
+        row("6330", "4134", 0, { approved: 500, adjusted: 700 }),
+        row("6171", "5169", 0, { approved: 0.2, adjusted: -0.5 }),
+        row("6330", "5345", 0, { approved: 500, adjusted: 700 }),
+        row("6171", "8115", 0, { approved: 99, adjusted: 99 }),
+      ],
+      codeLists,
+    );
+    expect(budget.approved).toEqual({ revenue: 0.1, expenditure: 0.2 });
+    expect(budget.adjusted).toEqual({ revenue: 0.2, expenditure: -0.5 });
+  });
 
   it("sums without rounding errors and keeps a negative amount negative", () => {
     const budget = summarizeBudget(

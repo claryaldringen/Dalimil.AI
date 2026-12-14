@@ -8,6 +8,10 @@ export interface Finm201Row {
   paragraf: string;
   /** Budget item (položka), e.g. "1211"; its first digit is its třída. */
   polozka: string;
+  /** The approved budget (schválený rozpočet) in CZK. */
+  approved: number;
+  /** The budget after the year's changes (rozpočet po změnách) in CZK. */
+  adjusted: number;
   /** The actual amount from the start of the year (skutečnost) in CZK. */
   amount: number;
 }
@@ -21,6 +25,8 @@ const COLUMNS = {
   ico: "ZC_ICO",
   paragraf: "0FUNC_AREA",
   polozka: "ZCMMT_ITM",
+  approved: "ZU_ROZSCH",
+  adjusted: "ZU_ROZPZM",
   amount: "ZU_ROZKZ",
 } as const;
 
@@ -75,6 +81,8 @@ export async function readFinm201Rows(
     rows.push({
       paragraf: (record[COLUMNS.paragraf] ?? "").trim(),
       polozka,
+      approved: parseAmount(record[COLUMNS.approved] ?? ""),
+      adjusted: parseAmount(record[COLUMNS.adjusted] ?? ""),
       amount: parseAmount(record[COLUMNS.amount] ?? ""),
     });
   }

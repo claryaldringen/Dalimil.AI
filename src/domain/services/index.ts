@@ -50,6 +50,7 @@ export type {
   BudgetService,
   BudgetLine,
   BudgetSector,
+  BudgetTotals,
   MunicipalityBudget,
 } from "./budget-service";
 export type { PopulationService, PopulationData } from "./population-service";

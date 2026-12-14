@@ -929,6 +929,8 @@ describe("searchMaterials tool", () => {
               },
             ],
             expenditure: [{ code: "2212", name: "Silnice", amount: 3_000_000 }],
+            approved: { revenue: 11_000_000, expenditure: 11_000_000 },
+            adjusted: { revenue: 12_000_000, expenditure: 12_000_000 },
             totalRevenue: 12_000_000,
             totalExpenditure: 11_000_000,
             consolidated: { revenue: 0, expenditure: 0 },
@@ -948,8 +950,13 @@ describe("searchMaterials tool", () => {
     expect(result.hits).toContainEqual(
       expect.objectContaining({ title: "Rozpočet obce 2025 – souhrn" }),
     );
-    expect(result.hits[0].content).toContain("Celkové příjmy");
-    expect(result.hits[0].content).toContain("Silnice: 3 000 000,00 Kč");
+    // A hit's first 500 characters: the budget's totals.
+    expect(result.hits[0].content).toContain(
+      "Schválený rozpočet: příjmy 11 000 000,00 Kč, výdaje 11 000 000,00 Kč (vyrovnaný)",
+    );
+    expect(result.hits[0].content).toContain(
+      "Celkové příjmy: 12 000 000,00 Kč",
+    );
   });
 
   it("searches the municipality's website too", async () => {
