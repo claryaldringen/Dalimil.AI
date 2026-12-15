@@ -705,3 +705,69 @@ describe("ChatPanel opened while a turn continues Dalimil's reply", () => {
     expect(chatPosts()).toHaveLength(0);
   });
 });
+
+describe("ChatPanel given the stored conversation again", () => {
+  it("does not ask again a message it is still getting the answer to", async () => {
+    // Dalimil's answer has started and goes on.
+    chatAnswers = [
+      () => {
+        const chunks = [
+          { type: "start", messageId: "a2" },
+          { type: "start-step" },
+          { type: "text-start", id: "x" },
+          { type: "text-delta", id: "x", delta: "Hledám výročí." },
+        ];
+        const encoder = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const c of chunks) {
+                controller.enqueue(
+                  encoder.encode(`data: ${JSON.stringify(c)}\n\n`),
+                );
+              }
+            },
+          }),
+          {
+            headers: {
+              "content-type": "text/event-stream",
+              "x-vercel-ai-ui-message-stream": "v1",
+            },
+          },
+        );
+      },
+    ];
+    const reload = vi.fn<Reload>().mockResolvedValue({
+      messages: [question, reply],
+      turnRunning: false,
+    });
+    const panel = (initialMessages: UIMessage[]) => (
+      <ChatPanel
+        api={API}
+        initialMessages={initialMessages}
+        uploadsEnabled={false}
+        toolLabels={CHAT_TOOL_LABELS}
+        reloadMessages={reload}
+      />
+    );
+    const { rerender } = render(panel([question, reply]));
+
+    fireEvent.change(screen.getByLabelText("Zpráva pro Dalimila"), {
+      target: { value: "Doplň i výročí." },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Odeslat" }));
+    });
+    expect(await screen.findByText("Hledám výročí.")).toBeTruthy();
+
+    // The page is rendered again from the server meanwhile: the stored
+    // conversation ends with the message, its reply not stored yet.
+    const sent = JSON.parse(String(chatPosts()[0][1]?.body))
+      .message as UIMessage;
+    rerender(panel([question, reply, sent]));
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+
+    expect(chatPosts()).toHaveLength(1);
+    expect(screen.getByText("Hledám výročí.")).toBeTruthy();
+  });
+});

@@ -791,17 +791,18 @@ export function ChatPanel({
 
   // An empty conversation starts with Dalimil speaking first; so does one
   // the caller hands a start trigger. A turn that broke off before Dalimil
-  // replied (the page closed, the server failed) is asked again.
+  // replied (the page closed, the server failed) is asked again. Decided
+  // once, from the messages the chat began with (as `useChat` takes them):
+  // the conversation the page is rendered with later – again from the
+  // server, mid-turn – ends with a message this page may still be getting
+  // the answer to, and asking it again would answer it twice.
   const kickedOff = useRef(false);
   useEffect(() => {
     if (kickedOff.current) return;
+    kickedOff.current = true;
     // Dalimil is still answering it: wait below instead.
-    if (waitingForTurn) {
-      kickedOff.current = true;
-      return;
-    }
+    if (waitingForTurn) return;
     if (replyBrokeOff(initialMessages)) {
-      kickedOff.current = true;
       void regenerate();
       return;
     }
@@ -809,7 +810,6 @@ export function ChatPanel({
       startWith ??
       (kickoff && initialMessages.length === 0 ? { kind: "kickoff" } : null);
     if (!trigger) return;
-    kickedOff.current = true;
     sendMessage({ parts: [{ type: "data-trigger", data: trigger }] });
   }, [
     kickoff,
