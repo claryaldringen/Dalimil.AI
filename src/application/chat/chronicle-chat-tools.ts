@@ -690,7 +690,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeSection: tool({
-      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false. ${FAILED_SOURCES}`,
+      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. It takes names, numbers and dates from the materials itself: never tell it to keep or copy names, numbers or dates from the current text, which may be older than the materials. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false. ${FAILED_SOURCES}`,
       inputSchema: z.object({
         heading: z
           .string()

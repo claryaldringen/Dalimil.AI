@@ -44,6 +44,9 @@ describe("buildChronicleGuide", () => {
 
   it("states the truthfulness rules and the format", () => {
     expect(guide).toContain("nikdy nevymýšlej");
+    expect(guide).toContain(
+      "Jména, čísla a data ber z podkladů, webu obce a veřejných dat, ne ze současného textu kroniky",
+    );
     expect(guide).toContain("Markdown");
     expect(guide).toContain("##");
   });

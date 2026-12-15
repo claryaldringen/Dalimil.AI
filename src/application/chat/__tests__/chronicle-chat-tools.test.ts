@@ -682,6 +682,12 @@ describe("guidance in the tools", () => {
     );
   });
 
+  it("lets the writer take names and numbers from the materials, not the old text", () => {
+    expect(description("writeSection")).toContain(
+      "never tell it to keep or copy names, numbers or dates from the current text",
+    );
+  });
+
   it("presents the plan and asks one question at a time", () => {
     const text = description("planChronicle");
     expect(text).toContain(WORKFLOW_RULES.extraChaptersThisYearOnly);

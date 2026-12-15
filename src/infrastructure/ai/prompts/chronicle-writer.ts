@@ -78,7 +78,7 @@ export function buildChapterMessages(input: WriteChapterInput): ModelMessage[] {
 CURRENT TEXT OF THE CHRONICLE:
 ${input.currentText.trim() || "(empty)"}
 
-${writeWhat(input)} Follow the guide; use only facts from the materials; leave out what has no material. Do not repeat what other chapters already say.${wishes}`;
+${writeWhat(input)} Follow the guide; use only facts from the materials; leave out what has no material. Do not repeat what other chapters already say. Take every name, number and date from the materials or the user's facts, never from the current text: it may have been written before the materials had them, so where it says otherwise, the materials are right – also when the wishes say to keep the text's own.${wishes}`;
   return prefixMessages(input, task);
 }
 

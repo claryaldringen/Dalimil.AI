@@ -154,6 +154,24 @@ describe("chronicle writer messages", () => {
     expect(parts(msgs[1])[1].text).toContain("Kratší.");
   });
 
+  it("takes names, numbers and dates from the materials, not from the current text", () => {
+    const task = parts(
+      buildChapterMessages({
+        ...prefix,
+        outline: ["# Hospodaření"],
+        currentText: "# Hospodaření\n\nPříjmy 5 000 000 Kč.",
+        chapter: "Hospodaření",
+        instructions: "Částky přepiš přesně, jak jsou v současném textu.",
+      })[1],
+    )[1].text;
+    expect(task).toContain(
+      "Take every name, number and date from the materials or the user's facts, never from the current text",
+    );
+    expect(task).toContain(
+      "the materials are right – also when the wishes say to keep the text's own",
+    );
+  });
+
   it("leaves out the municipality when nothing is known about it", () => {
     const msgs = buildPlanMessages({
       ...prefix,
