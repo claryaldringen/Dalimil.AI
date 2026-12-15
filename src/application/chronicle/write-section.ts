@@ -41,7 +41,8 @@ export interface DraftedSection {
  * Markdown at the section's own heading level.
  * A second reader reviews the new section (in place in the chronicle) and its
  * clear fixes are applied; a failed review leaves the writer's text.
- * Throws when the writer fails or writes nothing.
+ * Throws when the writer fails, writes nothing, or writes something other
+ * than the section (`assertOneSection`).
  */
 export async function draftSection(
   deps: WritingContextDeps &
@@ -85,6 +86,7 @@ export async function draftSection(
   const section = /^#{1,6}\s/.test(generated)
     ? generated.replace(/^#{1,6}(?=\s)/, marks)
     : `${marks} ${input.heading}\n\n${generated}`;
+  assertOneSection(section, input.heading, level);
 
   const chronicleText =
     replaceSection(current, input.heading, section) ??
@@ -100,4 +102,25 @@ export async function draftSection(
     report: input.report,
   });
   return { text: review.text, review, failedSources: ctx.failedSources };
+}
+
+/**
+ * The writer's text must be the section asked for and nothing more: a text
+ * that starts with another heading, or goes on into the next section at its
+ * level or above, would put other sections – up to the whole chronicle –
+ * inside this one. Nothing is saved; Dalimil hears why.
+ */
+function assertOneSection(section: string, heading: string, level: number) {
+  const [first, ...rest] = listSections(section);
+  if (normalizeHeading(first.heading) !== normalizeHeading(heading)) {
+    throw new Error(
+      `The writer wrote "${first.heading}" instead of the section "${heading}"; nothing was saved.`,
+    );
+  }
+  const next = rest.find((s) => s.level <= level);
+  if (next) {
+    throw new Error(
+      `The writer went on past the section "${heading}" into "${next.heading}"; nothing was saved.`,
+    );
+  }
 }

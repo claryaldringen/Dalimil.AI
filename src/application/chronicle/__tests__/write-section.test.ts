@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.mocked(fetchByTitle).mockReset().mockResolvedValue(null);
 });
 
-function setup() {
+function setup(written = "# Úvod\n\nNový úvod.") {
   const entry = {
     id: "e1",
     municipalityId: "m1",
@@ -59,7 +59,7 @@ function setup() {
       streamChapter: vi.fn((_modelId: string, _input: WriteChapterInput) => ({
         textStream: (async function* () {})(),
         finalResult: Promise.resolve({
-          content: "# Úvod\n\nNový úvod.",
+          content: written,
           tokensUsed: 0,
           model: "m",
           durationMs: 0,
@@ -108,5 +108,43 @@ describe("draftSection", () => {
   it("reports no failed source when every source answers", async () => {
     const drafted = await draftSection(setup() as never, input);
     expect(drafted.failedSources).toEqual([]);
+  });
+
+  it("takes a text without its heading as the section", async () => {
+    const drafted = await draftSection(setup("Nový úvod.") as never, input);
+    expect(drafted.text).toBe("# Úvod\n\nNový úvod.");
+  });
+
+  it("keeps the section's own subsections", async () => {
+    const written = "# Úvod\n\nNový úvod.\n\n## Poloha obce\n\nNa kopci.";
+    const drafted = await draftSection(setup(written) as never, input);
+    expect(drafted.text).toBe(written);
+  });
+
+  it("refuses a text that starts with another section, saving nothing", async () => {
+    // The writer wrote the whole chronicle instead of the section.
+    const deps = setup(
+      "# Kronika obce Testov\n\n# Úvod\n\nNový úvod.\n\n# Hospodaření\n\nRozpočet.",
+    );
+    await expect(draftSection(deps as never, input)).rejects.toThrow(
+      /Kronika obce Testov/,
+    );
+    expect(deps.aiService.reviewChapter).not.toHaveBeenCalled();
+    expect(deps.chronicleEntryRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a text that goes on into the next section", async () => {
+    const deps = setup("# Úvod\n\nNový úvod.\n\n# Hospodaření\n\nRozpočet.");
+    await expect(draftSection(deps as never, input)).rejects.toThrow(
+      /Hospodaření/,
+    );
+    expect(deps.aiService.reviewChapter).not.toHaveBeenCalled();
+  });
+
+  it("refuses a heading-less text that goes on into another section", async () => {
+    const deps = setup("Nový úvod.\n\n# Hospodaření\n\nRozpočet.");
+    await expect(draftSection(deps as never, input)).rejects.toThrow(
+      /Hospodaření/,
+    );
   });
 });
