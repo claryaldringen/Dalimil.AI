@@ -114,6 +114,18 @@ async function main() {
   }
 
   if (stages.includes("crawl")) {
+    // --fresh: a run starts from the website alone, not an earlier run's
+    // extracts.
+    if (process.argv.includes("--fresh")) {
+      const old = await c.knowledgeItemRepository.findByMunicipality(
+        municipalityId,
+        { sourceType: "crawl" },
+      );
+      await c.knowledgeItemRepository.deleteMany(
+        municipalityId,
+        old.map((i) => i.id),
+      );
+    }
     const job = await startCrawl(c, municipalityId, user.id, "onboarding", {
       maxDepth: 3,
       maxPages,
