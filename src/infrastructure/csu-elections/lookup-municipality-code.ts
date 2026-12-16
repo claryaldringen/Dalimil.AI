@@ -2,39 +2,105 @@ const TIMEOUT_MS = 10_000;
 
 interface AresResponse {
   sidlo?: {
-    kodOkresu?: number;
     kodObce?: number;
     nazevOkresu?: string;
+    nazevObce?: string;
   };
 }
 
 /**
- * Convert ARES kodOkresu (e.g. 3212) to NUTS LAU1 code (e.g. "CZ020C").
- * Structure: first 2 digits → NUTS3 region prefix, last 2 digits → hex suffix.
+ * NUTS (LAU 1) code of every district by its name, as the election office
+ * lists them (volby.cz, cnumnuts.xml). ARES numbers districts by the regions
+ * of before 2000 (Svitavy is 3609, in the Pardubice region CZ053), so its
+ * number says nothing about the NUTS code; the name does.
  */
-const KOD_OKRESU_PREFIX_TO_NUTS3: Record<number, string> = {
-  11: "CZ010", // Praha
-  32: "CZ020", // Středočeský
-  33: "CZ031", // Jihočeský
-  34: "CZ032", // Plzeňský
-  41: "CZ041", // Karlovarský
-  42: "CZ042", // Ústecký
-  51: "CZ051", // Liberecký
-  52: "CZ052", // Královéhradecký
-  53: "CZ053", // Pardubický
-  63: "CZ063", // Vysočina
-  64: "CZ064", // Jihomoravský
-  71: "CZ071", // Olomoucký
-  72: "CZ072", // Zlínský
-  80: "CZ080", // Moravskoslezský
+const DISTRICT_NUTS: Record<string, string> = {
+  Praha: "CZ0100",
+  Benešov: "CZ0201",
+  Beroun: "CZ0202",
+  Kladno: "CZ0203",
+  Kolín: "CZ0204",
+  "Kutná Hora": "CZ0205",
+  Mělník: "CZ0206",
+  "Mladá Boleslav": "CZ0207",
+  Nymburk: "CZ0208",
+  "Praha-východ": "CZ0209",
+  "Praha-západ": "CZ020A",
+  Příbram: "CZ020B",
+  Rakovník: "CZ020C",
+  "České Budějovice": "CZ0311",
+  "Český Krumlov": "CZ0312",
+  "Jindřichův Hradec": "CZ0313",
+  Písek: "CZ0314",
+  Prachatice: "CZ0315",
+  Strakonice: "CZ0316",
+  Tábor: "CZ0317",
+  Domažlice: "CZ0321",
+  Klatovy: "CZ0322",
+  "Plzeň-město": "CZ0323",
+  "Plzeň-jih": "CZ0324",
+  "Plzeň-sever": "CZ0325",
+  Rokycany: "CZ0326",
+  Tachov: "CZ0327",
+  Cheb: "CZ0411",
+  "Karlovy Vary": "CZ0412",
+  Sokolov: "CZ0413",
+  Děčín: "CZ0421",
+  Chomutov: "CZ0422",
+  Litoměřice: "CZ0423",
+  Louny: "CZ0424",
+  Most: "CZ0425",
+  Teplice: "CZ0426",
+  "Ústí nad Labem": "CZ0427",
+  "Česká Lípa": "CZ0511",
+  "Jablonec nad Nisou": "CZ0512",
+  Liberec: "CZ0513",
+  Semily: "CZ0514",
+  "Hradec Králové": "CZ0521",
+  Jičín: "CZ0522",
+  Náchod: "CZ0523",
+  "Rychnov nad Kněžnou": "CZ0524",
+  Trutnov: "CZ0525",
+  Chrudim: "CZ0531",
+  Pardubice: "CZ0532",
+  Svitavy: "CZ0533",
+  "Ústí nad Orlicí": "CZ0534",
+  "Havlíčkův Brod": "CZ0631",
+  Jihlava: "CZ0632",
+  Pelhřimov: "CZ0633",
+  Třebíč: "CZ0634",
+  "Žďár nad Sázavou": "CZ0635",
+  Blansko: "CZ0641",
+  "Brno-město": "CZ0642",
+  "Brno-venkov": "CZ0643",
+  Břeclav: "CZ0644",
+  Hodonín: "CZ0645",
+  Vyškov: "CZ0646",
+  Znojmo: "CZ0647",
+  Jeseník: "CZ0711",
+  Olomouc: "CZ0712",
+  Prostějov: "CZ0713",
+  Přerov: "CZ0714",
+  Šumperk: "CZ0715",
+  Kroměříž: "CZ0721",
+  "Uherské Hradiště": "CZ0722",
+  Vsetín: "CZ0723",
+  Zlín: "CZ0724",
+  Bruntál: "CZ0801",
+  "Frýdek-Místek": "CZ0802",
+  Karviná: "CZ0803",
+  "Nový Jičín": "CZ0804",
+  Opava: "CZ0805",
+  "Ostrava-město": "CZ0806",
 };
 
-function kodOkresuToNuts(kodOkresu: number): string | null {
-  const prefix = Math.floor(kodOkresu / 100);
-  const suffix = kodOkresu % 100;
-  const nuts3 = KOD_OKRESU_PREFIX_TO_NUTS3[prefix];
-  if (!nuts3) return null;
-  return nuts3 + suffix.toString(16).toUpperCase();
+/** Prague has no district in ARES; the election office files it as CZ0100. */
+export function districtNuts(
+  districtName: string | undefined,
+  municipalityName: string | undefined,
+): string | null {
+  if (districtName) return DISTRICT_NUTS[districtName] ?? null;
+  return municipalityName === "Praha" ? DISTRICT_NUTS.Praha : null;
 }
 
 /**
@@ -68,11 +134,12 @@ async function lookupViaAres(
 
     const data = (await res.json()) as AresResponse;
     const kodObce = data?.sidlo?.kodObce;
-    const kodOkresu = data?.sidlo?.kodOkresu;
+    if (!kodObce) return null;
 
-    if (!kodObce || !kodOkresu) return null;
-
-    const nutsOkres = kodOkresuToNuts(kodOkresu);
+    const nutsOkres = districtNuts(
+      data?.sidlo?.nazevOkresu,
+      data?.sidlo?.nazevObce,
+    );
     if (!nutsOkres) return null;
 
     return {
