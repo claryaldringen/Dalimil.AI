@@ -19,6 +19,7 @@ import { sourceHref } from "./source-href";
 import { readBudget } from "./read-budget";
 import {
   hasElectionsIn,
+  electionDistrict,
   readElectionResults,
 } from "../use-cases/fetch-election-results";
 import {
@@ -95,7 +96,7 @@ export type LoadPublicDataDeps = {
  */
 export type PublicSourcesSubject = Pick<
   Municipality,
-  "ico" | "cisObce" | "nutsOkres" | "munipolisSlug"
+  "ico" | "cisObce" | "nutsOkres" | "district" | "munipolisSlug"
 > & { hydroStations?: readonly Pick<ChosenHydroStation, "stationId">[] };
 
 /** Which public sources can be read for the municipality and year, and why not. */
@@ -114,7 +115,7 @@ export function publicSourcesFor(
         return m.cisObce ? undefined : NO_CSU_CODE;
       case "elections":
         if (!hasElectionsIn(year)) return `v roce ${year} nebyly volby`;
-        return m.cisObce && m.nutsOkres ? undefined : NO_CSU_CODE;
+        return m.cisObce && electionDistrict(m) ? undefined : NO_CSU_CODE;
       case "munipolis":
         if (!m.munipolisSlug) return "obec nemá profil na Munipolis";
         return Math.abs(year - now.getFullYear()) <= MUNIPOLIS_YEARS
@@ -176,7 +177,7 @@ function sourceKey(
       case "hydro":
         return [hydroStations.map((s) => s.stationId), ctx.lat, ctx.lon];
       case "elections":
-        return [m.cisObce, m.nutsOkres];
+        return [m.cisObce, electionDistrict(m)];
       case "budget":
         return [m.ico];
       case "population":

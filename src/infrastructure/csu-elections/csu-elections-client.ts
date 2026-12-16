@@ -44,6 +44,8 @@ const ARRAY_TAGS = new Set([
   "HLASY_KANDID",
   "KANDID",
   "STRANA",
+  "KANDIDAT",
+  "HODN_KAND",
 ]);
 
 const xmlParser = new XMLParser({
@@ -487,7 +489,8 @@ function extractMunicipalityResult(
 
 /**
  * Fetch district-level XML (e.g. vysledky_okres_CZ0642.xml) and extract
- * results for a specific municipality identified by CIS_OBEC code.
+ * results for a specific municipality identified by CIS_OBEC code; null when
+ * the municipality is not in it. A failed download throws.
  *
  * Also fetches the party codebook (kstrana.xml) for party names and
  * candidate preference votes (vysledky_kandid.xml).
@@ -496,32 +499,24 @@ export async function fetchDistrictElectionResults(
   url: string,
   cisObce: string,
 ): Promise<MunicipalityElectionResult | null> {
-  try {
-    const xml = await fetchXml(url);
-    const parsed = xmlParser.parse(xml);
+  const xml = await fetchXml(url);
+  const parsed = xmlParser.parse(xml);
 
-    // Find the OBEC element matching cisObce
-    const obecNodes = findAllObec(parsed, cisObce);
-    if (obecNodes.length === 0) {
-      console.log(
-        `[csu-elections] Municipality ${cisObce} not found in ${url}`,
-      );
-      return null;
-    }
-
-    const obec = obecNodes[0];
-
-    // Fetch party codebook and candidate votes in parallel
-    const partyCodebook = await fetchPartyCodebook(url);
-    const result = extractMunicipalityResult(obec, partyCodebook);
-
-    const candidates = await fetchCandidateVotes(url, cisObce, partyCodebook);
-
-    return { ...result, candidates };
-  } catch (err) {
-    console.log(`[csu-elections] Failed to fetch district results: ${err}`);
+  // Find the OBEC element matching cisObce
+  const obecNodes = findAllObec(parsed, cisObce);
+  if (obecNodes.length === 0) {
+    console.log(`[csu-elections] Municipality ${cisObce} not found in ${url}`);
     return null;
   }
+
+  const obec = obecNodes[0];
+
+  const partyCodebook = await fetchPartyCodebook(url);
+  const result = extractMunicipalityResult(obec, partyCodebook);
+
+  const candidates = await fetchCandidateVotes(url, cisObce, partyCodebook);
+
+  return { ...result, candidates };
 }
 
 /**
@@ -533,37 +528,117 @@ export async function fetchMunicipalElectionResults(
   url: string,
   cisObce: string,
 ): Promise<MunicipalityElectionResult | null> {
-  try {
-    const xml = await fetchXml(url);
-    const parsed = xmlParser.parse(xml);
+  const xml = await fetchXml(url);
+  const parsed = xmlParser.parse(xml);
 
-    // In municipal elections the response may contain the OBEC directly
-    const obecNodes = findAllObec(parsed, cisObce);
+  // In municipal elections the response may contain the OBEC directly
+  const obecNodes = findAllObec(parsed, cisObce);
 
-    // If no OBEC node found, try to treat the root as the municipality data
-    let obec: Record<string, unknown>;
-    if (obecNodes.length > 0) {
-      obec = obecNodes[0];
+  // If no OBEC node found, try to treat the root as the municipality data
+  let obec: Record<string, unknown>;
+  if (obecNodes.length > 0) {
+    obec = obecNodes[0];
+  } else {
+    const allObec = findArray(parsed, "OBEC");
+    if (allObec.length > 0) {
+      obec = allObec[0];
     } else {
-      // Some municipal election pages have a different structure — try extracting
-      // from the top-level parsed object
-      const allObec = findArray(parsed, "OBEC");
-      if (allObec.length > 0) {
-        obec = allObec[0];
-      } else {
-        console.log(`[csu-elections] No municipality data found in ${url}`);
-        return null;
-      }
+      console.log(`[csu-elections] No municipality data found in ${url}`);
+      return null;
     }
-
-    const partyCodebook = await fetchPartyCodebook(url);
-    const result = extractMunicipalityResult(obec, partyCodebook);
-
-    const candidates = await fetchCandidateVotes(url, cisObce, partyCodebook);
-
-    return { ...result, candidates };
-  } catch (err) {
-    console.log(`[csu-elections] Failed to fetch municipal results: ${err}`);
-    return null;
   }
+
+  const partyCodebook = await fetchPartyCodebook(url);
+  const result = extractMunicipalityResult(obec, partyCodebook);
+
+  const candidates = await fetchCandidateVotes(url, cisObce, partyCodebook);
+
+  return { ...result, candidates };
+}
+
+// ---------------------------------------------------------------------------
+// Presidential election
+// ---------------------------------------------------------------------------
+
+export interface PresidentialRound {
+  round: 1 | 2;
+  registeredVoters: number;
+  envelopesIssued: number;
+  turnoutPercent: number;
+  validVotes: number;
+  /** Most votes first. */
+  candidates: { name: string; votes: number; percentage: number }[];
+}
+
+/** The candidates' names by their number on the ballot. */
+export function parsePresidentialCandidates(xml: string): Map<number, string> {
+  const names = new Map<number, string>();
+  for (const k of findArray(xmlParser.parse(xml), "KANDIDAT")) {
+    const number = Number(k.PORADOVE_CISLO);
+    const name = [k.JMENO, k.PRIJMENI].filter(Boolean).join(" ");
+    if (!isNaN(number) && name) names.set(number, name);
+  }
+  return names;
+}
+
+/**
+ * One municipality's round out of the region's results; null when the
+ * municipality is not in them.
+ */
+export function parsePresidentialRound(
+  xml: string,
+  cisObce: string,
+  round: 1 | 2,
+  names: Map<number, string>,
+): PresidentialRound | null {
+  const obec = findAllObec(xmlParser.parse(xml), cisObce)[0];
+  if (!obec) return null;
+  const ucast = (obec.UCAST ?? {}) as Record<string, unknown>;
+  const validVotes = Number(ucast.PLATNE_HLASY ?? 0);
+  const candidates = ensureArray(
+    obec.HODN_KAND as Record<string, unknown>[] | undefined,
+  )
+    .map((k) => {
+      const number = Number(k.PORADOVE_CISLO);
+      const votes = Number(k.HLASY ?? 0);
+      return {
+        name: names.get(number) ?? `Kandidát č. ${number}`,
+        votes,
+        percentage: validVotes > 0 ? (votes / validVotes) * 100 : 0,
+      };
+    })
+    .sort((a, b) => b.votes - a.votes);
+  return {
+    round,
+    registeredVoters: Number(ucast.ZAPSANI_VOLICI ?? 0),
+    envelopesIssued: Number(ucast.VYDANE_OBALKY ?? 0),
+    turnoutPercent: Number(ucast.UCAST_PROC ?? 0),
+    validVotes,
+    candidates,
+  };
+}
+
+/**
+ * The municipality's rounds of a presidential election; none when the
+ * municipality is not in the region's results. A second round that was not
+ * held (the office answers 404) is left out.
+ */
+export async function fetchPresidentialResults(
+  urls: { candidates: string; round1: string; round2: string },
+  cisObce: string,
+): Promise<PresidentialRound[]> {
+  const [candidatesXml, round1Xml, round2Xml] = await Promise.all([
+    fetchXml(urls.candidates),
+    fetchXml(urls.round1),
+    fetchXml(urls.round2).catch((err) => {
+      if (err instanceof CsuHttpError && err.status === 404) return null;
+      throw err;
+    }),
+  ]);
+  const names = parsePresidentialCandidates(candidatesXml);
+  const rounds = [
+    parsePresidentialRound(round1Xml, cisObce, 1, names),
+    round2Xml ? parsePresidentialRound(round2Xml, cisObce, 2, names) : null,
+  ];
+  return rounds.filter((r): r is PresidentialRound => r !== null);
 }

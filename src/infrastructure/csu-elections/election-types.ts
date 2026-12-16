@@ -63,8 +63,8 @@ export const ELECTION_TYPES: ElectionType[] = [
     codePrefix: "prez",
     tag: "prezident",
     years: [2013, 2018, 2023],
-    buildUrl: (year, nuts) =>
-      `${VOLBY_BASE}/appdata/prez${year}/odata/okresy/vysledky_okres_${nuts}.xml`,
+    // Published by region and round, see buildPresidentialUrl.
+    buildUrl: () => null,
   },
 ];
 
@@ -73,6 +73,24 @@ export function buildMunicipalElectionUrl(
   cisObce: string,
 ): string {
   return `${VOLBY_BASE}/pls/kv${year}/vysledky_obec?cislo_obce=${cisObce}`;
+}
+
+/**
+ * A round of the presidential election in the municipalities of a region.
+ * The election office publishes it by region (the first five characters of
+ * the district's NUTS code), not by district like the other elections.
+ */
+export function buildPresidentialUrl(
+  year: number,
+  nutsOkres: string,
+  round: 1 | 2,
+): string {
+  return `${VOLBY_BASE}/pls/prez${year}/vysledky_kraj?kolo=${round}&nuts=${nutsOkres.slice(0, 5)}`;
+}
+
+/** The candidates of the presidential election, with their numbers. */
+export function buildPresidentialCandidatesUrl(year: number): string {
+  return `${VOLBY_BASE}/pls/prez${year}/vysledky`;
 }
 
 export const ELECTION_MENTION_RE =

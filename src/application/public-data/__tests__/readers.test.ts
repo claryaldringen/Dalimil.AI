@@ -6,6 +6,7 @@ import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
   fetchMunicipalElectionResults,
   fetchDistrictElectionResults,
+  fetchPresidentialResults,
 } from "@/infrastructure/csu-elections/csu-elections-client";
 import { readWikipediaEvents } from "../../use-cases/fetch-wikipedia-events";
 import { readWeather } from "../../use-cases/fetch-weather";
@@ -22,6 +23,7 @@ vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
 vi.mock("@/infrastructure/csu-elections/csu-elections-client", () => ({
   fetchMunicipalElectionResults: vi.fn(),
   fetchDistrictElectionResults: vi.fn(),
+  fetchPresidentialResults: vi.fn(),
 }));
 
 const municipality = {
@@ -1037,7 +1039,26 @@ describe("readElectionResults", () => {
     expect(entries[0].title).toContain("Volby do zastupitelstev obcí");
   });
 
-  it("treats an unpublished election (HTTP 404) as nothing, not a failure", async () => {
+  it("treats this year's unpublished election (HTTP 404) as nothing, not a failure", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2022-09-01"));
+    vi.mocked(fetchMunicipalElectionResults).mockRejectedValue(
+      Object.assign(new Error("HTTP 404"), { status: 404 }),
+    );
+    try {
+      await expect(
+        readElectionResults(
+          { municipalitySourceRepository: untouchedRepository() as never },
+          municipality,
+          2022,
+        ),
+      ).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats a past election the office does not find (HTTP 404) as a failure", async () => {
     vi.mocked(fetchMunicipalElectionResults).mockRejectedValue(
       Object.assign(new Error("HTTP 404"), { status: 404 }),
     );
@@ -1047,7 +1068,65 @@ describe("readElectionResults", () => {
         municipality,
         2022,
       ),
-    ).resolves.toEqual([]);
+    ).rejects.toThrow("ČSÚ teď nevrací výsledky voleb");
+  });
+
+  it("asks for the district by its name, not by a code stored wrongly", async () => {
+    vi.mocked(fetchDistrictElectionResults).mockResolvedValue(null);
+    await readElectionResults(
+      { municipalitySourceRepository: untouchedRepository() as never },
+      // Stored before the lookup went by name: Písek's code for Pelhřimov.
+      { ...municipality, district: "Pelhřimov", nutsOkres: "CZ0314" },
+      2021,
+    );
+    expect(fetchDistrictElectionResults).toHaveBeenCalledWith(
+      expect.stringContaining("vysledky_okres_CZ0633.xml"),
+      municipality.cisObce,
+    );
+  });
+
+  it("gives both rounds of the presidential election in the municipality", async () => {
+    vi.mocked(fetchPresidentialResults).mockResolvedValue([
+      {
+        round: 1,
+        registeredVoters: 130,
+        envelopesIssued: 91,
+        turnoutPercent: 70,
+        validVotes: 90,
+        candidates: [
+          { name: "Petr Pavel", votes: 40, percentage: 44.44 },
+          { name: "Andrej Babiš", votes: 30, percentage: 33.33 },
+        ],
+      },
+      {
+        round: 2,
+        registeredVoters: 130,
+        envelopesIssued: 95,
+        turnoutPercent: 73.08,
+        validVotes: 91,
+        candidates: [
+          { name: "Petr Pavel", votes: 56, percentage: 61.54 },
+          { name: "Andrej Babiš", votes: 35, percentage: 38.46 },
+        ],
+      },
+    ]);
+    const entries = await readElectionResults(
+      { municipalitySourceRepository: untouchedRepository() as never },
+      municipality,
+      2023,
+    );
+    expect(fetchPresidentialResults).toHaveBeenCalledWith(
+      expect.objectContaining({
+        round2: expect.stringContaining("vysledky_kraj?kolo=2&nuts="),
+      }),
+      municipality.cisObce,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0].title).toBe("Volba prezidenta republiky 2023 – Kaliště");
+    expect(entries[0].content).toContain(
+      "2. kolo – účast 73,1 % (95 ze 130 zapsaných voličů, 91 platných hlasů):",
+    );
+    expect(entries[0].content).toContain("1. Petr Pavel – 56 hlasů (61,54 %)");
   });
 
   it("returns nothing, not an error, when the elections have no results", async () => {

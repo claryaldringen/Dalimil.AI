@@ -5,13 +5,35 @@ import type { PublicDataEntry } from "../public-data/types";
 import {
   ELECTION_TYPES,
   buildMunicipalElectionUrl,
+  buildPresidentialCandidatesUrl,
+  buildPresidentialUrl,
 } from "@/infrastructure/csu-elections/election-types";
+import { districtNuts } from "@/infrastructure/csu-elections/lookup-municipality-code";
 import type { ElectionType } from "@/infrastructure/csu-elections/election-types";
 import {
   fetchDistrictElectionResults,
   fetchMunicipalElectionResults,
+  fetchPresidentialResults,
 } from "@/infrastructure/csu-elections/csu-elections-client";
-import type { MunicipalityElectionResult } from "@/infrastructure/csu-elections/csu-elections-client";
+import type {
+  MunicipalityElectionResult,
+  PresidentialRound,
+} from "@/infrastructure/csu-elections/csu-elections-client";
+
+/**
+ * The NUTS code of the municipality's district, where the election office
+ * files its results: by the district's name when it is known – codes stored
+ * before the lookup went by name can be empty or another district's – and
+ * the stored code otherwise.
+ */
+export function electionDistrict(
+  municipality: Pick<Municipality, "district" | "nutsOkres">,
+): string | null {
+  return (
+    districtNuts(municipality.district ?? undefined, undefined) ??
+    (municipality.nutsOkres || null)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -58,6 +80,28 @@ function formatElectionContent(
   return lines.join("\n");
 }
 
+function formatPresidentialContent(
+  year: number,
+  municipalityName: string,
+  rounds: PresidentialRound[],
+): string {
+  const lines = [`Volba prezidenta republiky ${year} – ${municipalityName}`];
+  for (const round of rounds) {
+    const turnout = round.turnoutPercent.toFixed(1).replace(".", ",");
+    lines.push(
+      "",
+      `${round.round}. kolo – účast ${turnout} % (${round.envelopesIssued} ze ${round.registeredVoters} zapsaných voličů, ${round.validVotes} platných hlasů):`,
+    );
+    round.candidates.forEach((candidate, index) => {
+      const pct = candidate.percentage.toFixed(2).replace(".", ",");
+      lines.push(
+        `${index + 1}. ${candidate.name} – ${candidate.votes} hlasů (${pct} %)`,
+      );
+    });
+  }
+  return lines.join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // Use case
 // ---------------------------------------------------------------------------
@@ -75,7 +119,8 @@ async function readElectionTypes(
   errors: string[],
   tally: { answered: number },
 ): Promise<PublicDataEntry[]> {
-  const { cisObce, nutsOkres } = municipality;
+  const { cisObce } = municipality;
+  const nutsOkres = electionDistrict(municipality);
   if (!cisObce || !nutsOkres) return [];
   const readings: PublicDataEntry[] = [];
 
@@ -89,10 +134,21 @@ async function readElectionTypes(
     }
 
     let result: MunicipalityElectionResult | null = null;
+    let rounds: PresidentialRound[] = [];
     let sourceUrl: string;
 
     try {
-      if (electionType.id === "municipal") {
+      if (electionType.id === "presidential") {
+        sourceUrl = buildPresidentialUrl(year, nutsOkres, 1);
+        rounds = await fetchPresidentialResults(
+          {
+            candidates: buildPresidentialCandidatesUrl(year),
+            round1: sourceUrl,
+            round2: buildPresidentialUrl(year, nutsOkres, 2),
+          },
+          cisObce,
+        );
+      } else if (electionType.id === "municipal") {
         sourceUrl = buildMunicipalElectionUrl(year, cisObce);
         result = await fetchMunicipalElectionResults(sourceUrl, cisObce);
       } else {
@@ -107,8 +163,9 @@ async function readElectionTypes(
         result = await fetchDistrictElectionResults(url, cisObce);
       }
     } catch (err) {
-      // Not published yet (e.g. this year before the vote): nothing, not a failure.
-      if (isNotPublished(err)) {
+      // Not published yet (this year before the vote): nothing, not a failure.
+      // A past year's election is published, so a 404 there is a failure.
+      if (isNotPublished(err) && year >= new Date().getFullYear()) {
         tally.answered += 1;
         console.log(
           `[readElectionResults] ${electionType.id} ${year} not published`,
@@ -122,6 +179,20 @@ async function readElectionTypes(
     }
 
     tally.answered += 1;
+    if (rounds.length > 0) {
+      readings.push({
+        source: "elections",
+        title: `${electionType.label} ${year} – ${municipality.name}`,
+        content: formatPresidentialContent(year, municipality.name, rounds),
+        type: "statistic",
+        category: "volby",
+        date: new Date(year, 0, 15),
+        dateEnd: null,
+        sourceUrl,
+        tags: ["volby", electionType.tag],
+      });
+      continue;
+    }
     if (!result) {
       console.log(
         `[readElectionResults] No results found for ${electionType.id} ${year}`,

@@ -25,6 +25,7 @@ vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
 vi.mock("@/infrastructure/csu-elections/csu-elections-client", () => ({
   fetchMunicipalElectionResults: vi.fn(),
   fetchDistrictElectionResults: vi.fn(),
+  fetchPresidentialResults: vi.fn(async () => []),
 }));
 
 const municipality = {
@@ -199,6 +200,15 @@ describe("publicSourcesFor", () => {
     expect(statusOf({}, 2023, "munipolis")?.applies).toBe(true);
     expect(statusOf({}, 2027, "munipolis")?.applies).toBe(true);
     expect(statusOf({}, 2028, "munipolis")?.applies).toBe(false);
+  });
+
+  it("applies the elections by the district's name when the stored code is missing", () => {
+    expect(
+      statusOf({ nutsOkres: "", district: "Svitavy" }, 2023, "elections"),
+    ).toMatchObject({ applies: true });
+    expect(
+      statusOf({ nutsOkres: "", district: null }, 2023, "elections"),
+    ).toMatchObject({ applies: false, reason: "chybí kód obce ČSÚ" });
   });
 
   it("always applies Wikipedia and weather", () => {

@@ -44,6 +44,7 @@ describe("publicSourcesForChat", () => {
     ico: "00240001",
     cisObce: null,
     nutsOkres: null,
+    district: null,
     munipolisSlug: null,
   };
   const population = (updatedAt: Date) =>
