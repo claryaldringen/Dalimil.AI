@@ -283,6 +283,7 @@ describe("readWebsiteDocuments", () => {
       expect(hashWebsiteDocument).toHaveBeenCalledWith(
         expect.anything(),
         doc(1).url,
+        { page: false },
       );
       expect(readWebsiteDocument).not.toHaveBeenCalled();
       expect(deleteMany).not.toHaveBeenCalled();
@@ -695,6 +696,7 @@ describe("readWebsiteDocuments", () => {
       expect(hashWebsiteDocument).toHaveBeenCalledWith(
         expect.anything(),
         doc(1).url,
+        { page: false },
       );
       expect(deleteMany).not.toHaveBeenCalled();
       expect(memory()?.read).toContainEqual(gone);

@@ -4,6 +4,7 @@ import {
   timestamp,
   integer,
   boolean,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { municipalities } from "./municipalities";
 import { crawlJobs } from "./crawl-jobs";
@@ -24,6 +25,7 @@ export const crawledPages = pgTable("crawled_pages", {
   httpStatus: integer("http_status"),
   contentChanged: boolean("content_changed").notNull().default(true),
   errorMessage: text("error_message"),
+  yearMentions: jsonb("year_mentions").$type<Record<string, number>>(),
   crawledAt: timestamp("crawled_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

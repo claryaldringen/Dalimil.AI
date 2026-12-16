@@ -16,12 +16,13 @@ function page(url: string, title: string | null = null) {
     municipalityId: "m1",
     crawlJobId: "job1",
     url,
-    contentHash: "h",
+    contentHash: url,
     title,
     depth: 1,
     httpStatus: 200,
     contentChanged: true,
     errorMessage: null,
+    yearMentions: null as Record<string, number> | null,
     crawledAt: new Date(),
     createdAt: new Date(),
   };
@@ -52,6 +53,8 @@ function finder(
 }
 
 const doc = (url: string, label: string) => ({ url, label });
+
+const noPage = async () => null;
 
 describe("findYearDocuments", () => {
   it("looks for documents only on pages that list them", async () => {
@@ -156,6 +159,63 @@ describe("findYearDocuments", () => {
     expect(documents.map((d) => d.label)).toEqual([
       "Směrnice o zakázkách.pdf",
       "Pozvánka.pdf",
+    ]);
+  });
+
+  it("looks at the website's sections before single notices, and not at another year's", async () => {
+    // Twenty notices of other years on the official board, each naming two
+    // listing words, must not push out the newsletters' page.
+    const notices = Array.from({ length: 20 }, (_, i) =>
+      page(
+        `https://obec.cz/uredni-deska/${i}-navrh-rozpoctu-na-rok-2027`,
+        "Návrh rozpočtu na rok 2027",
+      ),
+    ).map((p) => ({ ...p, depth: 2 }));
+    const { deps, fetchPage } = finder(
+      [...notices, page("https://obec.cz/zpravodaj", "Obecní zpravodaj")],
+      {
+        "https://obec.cz/zpravodaj": [
+          doc(
+            "https://obec.cz/z/2023-1.pdf",
+            "Obecní zpravodaj 2023 – číslo 1",
+          ),
+        ],
+      },
+    );
+    const { documents } = await findYearDocuments(deps, "m1", 2023);
+    expect(documents.map((d) => d.url)).toEqual([
+      "https://obec.cz/z/2023-1.pdf",
+    ]);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the website's pages that name the year, the ones naming it most first", async () => {
+    const news = {
+      ...page("https://obec.cz/aktuality", "Aktuality"),
+      yearMentions: { "2023": 12, "2024": 30 },
+    };
+    const firemen = {
+      ...page("https://obec.cz/hasici", "Hasiči"),
+      yearMentions: { "2023": 3 },
+    };
+    const contact = {
+      ...page("https://obec.cz/kontakt", "Kontakt"),
+      yearMentions: { "2026": 1 },
+    };
+    const minutes = page("https://obec.cz/zapisy", "Zápisy");
+    const { deps } = finder([firemen, contact, news, minutes], {
+      "https://obec.cz/zapisy": [
+        doc("https://obec.cz/f/zapis-2023.pdf", "Zápis 2023"),
+        doc("https://obec.cz/f/mapa-2023.pdf", "Příloha 2023"),
+      ],
+    });
+    const { documents } = await findYearDocuments(deps, "m1", 2023);
+    // Minutes first, then the pages, then what says little.
+    expect(documents).toEqual([
+      { url: "https://obec.cz/f/zapis-2023.pdf", label: "Zápis 2023" },
+      { url: "https://obec.cz/aktuality", label: "Aktuality", page: true },
+      { url: "https://obec.cz/hasici", label: "Hasiči", page: true },
+      { url: "https://obec.cz/f/mapa-2023.pdf", label: "Příloha 2023" },
     ]);
   });
 
@@ -303,7 +363,7 @@ describe("hashWebsiteDocument", () => {
     }));
     expect(
       await hashWebsiteDocument(
-        { crawlerService: { fetchFile } },
+        { crawlerService: { fetchFile, fetchPage: noPage } },
         "https://obec.cz/f/zapis-3.pdf",
       ),
     ).toBe(sha256("%PDF"));
@@ -313,9 +373,106 @@ describe("hashWebsiteDocument", () => {
   it("says nothing when the document cannot be downloaded", async () => {
     expect(
       await hashWebsiteDocument(
-        { crawlerService: { fetchFile: async () => null } },
+        { crawlerService: { fetchFile: async () => null, fetchPage: noPage } },
         "https://obec.cz/f/zapis-3.pdf",
       ),
     ).toBeNull();
+  });
+
+  const article = (text: string) =>
+    `<html><head><title>Aktuality</title></head><body><nav>Menu 2021</nav><main><p>${text}</p></main></body></html>`;
+
+  function pageReader(html: string | null) {
+    const createMany = vi.fn(async () => []);
+    const processDocument = vi.fn(async () => ({
+      items: [{ title: "Dětský den", content: "…", metadata: { year: 2023 } }],
+      documentType: "",
+    }));
+    const fetchPage = vi.fn(async () =>
+      html === null
+        ? null
+        : {
+            html,
+            contentHash: "raw",
+            title: "Aktuality",
+            links: [],
+            documents: [],
+            httpStatus: 200,
+          },
+    );
+    return {
+      createMany,
+      processDocument,
+      deps: {
+        crawlerService: { fetchPage, fetchFile: vi.fn() },
+        documentExtractorService: {},
+        documentProcessorService: { processDocument },
+        knowledgeItemRepository: { createMany },
+      } as unknown as Parameters<typeof readWebsiteDocument>[0],
+    };
+  }
+
+  const input = {
+    municipalityId: "m1",
+    userId: "u1",
+    url: "https://obec.cz/aktuality",
+    label: "Aktuality",
+    year: 2023,
+    page: true,
+  };
+
+  it("reads a page of the website for the year, without its menu", async () => {
+    const text = `Dne 3. 6. 2023 se konal dětský den. ${"Přišlo mnoho dětí. ".repeat(20)}`;
+    const { deps, processDocument, createMany } = pageReader(article(text));
+
+    const result = await readWebsiteDocument(deps, input);
+
+    expect(result).toEqual({
+      ok: true,
+      items: 1,
+      hash: createHash("sha256").update(text.trim()).digest("hex"),
+    });
+    expect(processDocument).toHaveBeenCalledWith(
+      expect.anything(),
+      text.trim(),
+      "Aktuality",
+      "m1",
+      "",
+      "u1",
+      { year: 2023 },
+    );
+    expect(createMany).toHaveBeenCalledWith([
+      expect.objectContaining({
+        sourceType: "crawl",
+        sourceUrl: "https://obec.cz/aktuality",
+        metadata: { year: 2023, fileName: "Aktuality" },
+      }),
+    ]);
+  });
+
+  it("does not ask the model about a page with next to no text", async () => {
+    const { deps, processDocument } = pageReader(article("Připravujeme."));
+    expect(await readWebsiteDocument(deps, input)).toMatchObject({
+      ok: true,
+      items: 0,
+    });
+    expect(processDocument).not.toHaveBeenCalled();
+  });
+
+  it("says when the page cannot be read", async () => {
+    const { deps } = pageReader(null);
+    expect(await readWebsiteDocument(deps, input)).toEqual({
+      ok: false,
+      error: "Stránku se nepodařilo přečíst.",
+    });
+  });
+
+  it("hashes a page by its text, not its code", async () => {
+    const one = pageReader(article("Text stránky.") + "<!-- token 1 -->");
+    const two = pageReader(article("Text stránky.") + "<!-- token 2 -->");
+    const hash = (r: ReturnType<typeof pageReader>) =>
+      hashWebsiteDocument(r.deps, input.url, { page: true });
+    expect(await hash(one)).toBe(await hash(two));
+    expect(await hash(one)).not.toBeNull();
   });
 });

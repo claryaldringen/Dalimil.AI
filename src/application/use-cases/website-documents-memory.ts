@@ -204,12 +204,14 @@ type RecheckOutcome =
  * checked. `left` is how many due documents this call did not get to.
  */
 export async function recheckDocuments(
-  deps: { crawlerService: Pick<CrawlerService, "fetchFile"> },
+  deps: { crawlerService: Pick<CrawlerService, "fetchFile" | "fetchPage"> },
   remembered: ReadDocument[],
   options: {
     now: Date;
     /** Labels of the documents listed on the website now, by address. */
     listed: ReadonlyMap<string, string>;
+    /** Which of them are pages of the website, not files. */
+    pages?: ReadonlySet<string>;
     busy: (url: string) => boolean;
     report: (item: ActivityItem) => void;
     abortSignal?: AbortSignal;
@@ -233,7 +235,9 @@ export async function recheckDocuments(
       // One row per document once it is checked: a changed one shows up
       // when it is read again.
       const row = { label: options.listed.get(d.url) ?? d.url, href: d.url };
-      const hash = await hashWebsiteDocument(deps, d.url);
+      const hash = await hashWebsiteDocument(deps, d.url, {
+        page: options.pages?.has(d.url),
+      });
       if (!hash) {
         options.report({
           ...row,

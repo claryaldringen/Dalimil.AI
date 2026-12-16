@@ -11,6 +11,9 @@ import type { ExtractedItem } from "@/domain/services/content-extractor-service"
 import type { KnowledgeItem } from "@/domain/entities";
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import { isCouncilPage } from "@/infrastructure/scraping/council-page-detector";
+import { pageText } from "@/lib/page-text";
+import { yearMentions } from "@/lib/year-mentions";
+import { createFrontier } from "./crawl-frontier";
 
 interface ExecuteCrawlDeps {
   crawlJobRepository: CrawlJobRepository;
@@ -74,17 +77,15 @@ export async function executeCrawl(
     }
 
     const visited = new Set<string>();
-    const queue: { url: string; depth: number }[] = [
-      { url: baseUrl, depth: 0 },
-    ];
+    const frontier = createFrontier(baseUrl);
     const allExtracted: ExtractedItem[] = [];
     const councilItems: Omit<
       KnowledgeItem,
       "id" | "createdAt" | "updatedAt"
     >[] = [];
 
-    while (queue.length > 0 && visited.size < job.maxPages) {
-      const { url, depth } = queue.shift()!;
+    while (frontier.size > 0 && visited.size < job.maxPages) {
+      const { url, depth } = frontier.next()!;
 
       if (visited.has(url)) continue;
       visited.add(url);
@@ -102,6 +103,7 @@ export async function executeCrawl(
           httpStatus: null,
           contentChanged: false,
           errorMessage: "Failed to fetch",
+          yearMentions: null,
         });
         await deps.crawlJobRepository.update(crawlJobId, {
           pagesCrawled: visited.size,
@@ -131,6 +133,9 @@ export async function executeCrawl(
         httpStatus: result.httpStatus,
         contentChanged,
         errorMessage: null,
+        yearMentions: yearMentions(
+          `${url} ${result.title ?? ""} ${pageText(result.html).text}`,
+        ),
       });
 
       // Extract items only from changed pages
@@ -202,14 +207,12 @@ export async function executeCrawl(
       // Enqueue child links
       if (depth < job.maxDepth) {
         const newLinks = result.links.filter((link) => !visited.has(link));
-        for (const link of newLinks) {
-          queue.push({ url: link, depth: depth + 1 });
-        }
+        for (const link of newLinks) frontier.add(link, depth + 1);
       }
 
       await deps.crawlJobRepository.update(crawlJobId, {
         pagesCrawled: visited.size,
-        pagesDiscovered: visited.size + queue.length,
+        pagesDiscovered: visited.size + frontier.size,
         itemsExtracted: allExtracted.length,
       });
 

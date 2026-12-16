@@ -21,6 +21,8 @@ const entry = (n: number, extra: Partial<ReadDocument> = {}) => ({
   ...extra,
 });
 
+const noPage = async () => null;
+
 describe("parseMemory", () => {
   it("counts a bare address as read for the year asked about, never checked", () => {
     expect(parseMemory({ read: [url(1)] }, 2025)).toEqual({
@@ -166,7 +168,7 @@ describe("recheckDocuments", () => {
     const gone = entry(101);
 
     const result = await recheckDocuments(
-      { crawlerService: { fetchFile } },
+      { crawlerService: { fetchFile, fetchPage: noPage } },
       [...due, fresh, gone],
       {
         now: NOW,
@@ -191,7 +193,7 @@ describe("recheckDocuments", () => {
   it("checks a document it cannot download again only the next day", async () => {
     const report = vi.fn();
     const result = await recheckDocuments(
-      { crawlerService: { fetchFile: async () => null } },
+      { crawlerService: { fetchFile: async () => null, fetchPage: noPage } },
       [entry(1)],
       { now: NOW, listed: listed(1), busy: () => false, report },
     );
@@ -209,7 +211,7 @@ describe("recheckDocuments", () => {
     // A bare address: read, never checked.
     const [legacy] = parseMemory({ read: [url(1)] }, 2024).read;
     const result = await recheckDocuments(
-      { crawlerService: { fetchFile: async () => null } },
+      { crawlerService: { fetchFile: async () => null, fetchPage: noPage } },
       [legacy],
       { now: NOW, listed: listed(1), busy: () => false, report: () => {} },
     );
@@ -228,7 +230,7 @@ describe("recheckDocuments", () => {
       checkedAt: NOW.toISOString(),
     });
     const result = await recheckDocuments(
-      { crawlerService: { fetchFile } },
+      { crawlerService: { fetchFile, fetchPage: noPage } },
       [failed, today],
       { now: NOW, listed: listed(1, 2), busy: () => false, report: () => {} },
     );
@@ -239,7 +241,7 @@ describe("recheckDocuments", () => {
   it("never checks a document of a type it cannot read", async () => {
     const fetchFile = vi.fn();
     const result = await recheckDocuments(
-      { crawlerService: { fetchFile } },
+      { crawlerService: { fetchFile, fetchPage: noPage } },
       [entry(1, { hash: null, unsupported: true })],
       { now: NOW, listed: listed(1), busy: () => false, report: () => {} },
     );
@@ -252,7 +254,7 @@ describe("recheckDocuments", () => {
     const aborted = new AbortController();
     aborted.abort();
     const result = await recheckDocuments(
-      { crawlerService: { fetchFile } },
+      { crawlerService: { fetchFile, fetchPage: noPage } },
       [entry(1), entry(2)],
       {
         now: NOW,

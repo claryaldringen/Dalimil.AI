@@ -3,6 +3,8 @@ export interface WebsiteDocumentLink {
   url: string;
   /** The link's text, or the file name when the link has none. */
   label: string;
+  /** A page of the website itself, read like a document. */
+  page?: true;
 }
 
 export interface CrawlPageResult {

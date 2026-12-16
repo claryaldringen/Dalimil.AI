@@ -157,6 +157,7 @@ async function main() {
           url: d.url,
           label: d.label,
           year,
+          page: d.page,
         });
         return {
           label: d.label,

@@ -9,17 +9,25 @@ import type {
 import type { DocumentExtractorService } from "@/domain/services/document-extractor-service";
 import type { DocumentProcessorService } from "@/domain/services/document-processor-service";
 import { HELPER_MODEL_ID } from "@/lib/constants";
+import { isBlockedPage, pageText } from "@/lib/page-text";
 import { normalize } from "@/lib/text-passages";
 
 /**
- * Documents of a chronicle year on the municipality's website: council
- * minutes, the budget and its final account, newsletters. The crawl reads
- * only pages; these are found on the pages that list documents and read
- * like attached files.
+ * What the municipality's website says about a chronicle year: its documents
+ * (council minutes, the budget and its final account, newsletters), found on
+ * the pages that list documents, and its own pages that name the year (news,
+ * events, the fire brigade's reports). Both are read like attached files, by
+ * the helper model, for the year.
  */
 
 /** Most pages searched for documents. */
 export const MAX_LISTING_PAGES = 15;
+/** Most pages of the website read for a year. */
+export const MAX_YEAR_PAGES = 40;
+/** A page with less text than this has nothing to read. */
+const MIN_PAGE_TEXT = 200;
+/** A document worth this much is read before the website's pages. */
+const BEFORE_PAGES = 2;
 
 /** Words (normalized) of pages that list documents. */
 const LISTING_WORDS = [
@@ -118,29 +126,38 @@ export async function findYearDocuments(
   const yearText = String(year);
   // One page often has several addresses ("…/zapis.html?kshow=1726").
   const seen = new Set<string>();
-  const pages = (await deps.crawledPageRepository.findByCrawlJob(job.id))
+  const crawled = (await deps.crawledPageRepository.findByCrawlJob(job.id))
     .filter((p) => p.httpStatus !== null && p.httpStatus < 400)
     .filter((p) => {
       const key = `${new URL(p.url).pathname}|${p.title ?? ""}`;
-      if (seen.has(key)) return false;
+      if (seen.has(key) || (p.contentHash && seen.has(p.contentHash))) {
+        return false;
+      }
       seen.add(key);
+      if (p.contentHash) seen.add(p.contentHash);
       return true;
-    })
+    });
+  const pages = crawled
     .map((p) => {
       const text = normalize(`${safeDecode(p.url)} ${p.title ?? ""}`);
-      const words = countWords(text, LISTING_WORDS);
+      const years = yearsIn(text);
       return {
         url: p.url,
         depth: p.depth,
-        words,
-        ofYear: text.includes(yearText),
+        words: countWords(text, LISTING_WORDS),
+        ofYear: years.includes(yearText),
+        // A notice or a budget of another year lists that year's documents.
+        ofAnotherYear: years.length > 0 && !years.includes(yearText),
       };
     })
-    .filter((p) => p.words > 0)
+    .filter((p) => p.words > 0 && !p.ofAnotherYear)
+    // The year's own pages first, then the website's sections (near its
+    // home page) before single notices deep in it.
     .sort(
       (a, b) =>
-        b.words + (b.ofYear ? 2 : 0) - (a.words + (a.ofYear ? 2 : 0)) ||
-        a.depth - b.depth,
+        Number(b.ofYear) - Number(a.ofYear) ||
+        a.depth - b.depth ||
+        b.words - a.words,
     )
     .slice(0, MAX_LISTING_PAGES);
 
@@ -160,9 +177,24 @@ export async function findYearDocuments(
     }
   }
 
-  const documents = [...found.values()]
-    .sort((a, b) => b.score - a.score)
-    .map(({ url, label }) => ({ url, label }));
+  const sorted = [...found.values()].sort((a, b) => b.score - a.score);
+  const link = ({ url, label }: WebsiteDocumentLink) => ({ url, label });
+  // The pages that name the year most are its news and reports.
+  const yearPages = crawled
+    .map((p) => ({ page: p, mentions: p.yearMentions?.[yearText] ?? 0 }))
+    .filter((p) => p.mentions > 0)
+    .sort((a, b) => b.mentions - a.mentions || a.page.depth - b.page.depth)
+    .slice(0, MAX_YEAR_PAGES)
+    .map(({ page }) => ({
+      url: page.url,
+      label: page.title ?? page.url,
+      page: true as const,
+    }));
+  const documents = [
+    ...sorted.filter((d) => d.score >= BEFORE_PAGES).map(link),
+    ...yearPages,
+    ...sorted.filter((d) => d.score < BEFORE_PAGES).map(link),
+  ];
   return { read: true, documents };
 }
 
@@ -172,31 +204,87 @@ function documentHash(buffer: Buffer): string {
 }
 
 /**
- * Downloads a document only to tell whether it changed since it was read:
- * its hash, or null when it cannot be downloaded.
+ * A page's text without its menus, and its hash: of the text, as the
+ * page's code can differ with every download.
+ */
+async function readPage(
+  deps: { crawlerService: Pick<CrawlerService, "fetchPage"> },
+  url: string,
+): Promise<{ text: string; hash: string } | null> {
+  const page = await deps.crawlerService.fetchPage(
+    url,
+    new URL(url).origin + "/",
+  );
+  if (!page || page.httpStatus >= 400) return null;
+  const { text } = pageText(page.html);
+  if (isBlockedPage(text)) return null;
+  return { text, hash: createHash("sha256").update(text).digest("hex") };
+}
+
+/**
+ * Downloads a document (or a page of the website) only to tell whether it
+ * changed since it was read: its hash, or null when it cannot be downloaded.
  */
 export async function hashWebsiteDocument(
-  deps: { crawlerService: Pick<CrawlerService, "fetchFile"> },
+  deps: { crawlerService: Pick<CrawlerService, "fetchFile" | "fetchPage"> },
   url: string,
+  options: { page?: boolean } = {},
 ): Promise<string | null> {
+  if (options.page) return (await readPage(deps, url))?.hash ?? null;
   const file = await deps.crawlerService.fetchFile(url);
   return file ? documentHash(file.buffer) : null;
 }
 
+type ReadDeps = {
+  documentProcessorService: DocumentProcessorService;
+  knowledgeItemRepository: Pick<KnowledgeItemRepository, "createMany">;
+};
+
+/** Saves what a text says about the year as the website's extracts. */
+async function saveExtracts(
+  deps: ReadDeps,
+  input: {
+    municipalityId: string;
+    userId: string;
+    url: string;
+    label: string;
+    year: number;
+  },
+  text: string,
+): Promise<number> {
+  const { items } = await deps.documentProcessorService.processDocument(
+    HELPER_MODEL_ID,
+    text,
+    input.label,
+    input.municipalityId,
+    "",
+    input.userId,
+    { year: input.year },
+  );
+  await deps.knowledgeItemRepository.createMany(
+    items.map((item) => ({
+      ...item,
+      sourceType: "crawl" as const,
+      sourceId: null,
+      sourceUrl: input.url,
+      metadata: { ...item.metadata, fileName: input.label },
+    })),
+  );
+  return items.length;
+}
+
 /**
- * Downloads one document and saves what it says as the municipality
- * website's extracts, with the document's address as their source; returns
- * the hash of the document it read.
+ * Downloads one document (or page of the website) and saves what it says as
+ * the municipality website's extracts, with its address as their source;
+ * returns the hash of what it read.
  */
 export async function readWebsiteDocument(
-  deps: {
-    crawlerService: Pick<CrawlerService, "fetchFile">;
+  deps: ReadDeps & {
+    crawlerService: Pick<CrawlerService, "fetchFile" | "fetchPage">;
     documentExtractorService: Pick<
       DocumentExtractorService,
       "extractText" | "supportsMimeType"
     >;
-    documentProcessorService: DocumentProcessorService;
-    knowledgeItemRepository: Pick<KnowledgeItemRepository, "createMany">;
   },
   input: {
     municipalityId: string;
@@ -205,11 +293,31 @@ export async function readWebsiteDocument(
     label: string;
     /** The chronicle year the document is read for. */
     year: number;
+    /** A page of the website, not a file. */
+    page?: boolean;
   },
 ): Promise<
   | { ok: true; items: number; hash: string }
   | { ok: false; error: string; unsupported?: true }
 > {
+  if (input.page) {
+    const page = await readPage(deps, input.url);
+    if (!page) return { ok: false, error: "Stránku se nepodařilo přečíst." };
+    if (page.text.length < MIN_PAGE_TEXT) {
+      return { ok: true, items: 0, hash: page.hash };
+    }
+    try {
+      const items = await saveExtracts(deps, input, page.text);
+      return { ok: true, items, hash: page.hash };
+    } catch (e) {
+      console.error(
+        `[website-documents] Reading ${input.url} failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return { ok: false, error: "Stránku se nepodařilo přečíst." };
+    }
+  }
+
   const file = await deps.crawlerService.fetchFile(input.url);
   if (!file) return { ok: false, error: "Dokument se nepodařilo stáhnout." };
   const hash = documentHash(file.buffer);
@@ -235,25 +343,8 @@ export async function readWebsiteDocument(
     );
     if (!text.trim()) return { ok: true, items: 0, hash };
 
-    const { items } = await deps.documentProcessorService.processDocument(
-      HELPER_MODEL_ID,
-      text,
-      input.label,
-      input.municipalityId,
-      "",
-      input.userId,
-      { year: input.year },
-    );
-    await deps.knowledgeItemRepository.createMany(
-      items.map((item) => ({
-        ...item,
-        sourceType: "crawl" as const,
-        sourceId: null,
-        sourceUrl: input.url,
-        metadata: { ...item.metadata, fileName: input.label },
-      })),
-    );
-    return { ok: true, items: items.length, hash };
+    const items = await saveExtracts(deps, input, text);
+    return { ok: true, items, hash };
   } catch (e) {
     console.error(
       `[website-documents] Reading ${input.url} failed:`,

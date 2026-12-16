@@ -54,7 +54,7 @@ export function createReadWebsiteDocumentsTool(
 ) {
   const c = ctx.container;
   return tool({
-    description: `Reads this year's documents on the municipality's website – council minutes and resolutions, the budget and its final account, newsletters – so the writer has them. Call it after readWebsite. Reads up to ${MAX_DOCUMENTS_PER_CALL} documents per call and says how many are left – call it again until none are left; takes a few minutes.`,
+    description: `Reads what the municipality's website says about this year – its documents (council minutes and resolutions, the budget and its final account, newsletters) and its pages that name the year (news, events, clubs) – so the writer has it. Call it after readWebsite. Reads up to ${MAX_DOCUMENTS_PER_CALL} documents per call and says how many are left – call it again until none are left; takes a few minutes.`,
     inputSchema: z.object({}),
     execute: async (_input, { toolCallId, abortSignal }) => {
       const { read, documents } = await findYearDocuments(
@@ -80,13 +80,18 @@ export function createReadWebsiteDocumentsTool(
       ).filter((item) => item.sourceUrl && isMaterialOfYear(item, ctx.year));
       const known = new Set([
         ...remembered.map((d) => d.url),
-        // Documents read before they were remembered: by their extracts.
-        ...yearItems.map((item) => item.sourceUrl),
+        // Documents read before they were remembered: by their extracts
+        // (a reading carries its year; the crawl's own extracts of a page
+        // do not, and do not make the page read).
+        ...yearItems
+          .filter((item) => typeof item.metadata?.year === "number")
+          .map((item) => item.sourceUrl),
       ]);
       const unread = documents.filter((d) => !known.has(d.url));
       const busy = (url: string) =>
         reading.has(readingKey(ctx.municipalityId, ctx.year, url));
       const listed = new Map(documents.map((d) => [d.url, d.label]));
+      const pages = new Set(documents.filter((d) => d.page).map((d) => d.url));
       const activity = createActivityReporter(ctx.writer, toolCallId);
 
       // The year was left with nothing to check less than a day ago.
@@ -94,6 +99,7 @@ export function createReadWebsiteDocumentsTool(
         ? await recheckDocuments(c, remembered, {
             now,
             listed,
+            pages,
             busy,
             report: activity.report,
             abortSignal,
@@ -108,8 +114,15 @@ export function createReadWebsiteDocumentsTool(
           label: listed.get(d.url) ?? d.url,
           again: true,
           hash: d.hash,
+          page: pages.has(d.url),
         })),
-        ...unread.map((d) => ({ ...d, again: false, hash: null })),
+        ...unread.map((d) => ({
+          url: d.url,
+          label: d.label,
+          again: false,
+          hash: null,
+          page: pages.has(d.url),
+        })),
       ].filter((d) => !busy(d.url));
       const batch = abortSignal?.aborted
         ? []
@@ -132,6 +145,7 @@ export function createReadWebsiteDocumentsTool(
               url: d.url,
               label: d.label,
               year: ctx.year,
+              page: d.page,
             });
             // The new extracts replace the year's old ones, once they are
             // saved, whatever the document was remembered with; its
