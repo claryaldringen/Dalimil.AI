@@ -40,6 +40,58 @@ describe("normalizeChapter", () => {
     expect(normalizeChapter("# Úvod\n\n## Volby\n", "Úvod")).toBeNull();
     expect(normalizeChapter("  ", "Úvod")).toBeNull();
   });
+
+  it("leaves out a subchapter with nothing under it, heading and all", () => {
+    const output = [
+      "# Úvod",
+      "",
+      "Rok byl klidný.",
+      "",
+      "## Hlavní události v kraji",
+      "",
+      "## Volby",
+      "",
+      "Volilo 95 lidí.",
+      "",
+      "## Různé",
+    ].join("\n");
+    expect(normalizeChapter(output, "Úvod")).toBe(
+      [
+        "# Úvod",
+        "",
+        "Rok byl klidný.",
+        "",
+        "## Volby",
+        "",
+        "Volilo 95 lidí.",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps a subchapter whose text is under deeper headings", () => {
+    const output = [
+      "# Veřejný život",
+      "",
+      "## Spolky",
+      "",
+      "### Hasiči",
+      "",
+      "Hasiči vyjeli třikrát.",
+      "",
+      "### Myslivci",
+    ].join("\n");
+    expect(normalizeChapter(output, "Veřejný život")).toBe(
+      [
+        "# Veřejný život",
+        "",
+        "## Spolky",
+        "",
+        "### Hasiči",
+        "",
+        "Hasiči vyjeli třikrát.",
+      ].join("\n"),
+    );
+  });
 });
 
 describe("liveChapter", () => {

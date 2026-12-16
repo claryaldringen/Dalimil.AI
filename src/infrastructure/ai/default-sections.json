@@ -19,7 +19,7 @@
       {
         "id": "uvod-svet",
         "name": "Hlavní světové události",
-        "description": "Stručně nejvýznamnější světové události roku, zvlášť ty, které se dotkly života v obci.",
+        "description": "Nejvýš pět světových událostí roku, každá jednou větou; přednost mají ty, které se dotkly života v obci. Žádná tabulka ani výčet po měsících.",
         "keyTerms": [],
         "renderAs": "month-list",
         "groupBy": "month",
@@ -38,7 +38,7 @@
       {
         "id": "uvod-cr",
         "name": "Hlavní události v České republice",
-        "description": "Stručně nejvýznamnější celostátní události roku, které se dotkly života v obci, a jak na ně obyvatelé reagovali.",
+        "description": "Nejvýš pět celostátních událostí roku, každá jednou větou; přednost mají ty, které se dotkly života v obci.",
         "keyTerms": [],
         "renderAs": "month-list",
         "groupBy": "month",
@@ -61,7 +61,7 @@
       {
         "id": "uvod-kraj",
         "name": "Hlavní události v kraji",
-        "description": "Přehled krajských událostí relevantních pro obec.",
+        "description": "Události v kraji a okolí, které se dotkly obce. Bez podkladů se vynechá.",
         "keyTerms": [],
         "renderAs": "month-list",
         "groupBy": "month",
@@ -80,7 +80,7 @@
       {
         "id": "uvod-volby",
         "name": "Volby",
-        "description": "Přehled voleb konaných v daném roce, volební účast a výsledky na úrovni obce.",
+        "description": "Volby konané v daném roce: účast a výsledky v obci (kolik lidí přišlo, kdo v obci vyhrál a s jakým ziskem), celostátní výsledek jen jednou větou pro srovnání.",
         "keyTerms": [],
         "renderAs": "elections",
         "itemRules": [
@@ -100,7 +100,7 @@
   {
     "id": "obecni-zalezitosti",
     "name": "Obecní záležitosti",
-    "description": "Správa obce — zastupitelstvo, úřad a zápisy ze zasedání.",
+    "description": "Správa obce — kdo obec vedl a co zastupitelstvo během roku rozhodlo.",
     "keyTerms": [],
     "itemRules": [
       {
@@ -125,7 +125,7 @@
       {
         "id": "zastupitelstvo",
         "name": "Zastupitelstvo obce",
-        "description": "Jmenný seznam členů zastupitelstva s funkcemi, složení výborů.",
+        "description": "Kdo obec vedl: starosta, místostarosta, zastupitelé a výbory; změny během roku.",
         "keyTerms": [],
         "itemRules": [
           {
@@ -138,7 +138,7 @@
       {
         "id": "obecni-urad",
         "name": "Obecní úřad",
-        "description": "Sídlo úřadu, úřední hodiny, zaměstnanci.",
+        "description": "Změny na úřadě během roku (zaměstnanci, úřední hodiny, sídlo). Co se nezměnilo, se neopakuje.",
         "keyTerms": [],
         "itemRules": [
           {
@@ -151,7 +151,7 @@
       {
         "id": "cinnost-zastupitelstva",
         "name": "Činnost obecního zastupitelstva",
-        "description": "Detailní zápisy ze zasedání po měsících s datem, programem jednání a přehledem přítomných.",
+        "description": "Kdy zastupitelstvo zasedalo a co důležitého během roku rozhodlo, vyprávěno souvisle po tématech: investice, rozpočet, vyhlášky a poplatky, podpora spolků. Ne zápis bod po bodu – bez programu jednání, přítomných, ověřovatelů, poměrů hlasování, čísel usnesení a parcel. Běžné úřední úkony (věcná břemena, drobné prodeje pozemků, smlouvy) nejvýš jednou souhrnnou větou.",
         "keyTerms": [],
         "groupBy": "month",
         "itemRules": [
@@ -167,7 +167,7 @@
   {
     "id": "hospodareni",
     "name": "Hospodaření obce",
-    "description": "Tabulky příjmů a výdajů rozpočtu, obecní majetek.",
+    "description": "Jak obec hospodařila: schválený rozpočet, skutečné příjmy, výdaje a výsledek roku, na co šlo nejvíc peněz, dotace a dary spolkům, změny obecního majetku. Několik odstavců a nejvýš jedna tabulka s největšími položkami; ne opis výkazu.",
     "keyTerms": [],
     "itemRules": [
       {
@@ -253,7 +253,7 @@
   {
     "id": "verejny-zivot",
     "name": "Veřejný život v obci",
-    "description": "Chronologický přehled společenských a kulturních akcí po měsících. Brigády, festivaly, sportovní události.",
+    "description": "Co se v obci během roku dělo, v pořadí podle data: společenské, kulturní a sportovní akce, slavnosti, brigády, činnost spolků (hasiči, sportovci, myslivci, knihovna) a jejich úspěchy. U každé akce co to bylo, kdy, kdo ji pořádal a jak dopadla. Jádro kroniky – tady se nešetří místem.",
     "keyTerms": [],
     "groupBy": "month",
     "itemRules": [
@@ -321,7 +321,7 @@
   {
     "id": "pocasi",
     "name": "Počasí",
-    "description": "Výkyvy a mimořádné jevy počasí – vedra, mrazy, bouře, povodně, sucho, sníh – a co způsobily v obci; k tomu krátké shrnutí roku (teploty, srážky).",
+    "description": "Jaký byl rok slovy, po ročních obdobích: výkyvy a mimořádné jevy – vedra, mrazy, bouře, povodně, sucho, sníh – a co způsobily v obci; k tomu krátké shrnutí roku (teploty, srážky). Nejvýš jedna malá tabulka.",
     "keyTerms": [],
     "groupBy": "month",
     "itemRules": [
@@ -351,7 +351,7 @@
   {
     "id": "ruzne",
     "name": "Různé",
-    "description": "Události mimo ostatní sekce — mimořádné příhody, incidenty, zajímavosti.",
+    "description": "Události mimo ostatní kapitoly — mimořádné příhody, incidenty, zajímavosti. Nic, co patří do jiné kapitoly, a žádná úřední agenda.",
     "keyTerms": [],
     "itemRules": [
       {

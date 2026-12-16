@@ -104,10 +104,15 @@ describe("describeTemplate", () => {
     const national = chapters[0].children.find((c) =>
       c.name.includes("České republice"),
     )!;
-    expect(national.description).toMatch(/stručně/i);
+    expect(national.description).toMatch(/nejvýš pět/i);
     expect(national.description).toMatch(/obc/);
     const weather = chapters.find((c) => c.name === "Počasí")!;
     expect(weather.description).toMatch(/výkyvy|mimořádn/i);
+    // The council's work is told, not copied from its minutes.
+    const council = chapters
+      .flatMap((c) => c.children)
+      .find((c) => c.name === "Činnost obecního zastupitelstva")!;
+    expect(council.description).toMatch(/ne zápis bod po bodu/i);
   });
 
   it("treats a plain-text style profile as having no chapters", () => {

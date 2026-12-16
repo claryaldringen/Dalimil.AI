@@ -45,11 +45,38 @@ export function normalizeChapter(
   );
   const hasText = body.some((line) => line.trim() && !HEADING.test(line));
   if (!hasText) return null;
+  return [`# ${heading}`, "", ...trimmed(withoutEmptySections(body))].join(
+    "\n",
+  );
+}
+
+/**
+ * Without the headings that have nothing under them: a subchapter the
+ * materials say nothing about is left out, heading and all. A heading
+ * followed by a deeper heading with text stays.
+ */
+function withoutEmptySections(lines: string[]): string[] {
+  const result = [...lines];
+  for (let i = result.length - 1; i >= 0; i--) {
+    const level = HEADING.exec(result[i])?.[1].length;
+    if (!level) continue;
+    const next = result.slice(i + 1).find((line) => line.trim());
+    const nextLevel = next ? HEADING.exec(next)?.[1].length : 0;
+    if (next === undefined || (nextLevel && nextLevel <= level)) {
+      // With the blank line after it, so none is doubled.
+      const blankAfter = i + 1 < result.length && !result[i + 1].trim();
+      result.splice(i, blankAfter ? 2 : 1);
+    }
+  }
+  return result;
+}
+
+function trimmed(body: string[]): string[] {
   let start = 0;
   let end = body.length;
   while (start < end && !body[start].trim()) start++;
   while (end > start && !body[end - 1].trim()) end--;
-  return [`# ${heading}`, "", ...body.slice(start, end)].join("\n");
+  return body.slice(start, end);
 }
 
 /**
