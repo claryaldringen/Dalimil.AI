@@ -424,6 +424,16 @@ describe("writeChronicle sources", () => {
     expect(r.materialsNote).toMatch(/20 of 20 website extracts were shortened/);
   });
 
+  it("gives the website what the user's materials leave free", async () => {
+    // Nothing from the user: the website is not held to a third.
+    const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, pages(30));
+    const r = await writeChronicle(deps, input(), noop);
+    const { website } = blocks(calls[0]);
+    expect(website.length).toBeGreaterThan(150_000);
+    expect(website.length).toBeLessThanOrEqual(MATERIALS_BUDGET_CHARS);
+    expect(r.materialsNote).toBeNull();
+  });
+
   it("gives the user's materials what a small website leaves", async () => {
     const { deps, calls } = setup("# A\n", { A: "# A\n\nx" }, [
       ...uploads(60),

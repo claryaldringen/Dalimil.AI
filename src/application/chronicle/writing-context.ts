@@ -125,16 +125,22 @@ export async function loadWritingContext(
     municipalityId,
   );
 
-  // The website fits into at most a third (80 000 of 240 000); what the user
-  // gave gets everything the website leaves, all of it without a website, and
-  // never less than two thirds, even when the website's shortest items
-  // overflow its third. The notes come on top.
+  // The website fits into a third (80 000 of 240 000) or into whatever the
+  // user's materials leave when that is more – with nothing from the user it
+  // gets the whole budget. What the user gave gets everything the website
+  // leaves, all of it without a website, and never less than two thirds,
+  // even when the website's shortest items overflow its share. The notes
+  // come on top.
   const budget = deps.budgetChars ?? MATERIALS_BUDGET_CHARS;
   const [materialItems, websiteItems] = await Promise.all([
     loadYearMaterials(deps, municipalityId, entry.year),
     loadYearWebsite(deps, municipalityId, entry.year),
   ]);
-  const websiteCap = Math.round(budget / 3);
+  const materialsWhole = materialsForModel(
+    materialItems,
+    Number.POSITIVE_INFINITY,
+  ).text.length;
+  const websiteCap = Math.max(Math.round(budget / 3), budget - materialsWhole);
   const website = materialsForModel(
     websiteItems,
     websiteCap,
