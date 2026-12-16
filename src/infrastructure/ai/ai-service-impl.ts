@@ -5,17 +5,21 @@ import { buildSectionDraftPrompt } from "./prompts/chronicle-draft";
 import {
   buildChapterMessages,
   buildPlanMessages,
+  buildReadChronicleMessages,
   buildReviewMessages,
   chapterReviewSchema,
+  chronicleReadSchema,
   chroniclePlanSchema,
 } from "./prompts/chronicle-writer";
 import type {
   AiService,
   ChapterReview,
+  ChronicleRead,
   ChroniclePlan,
   GenerateSectionInput,
   GenerateDraftResult,
   PlanChronicleInput,
+  ReadChronicleInput,
   ReviewChapterInput,
   WriteChapterInput,
 } from "@/domain/services/ai-service";
@@ -173,5 +177,20 @@ export class AiServiceImpl implements AiService {
       abortSignal,
     });
     return parseJsonAnswer(text, chapterReviewSchema);
+  }
+
+  async readChronicle(
+    modelId: string,
+    input: ReadChronicleInput,
+    abortSignal?: AbortSignal,
+  ): Promise<ChronicleRead> {
+    const { text } = await generateText({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      model: registry.languageModel(modelId as any),
+      messages: buildReadChronicleMessages(input),
+      maxOutputTokens: JSON_ANSWER_MAX_TOKENS,
+      abortSignal,
+    });
+    return parseJsonAnswer(text, chronicleReadSchema);
   }
 }

@@ -1,4 +1,8 @@
-import type { AiService, ReviewFix } from "@/domain/services/ai-service";
+import type {
+  AiService,
+  ChronicleReadFix,
+  ReviewFix,
+} from "@/domain/services/ai-service";
 import type { ActivityItem } from "@/lib/activity";
 import type { ChronicleEvent } from "@/lib/chronicle-chat";
 import { applyOutline, listChapters } from "@/lib/chronicle-outline";
@@ -12,6 +16,11 @@ import type {
   LoadPublicDataDeps,
   PublicData,
 } from "../public-data/load-public-data";
+import {
+  applyWholeReadFixes,
+  readWholeChronicle,
+  type WholeReadFix,
+} from "./read-whole-chronicle";
 import { applyReviewFixes, reviewChapter } from "./review-chapter";
 import { templateChapters } from "./template";
 import {
@@ -36,6 +45,10 @@ import {
  * (docs/plans/2026-12-10-chapter-review-design.md); its fixes are applied to
  * the chapter as it is then. Saves run one at a time, so a chapter's fixes and
  * the next chapter never overwrite each other.
+ *
+ * When more than one chapter was written, the whole chronicle is read once
+ * more at the end (read-whole-chronicle.ts): what several chapters tell stays
+ * in the one it belongs to. Only the chapters written in this run change.
  */
 
 export interface WriteChronicleInput {
@@ -73,6 +86,12 @@ export interface WriteChronicleResult {
   failedSources: string[];
   /** The reviews of the written chapters, in their order. */
   reviews: ChapterReviewResult[];
+  /**
+   * The read of the whole chronicle after the writing: what it removed or
+   * shortened because another chapter tells it. Null: there was no read (one
+   * chapter, an abort) or it failed.
+   */
+  wholeRead: { fixes: WholeReadFix[] } | null;
 }
 
 function errorMessage(e: unknown): string {
@@ -100,7 +119,10 @@ async function settledOrAborted(
 export async function writeChronicle(
   deps: WritingContextDeps &
     LoadPublicDataDeps & {
-      aiService: Pick<AiService, "streamChapter" | "reviewChapter">;
+      aiService: Pick<
+        AiService,
+        "streamChapter" | "reviewChapter" | "readChronicle"
+      >;
     },
   input: WriteChronicleInput,
   emit: (event: ChronicleEvent) => void,
@@ -114,6 +136,7 @@ export async function writeChronicle(
     materialsNote: null,
     failedSources: [],
     reviews: [],
+    wholeRead: null,
   };
   const finish = (): WriteChronicleResult => {
     result.aborted = input.abortSignal.aborted;
@@ -340,5 +363,33 @@ export async function writeChronicle(
   // abort drops the reviews still running.
   await settledOrAborted(reviews, input.abortSignal);
   result.reviews = reviewResults.filter((r) => r !== undefined);
+
+  if (result.written.length > 1 && !input.abortSignal.aborted) {
+    const saveWholeRead = (fixes: ChronicleReadFix[]) =>
+      locked(async () => {
+        const fresh = await currentText();
+        if (input.abortSignal.aborted) return [];
+        // The user may have edited meanwhile: only fixes still in place.
+        const { text: revised, applied } = applyWholeReadFixes(
+          fresh,
+          fixes,
+          result.written,
+        );
+        if (applied.length > 0) await save(revised, "content-revised");
+        return applied;
+      });
+    const fixes = await readWholeChronicle(deps, {
+      prefix: ctx.prefix,
+      chronicleText: await currentText(),
+      chapters: result.written,
+      instructions: input.instructions,
+      abortSignal: input.abortSignal,
+      report: input.report,
+      save: saveWholeRead,
+    })
+      // Only the abort is thrown: the read is dropped with the writing.
+      .catch(() => null);
+    result.wholeRead = fixes && { fixes };
+  }
   return finish();
 }

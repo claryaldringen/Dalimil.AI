@@ -2,8 +2,10 @@ import type { ModelMessage } from "ai";
 import { z } from "zod";
 import type {
   ChapterReview,
+  ChronicleRead,
   ChroniclePlan,
   PlanChronicleInput,
+  ReadChronicleInput,
   ReviewChapterInput,
   WriteChapterInput,
   WritingPrefix,
@@ -31,6 +33,7 @@ const MAX_MISSING_CHAPTERS = 20;
 const MAX_QUESTIONS_PER_CHAPTER = 5;
 const MAX_FIXES = 7;
 const MAX_QUESTIONS = 3;
+const MAX_WHOLE_READ_FIXES = 20;
 const QUOTE_MAX = 1500;
 const REPLACEMENT_MAX = 3000;
 const TEXT_MAX = 300;
@@ -136,6 +139,34 @@ Give at most ${MAX_FIXES} fixes and ${MAX_QUESTIONS} questions, each reason and 
   return prefixMessages(input, task);
 }
 
+export function buildReadChronicleMessages(
+  input: ReadChronicleInput,
+): ModelMessage[] {
+  const wishes = input.instructions?.trim()
+    ? `\n\nUSER'S WISHES FOR THIS WRITING (never work against them):\n${input.instructions.trim()}`
+    : "";
+  const task = `You are now the editor of this chronicle, not its writer. Its chapters were written one by one, so the same thing may be told in several of them. Read the whole chronicle once, as its reader would.
+
+THE WHOLE CHRONICLE:
+${input.chronicleText.trim()}${wishes}
+
+Find what the chronicle tells more than once: the same event, decision, building work, number or person's deed in two or more chapters. Each belongs in one chapter – the one the guide gives it to – and is told there in full. Everywhere else remove it, or, where the other chapter needs it to make sense, shorten it to a few words. The introduction (Úvod) may name the year's main events, one sentence each. A chapter of leftovers (Různé) keeps only what no other chapter tells. Also fix a sentence that contradicts what another chapter says (a summary that disagrees with the numbers): the materials tell which is right.
+
+Change nothing else: no rewording for style, no new facts, nothing moved to another chapter – the full telling must already be there, so check it loses nothing when the other passage goes. The text around a removed passage must still read well: when a neighbouring sentence leans on it (\"také\", \"rovněž\", \"tamtéž\"), take that sentence into the quote and give it back in the replacement without the word.
+
+You may change only these chapters: ${input.chapters.map((c) => `"${c}"`).join(", ")}.
+
+For each fix give:
+- chapter: the chapter's heading, without "#";
+- quote: an exact passage of that chapter, unique in it – whole sentences or a whole paragraph, never a heading line and never a part of a table;
+- replacement: what stands in its place – "" to remove the passage;
+- reason: short Czech for the user, naming the chapter that tells it (e.g. "Oprava mostu je popsána v kapitole Výstavba.").
+
+Give at most ${MAX_WHOLE_READ_FIXES} fixes, the most repeated first, each reason under ${TEXT_MAX} characters. If nothing repeats, return an empty list. Answer with only the JSON object, no other text:
+{"fixes": [{"chapter": "…", "quote": "…", "replacement": "…", "reason": "…"}]}`;
+  return prefixMessages(input, task);
+}
+
 /**
  * The plan and the review are parsed from the model's text
  * (`parseJsonAnswer`). The schemas set no length or count limits, so one
@@ -200,6 +231,28 @@ export const chapterReviewSchema: z.ZodType<ChapterReview> = z.object({
       upTo(
         MAX_QUESTIONS,
         (q) => q.quote.length <= QUOTE_MAX && short(q.question),
+      ),
+    ),
+});
+
+export const chronicleReadSchema: z.ZodType<ChronicleRead> = z.object({
+  fixes: z
+    .array(
+      z.object({
+        chapter: z.string(),
+        quote: z.string(),
+        replacement: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .transform(
+      upTo(
+        MAX_WHOLE_READ_FIXES,
+        (f) =>
+          short(f.chapter) &&
+          f.quote.length <= QUOTE_MAX &&
+          f.replacement.length <= REPLACEMENT_MAX &&
+          short(f.reason),
       ),
     ),
 });

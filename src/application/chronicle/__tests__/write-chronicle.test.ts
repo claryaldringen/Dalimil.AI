@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 import type {
   ChapterReview,
+  ChronicleRead,
+  ReadChronicleInput,
   ReviewChapterInput,
   WriteChapterInput,
 } from "@/domain/services/ai-service";
@@ -153,6 +155,13 @@ function setup(
           _signal?: AbortSignal,
         ): Promise<ChapterReview> => EMPTY_REVIEW,
       ),
+      readChronicle: vi.fn(
+        async (
+          _modelId: string,
+          _input: ReadChronicleInput,
+          _signal?: AbortSignal,
+        ): Promise<ChronicleRead> => ({ fixes: [] }),
+      ),
     },
   };
   return {
@@ -160,6 +169,7 @@ function setup(
     entry,
     calls,
     reviewChapter: deps.aiService.reviewChapter,
+    readChronicle: deps.aiService.readChronicle,
     streamChapter: deps.aiService.streamChapter,
     update: deps.chronicleEntryRepository.update,
     publicData,
@@ -773,5 +783,95 @@ describe("writeChronicle review", () => {
       { chapter: "A", reviewed: false, fixes: [], questions: [] },
     ]);
     expect(events.at(-1)).toEqual({ kind: "generation-finished", ok: true });
+  });
+
+  describe("the read of the whole chronicle", () => {
+    const TWO = {
+      A: "# A\n\nMost byl opraven. Obec má znak.",
+      B: "# B\n\n## Stavby\n\nMost byl opraven.\n\n## Spolky\n\nHasiči cvičili.",
+    };
+
+    it("removes what another chapter tells, from the written chapters", async () => {
+      const { deps, entry, readChronicle } = setup("# A\n\n# B\n", TWO);
+      readChronicle.mockResolvedValue({
+        fixes: [
+          {
+            chapter: "A",
+            quote: "Most byl opraven. ",
+            replacement: "",
+            reason: "Oprava mostu je v kapitole B.",
+          },
+        ],
+      });
+      const events: ChronicleEvent[] = [];
+      const r = await writeChronicle(deps, input(), (e) => events.push(e));
+      expect(entry.content).toBe(
+        "# A\n\nObec má znak.\n\n# B\n\n## Stavby\n\nMost byl opraven.\n\n## Spolky\n\nHasiči cvičili.",
+      );
+      expect(r.wholeRead).toEqual({
+        fixes: [{ chapter: "A", reason: "Oprava mostu je v kapitole B." }],
+      });
+      expect(events.at(-2)?.kind).toBe("content-revised");
+      const [, read] = readChronicle.mock.calls[0];
+      expect(read.chapters).toEqual(["A", "B"]);
+      expect(read.chronicleText).toContain("Hasiči cvičili.");
+    });
+
+    it("drops a subchapter the read left without text", async () => {
+      const { deps, entry, readChronicle } = setup("# A\n\n# B\n", TWO);
+      readChronicle.mockResolvedValue({
+        fixes: [
+          {
+            chapter: "B",
+            quote: "Most byl opraven.",
+            replacement: "",
+            reason: "Je v kapitole A.",
+          },
+        ],
+      });
+      await writeChronicle(deps, input(), () => {});
+      expect(entry.content).toBe(
+        "# A\n\nMost byl opraven. Obec má znak.\n\n# B\n\n## Spolky\n\nHasiči cvičili.",
+      );
+    });
+
+    it("leaves chapters it did not write as they are", async () => {
+      const { deps, entry, readChronicle } = setup(
+        "# A\n\n# B\n\n# C\n\nMost byl opraven. Starý text.\n",
+        TWO,
+      );
+      readChronicle.mockResolvedValue({
+        fixes: [
+          {
+            chapter: "C",
+            quote: "Most byl opraven. ",
+            replacement: "",
+            reason: "Je v kapitole A.",
+          },
+        ],
+      });
+      const r = await writeChronicle(deps, input(), () => {});
+      expect(entry.content).toContain("Most byl opraven. Starý text.");
+      expect(r.wholeRead).toEqual({ fixes: [] });
+    });
+
+    it("is skipped when one chapter was written", async () => {
+      const { deps, readChronicle } = setup("# A\n", {
+        A: "# A\n\nNapsáno.",
+      });
+      const r = await writeChronicle(deps, input(), () => {});
+      expect(readChronicle).not.toHaveBeenCalled();
+      expect(r.wholeRead).toBeNull();
+    });
+
+    it("keeps the chronicle as written when the read fails", async () => {
+      const { deps, entry, readChronicle } = setup("# A\n\n# B\n", TWO);
+      readChronicle.mockRejectedValue(new Error("boom"));
+      const events: ChronicleEvent[] = [];
+      const r = await writeChronicle(deps, input(), (e) => events.push(e));
+      expect(r.wholeRead).toBeNull();
+      expect(entry.content).toContain("Most byl opraven. Obec má znak.");
+      expect(events.at(-1)).toEqual({ kind: "generation-finished", ok: true });
+    });
   });
 });

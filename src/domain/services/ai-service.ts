@@ -95,6 +95,25 @@ export interface ChapterReview {
   questions: ReviewQuestion[];
 }
 
+/** A fix of the reader of the whole chronicle: a passage of one chapter. */
+export interface ChronicleReadFix extends ReviewFix {
+  /** Heading of the chapter the passage is in, without "#". */
+  chapter: string;
+}
+
+export interface ReadChronicleInput extends WritingPrefix {
+  /** The whole chronicle as written. */
+  chronicleText: string;
+  /** Headings of the chapters it may change, without "#". */
+  chapters: string[];
+  /** The user's wishes for this writing, in Czech. */
+  instructions?: string;
+}
+
+export interface ChronicleRead {
+  fixes: ChronicleReadFix[];
+}
+
 export interface AiService {
   streamSectionDraft(
     modelId: string,
@@ -127,4 +146,11 @@ export interface AiService {
     input: ReviewChapterInput,
     abortSignal?: AbortSignal,
   ): Promise<ChapterReview>;
+
+  /** Reads the finished chronicle as a whole (what chapters repeat). */
+  readChronicle(
+    modelId: string,
+    input: ReadChronicleInput,
+    abortSignal?: AbortSignal,
+  ): Promise<ChronicleRead>;
 }

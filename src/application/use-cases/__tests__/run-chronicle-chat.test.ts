@@ -139,6 +139,7 @@ function fakeContainer() {
         }),
       })),
       reviewChapter: vi.fn(async () => ({ fixes: [], questions: [] })),
+      readChronicle: vi.fn(async () => ({ fixes: [] })),
     },
     chronicleMessageRepository: {
       findByEntry: vi.fn(async () =>

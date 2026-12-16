@@ -10,7 +10,8 @@
  * ARES, its context, codes and stations), crawl (the website), documents (the
  * year's documents on the website), write (default chapters, then the writer).
  * It does what Dalimil's tools do, without Dalimil and without questions: the
- * result is what the app knows on its own.
+ * result is what the app knows on its own. `--stage read` (not a part of
+ * "all") only reads the chronicle that is there as a whole once more.
  *
  * `--exclude` keeps the published chronicle itself out of the writer's
  * sources: website documents whose address or label contains one of the
@@ -30,8 +31,16 @@ import {
   readWebsiteDocument,
 } from "@/application/use-cases/website-documents";
 import { templateChapters } from "@/application/chronicle/template";
+import {
+  applyWholeReadFixes,
+  readWholeChronicle,
+} from "@/application/chronicle/read-whole-chronicle";
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
-import { applyOutline } from "@/lib/chronicle-outline";
+import {
+  loadChroniclePublicData,
+  loadWritingContext,
+} from "@/application/chronicle/writing-context";
+import { applyOutline, listChapters } from "@/lib/chronicle-outline";
 import { mapConcurrent } from "@/lib/concurrent";
 
 const EVAL_USER = "eval@dalimil.local";
@@ -217,6 +226,44 @@ async function main() {
       chars: written?.content?.length ?? 0,
       ...result,
     });
+  }
+
+  // Not a part of "all": reads the chronicle that is there once more, to try
+  // the whole-chronicle read without writing the chapters again.
+  if (stageArg === "read") {
+    const entry = (
+      await c.chronicleEntryRepository.findByMunicipality(municipalityId)
+    ).find((e) => e.year === year);
+    if (!entry) throw new Error("No chronicle to read – run the write stage");
+    const signal = new AbortController().signal;
+    const publicData = await loadChroniclePublicData(c, {
+      entryId: entry.id,
+      municipalityId,
+      abortSignal: signal,
+    });
+    const ctx = await loadWritingContext(
+      c,
+      entry.id,
+      municipalityId,
+      publicData,
+    );
+    const before = ctx.entry.content ?? "";
+    const chapters = listChapters(before).map((ch) => ch.heading);
+    let after = before;
+    const fixes = await readWholeChronicle(c, {
+      prefix: ctx.prefix,
+      chronicleText: before,
+      chapters,
+      save: async (found) => {
+        const { text, applied } = applyWholeReadFixes(before, found, chapters);
+        after = text;
+        await c.chronicleEntryRepository.update(entry.id, { content: text });
+        save("read-found", found);
+        return applied;
+      },
+    });
+    writeFileSync(join(out, "chronicle.md"), after);
+    save("read", { before: before.length, chars: after.length, fixes });
   }
 }
 
