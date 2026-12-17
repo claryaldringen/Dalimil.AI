@@ -3,7 +3,7 @@
  * chronicle the municipality really published for that year:
  *
  *   SIMULATE_MODELS=1 npx tsx --env-file=.env.local src/scripts/eval-chronicle.ts \
- *     --ico 00277509 --year 2023 --website https://trzek.cz \
+ *     --ico 00579637 --year 2023 --website https://trzek.cz \
  *     --exclude kronik --out ../../.eval/runs/trzek-2023 [--stage all]
  *
  * Stages (each can be run alone, in this order): setup (the municipality from

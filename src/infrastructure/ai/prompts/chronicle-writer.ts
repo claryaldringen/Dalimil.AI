@@ -154,10 +154,10 @@ Find what the chronicle tells more than once: the same event, decision, building
 
 Change nothing else: no rewording for style, no new facts, nothing moved to another chapter – the full telling must already be there, so check it loses nothing when the other passage goes. The text around a removed passage must still read well: when a neighbouring sentence leans on it (\"také\", \"rovněž\", \"tamtéž\"), take that sentence into the quote and give it back in the replacement without the word.
 
-You may change only these chapters: ${input.chapters.map((c) => `"${c}"`).join(", ")}.
+You may change only these chapters: ${input.chapters.map((c) => `"${c}"`).join(", ")}. A chapter is everything under its "#" heading, its subchapters ("##") included.
 
 For each fix give:
-- chapter: the chapter's heading, without "#";
+- chapter: the heading of the chapter ("#") the passage is in, without "#" – also when the passage stands in one of its subchapters;
 - quote: an exact passage of that chapter, unique in it – whole sentences or a whole paragraph, never a heading line and never a part of a table;
 - replacement: what stands in its place – "" to remove the passage;
 - reason: short Czech for the user, naming the chapter that tells it (e.g. "Oprava mostu je popsána v kapitole Výstavba.").
