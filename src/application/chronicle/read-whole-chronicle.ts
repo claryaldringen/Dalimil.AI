@@ -1,5 +1,6 @@
 import type {
   AiService,
+  ChapterTopic,
   ChronicleReadFix,
   WritingPrefix,
 } from "@/domain/services/ai-service";
@@ -92,6 +93,8 @@ export async function readWholeChronicle(
     chronicleText: string;
     /** Chapters the reader may change. */
     chapters: string[];
+    /** Which chapter was to tell which matter, when the writers were told. */
+    topics?: ChapterTopic[];
     instructions?: string;
     abortSignal?: AbortSignal;
     /** Default: twice reviewTimeoutMs() – it reads and answers for all chapters. */
@@ -117,6 +120,7 @@ export async function readWholeChronicle(
         ...input.prefix,
         chronicleText: input.chronicleText,
         chapters: input.chapters,
+        topics: input.topics,
         instructions: input.instructions,
       },
       AbortSignal.any(signals),

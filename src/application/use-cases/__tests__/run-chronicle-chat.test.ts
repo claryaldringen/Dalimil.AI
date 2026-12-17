@@ -140,6 +140,7 @@ function fakeContainer() {
       })),
       reviewChapter: vi.fn(async () => ({ fixes: [], questions: [] })),
       readChronicle: vi.fn(async () => ({ fixes: [] })),
+      assignTopics: vi.fn(async () => ({ topics: [] })),
     },
     chronicleMessageRepository: {
       findByEntry: vi.fn(async () =>

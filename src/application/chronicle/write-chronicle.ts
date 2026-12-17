@@ -1,5 +1,6 @@
 import type {
   AiService,
+  ChapterTopic,
   ChronicleReadFix,
   ReviewFix,
 } from "@/domain/services/ai-service";
@@ -16,6 +17,7 @@ import type {
   LoadPublicDataDeps,
   PublicData,
 } from "../public-data/load-public-data";
+import { assignTopics } from "./assign-topics";
 import {
   applyWholeReadFixes,
   readWholeChronicle,
@@ -45,6 +47,11 @@ import {
  * (docs/plans/2026-12-10-chapter-review-design.md); its fixes are applied to
  * the chapter as it is then. Saves run one at a time, so a chapter's fixes and
  * the next chapter never overwrite each other.
+ *
+ * When more than one chapter is to be written, the year's matters are first
+ * given each to one chapter (assign-topics.ts), and every chapter's writer
+ * gets the list: a building work is told with its grant and the council's
+ * decisions in one place, not in pieces by the kind of source.
  *
  * When more than one chapter was written, the whole chronicle is read once
  * more at the end (read-whole-chronicle.ts): what several chapters tell stays
@@ -121,7 +128,7 @@ export async function writeChronicle(
     LoadPublicDataDeps & {
       aiService: Pick<
         AiService,
-        "streamChapter" | "reviewChapter" | "readChronicle"
+        "streamChapter" | "reviewChapter" | "readChronicle" | "assignTopics"
       >;
     },
   input: WriteChronicleInput,
@@ -225,6 +232,21 @@ export async function writeChronicle(
       .map((c) => c.heading);
   }
 
+  let topics: ChapterTopic[] = [];
+  if (toWrite.length > 1 && !input.abortSignal.aborted) {
+    topics = await assignTopics(deps, {
+      modelId: ctx.modelId,
+      prefix: ctx.prefix,
+      chapters: chapters.map((c) => c.heading),
+      currentText: text,
+      instructions: input.instructions,
+      abortSignal: input.abortSignal,
+      report: input.report,
+    })
+      // Only the abort is thrown: the loop below then writes nothing.
+      .catch(() => []);
+  }
+
   const writeOne = async (heading: string): Promise<string> => {
     // Announced on every try: the text of a failed try starts again.
     emit({
@@ -241,6 +263,7 @@ export async function writeChronicle(
         currentText: fresh,
         chapter: heading,
         instructions: input.instructions,
+        topics,
       },
       input.abortSignal,
     );
@@ -382,6 +405,7 @@ export async function writeChronicle(
       prefix: ctx.prefix,
       chronicleText: await currentText(),
       chapters: result.written,
+      topics,
       instructions: input.instructions,
       abortSignal: input.abortSignal,
       report: input.report,

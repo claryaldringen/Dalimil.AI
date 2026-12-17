@@ -1,12 +1,15 @@
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import type {
+  AssignTopicsInput,
   ChapterReview,
+  ChapterTopic,
   ChronicleRead,
   ChroniclePlan,
   PlanChronicleInput,
   ReadChronicleInput,
   ReviewChapterInput,
+  TopicAssignment,
   WriteChapterInput,
   WritingPrefix,
 } from "@/domain/services/ai-service";
@@ -34,6 +37,7 @@ const MAX_QUESTIONS_PER_CHAPTER = 5;
 const MAX_FIXES = 7;
 const MAX_QUESTIONS = 3;
 const MAX_WHOLE_READ_FIXES = 20;
+const MAX_TOPICS = 30;
 const QUOTE_MAX = 1500;
 const REPLACEMENT_MAX = 3000;
 const TEXT_MAX = 300;
@@ -64,6 +68,20 @@ function outlineBlock(outline: string[]): string {
     : "CURRENT CHAPTERS: none yet.";
 }
 
+function topicLines(topics: ChapterTopic[]): string {
+  return topics.map((t) => `- ${t.topic} → ${t.chapter}`).join("\n");
+}
+
+/** What the writer of `chapter` is told about the matters given to chapters. */
+function topicsBlock(topics: ChapterTopic[] | undefined): string {
+  if (!topics?.length) return "";
+  return `
+
+WHERE THE YEAR'S MATTERS ARE TOLD (each in one chapter):
+${topicLines(topics)}
+A matter given to the chapter you write: tell it whole here – what it was, what was decided about it, its money and grants, and how it ended. A matter given to another chapter: do not tell it here, whatever kind of source you have it from (a council decision, a grant, a budget line); where this chapter cannot do without it, name it in a few words, without its numbers.`;
+}
+
 function writeWhat(input: WriteChapterInput): string {
   const level = input.level ?? 1;
   const heading = `${"#".repeat(level)} ${input.chapter}`;
@@ -81,7 +99,33 @@ export function buildChapterMessages(input: WriteChapterInput): ModelMessage[] {
 CURRENT TEXT OF THE CHRONICLE:
 ${input.currentText.trim() || "(empty)"}
 
-${writeWhat(input)} Follow the guide; use only facts from the materials; leave out what has no material. Do not repeat what other chapters already say. Take every name, number and date from the materials or the user's facts, never from the current text: it may have been written before the materials had them, so where it says otherwise, the materials are right – also when the wishes say to keep the text's own.${wishes}`;
+${writeWhat(input)}${topicsBlock(input.topics)}
+
+Follow the guide; use only facts from the materials; leave out what has no material. Do not repeat what other chapters already say. Take every name, number and date from the materials or the user's facts, never from the current text: it may have been written before the materials had them, so where it says otherwise, the materials are right – also when the wishes say to keep the text's own.${wishes}`;
+  return prefixMessages(input, task);
+}
+
+export function buildAssignTopicsMessages(
+  input: AssignTopicsInput,
+): ModelMessage[] {
+  const wishes = input.instructions?.trim()
+    ? `\n\nUser's wishes: ${input.instructions.trim()}`
+    : "";
+  const task = `The chronicle is written chapter by chapter, and a writer who goes by the kind of source tells one matter in pieces: the council's decision in one chapter, the grant in another, the building work in a third. Before the writing, decide where each matter is told.
+
+CHAPTERS: ${input.chapters.map((c) => `"${c}"`).join(", ")}.
+
+CURRENT TEXT OF THE CHRONICLE:
+${input.currentText.trim() || "(empty)"}${wishes}
+
+List the matters of this year that the materials have and that more than one chapter could tell: a building work or another project of the municipality (with the decisions, the money and the grants for it), a purchase or sale, an event or celebration, a dispute, a new service or its end, a change of people in a public role. Give each to exactly one chapter – the one the guide gives it to by what the matter is, not by where the source comes from; that chapter tells it whole. A matter the current text already tells stays in the chapter that tells it. Leave out what only one chapter could tell (the weather, the election results, the population numbers).
+
+For each give:
+- topic: a few Czech words by which a writer recognises the matter and all that belongs to it (e.g. "Přestavba kulturního domu na ordinaci – záměr, dotace, cena, otevření");
+- chapter: the heading of its chapter, exactly as in CHAPTERS.
+
+Give at most ${MAX_TOPICS}, the largest first, each topic under ${TEXT_MAX} characters. Answer with only the JSON object, no other text:
+{"topics": [{"topic": "…", "chapter": "…"}]}`;
   return prefixMessages(input, task);
 }
 
@@ -154,7 +198,11 @@ Find what the chronicle tells more than once: the same event, decision, building
 
 Change nothing else: no rewording for style, no new facts, nothing moved to another chapter – the full telling must already be there, so check it loses nothing when the other passage goes. The text around a removed passage must still read well: when a neighbouring sentence leans on it (\"také\", \"rovněž\", \"tamtéž\"), take that sentence into the quote and give it back in the replacement without the word.
 
-You may change only these chapters: ${input.chapters.map((c) => `"${c}"`).join(", ")}. A chapter is everything under its "#" heading, its subchapters ("##") included.
+${
+  input.topics?.length
+    ? `The writers were told to tell these matters each in one chapter – that chapter keeps it:\n${topicLines(input.topics)}\n\n`
+    : ""
+}You may change only these chapters: ${input.chapters.map((c) => `"${c}"`).join(", ")}. A chapter is everything under its "#" heading, its subchapters ("##") included.
 
 For each fix give:
 - chapter: the heading of the chapter ("#") the passage is in, without "#" – also when the passage stands in one of its subchapters;
@@ -233,6 +281,12 @@ export const chapterReviewSchema: z.ZodType<ChapterReview> = z.object({
         (q) => q.quote.length <= QUOTE_MAX && short(q.question),
       ),
     ),
+});
+
+export const topicAssignmentSchema: z.ZodType<TopicAssignment> = z.object({
+  topics: z
+    .array(z.object({ topic: z.string(), chapter: z.string() }))
+    .transform(upTo(MAX_TOPICS, (t) => short(t.topic) && short(t.chapter))),
 });
 
 export const chronicleReadSchema: z.ZodType<ChronicleRead> = z.object({

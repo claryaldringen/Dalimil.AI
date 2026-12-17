@@ -78,6 +78,7 @@ function setup(
   Object.assign(aiService, {
     planChronicle: vi.fn(async () => ({ extraChapters: [], missing: [] })),
     readChronicle: vi.fn(async () => ({ fixes: [] })),
+    assignTopics: vi.fn(async () => ({ topics: [] })),
     reviewChapter: vi.fn(
       async (): Promise<ReviewResult> => ({
         fixes: [],

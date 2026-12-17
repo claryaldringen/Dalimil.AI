@@ -55,6 +55,29 @@ export interface WriteChapterInput extends WritingPrefix {
   level?: number;
   /** The user's wishes, in Czech. */
   instructions?: string;
+  /** Which chapter tells which of the year's matters (assignTopics). */
+  topics?: ChapterTopic[];
+}
+
+/** One matter of the year and the one chapter that tells it whole. */
+export interface ChapterTopic {
+  /** A few Czech words naming the matter. */
+  topic: string;
+  /** Heading of its chapter, without "#". */
+  chapter: string;
+}
+
+export interface AssignTopicsInput extends WritingPrefix {
+  /** Headings of the chronicle's chapters ("#"), without "#". */
+  chapters: string[];
+  /** The whole chronicle text right now. */
+  currentText: string;
+  /** The user's wishes, in Czech. */
+  instructions?: string;
+}
+
+export interface TopicAssignment {
+  topics: ChapterTopic[];
 }
 
 export interface PlanChronicleInput extends WritingPrefix {
@@ -108,6 +131,8 @@ export interface ReadChronicleInput extends WritingPrefix {
   chapters: string[];
   /** The user's wishes for this writing, in Czech. */
   instructions?: string;
+  /** Which chapter was to tell which matter (assignTopics). */
+  topics?: ChapterTopic[];
 }
 
 export interface ChronicleRead {
@@ -139,6 +164,13 @@ export interface AiService {
     input: PlanChronicleInput,
     abortSignal?: AbortSignal,
   ): Promise<ChroniclePlan>;
+
+  /** Gives each of the year's matters to the one chapter that tells it. */
+  assignTopics(
+    modelId: string,
+    input: AssignTopicsInput,
+    abortSignal?: AbortSignal,
+  ): Promise<TopicAssignment>;
 
   /** A second reader finds fixable mistakes and questions in a new chapter. */
   reviewChapter(

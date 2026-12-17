@@ -73,6 +73,7 @@ export function buildChronicleGuide(input: {
     "CO JE KRONIKA:",
     "- Kronika vypráví, co se v obci za rok stalo a co to znamenalo pro lidi, kteří v ní žijí. Není to výtah z úředních zápisů ani výkaz: čtenář za padesát let chce vědět, jak se v obci žilo.",
     "- Úřední evidenci vynech: čísla parcel, usnesení a jednací čísla, IČO, poměry hlasování, ověřovatele zápisů, zůstatky na účtech, paragrafy rozpočtu.",
+    "- Název odvětví v rozpočtu je účetní zařazení, ne popis toho, co obec dělala: za částkou může být stavba, dar nebo příspěvek svazku obcí. Na co peníze šly, napiš jen tehdy, když to říká jiný zdroj; jinak odvětví jen pojmenuj a nevykládej ho.",
     "- Každou věc napiš jednou, v kapitole, kam obsahem patří. Největší událost roku v obci (to, čím obec žila) patří do své kapitoly a jednou větou do úvodu, ne do Různého.",
     "- Piš úsporně: podkapitola má obvykle jeden až tři odstavce, delší je jen tam, kde se toho v obci opravdu hodně stalo. Rozsah daný u kapitoly má přednost.",
     "- Co podklady jen ohlašují (pozvánka, plán, záměr, návrh), nepiš jako něco, co proběhlo: napiš, že se to chystalo, nebo to vynech. Událost datuj dnem, kdy se stala, ne dnem zasedání, které o ní jednalo.",

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ModelMessage } from "ai";
 import { ORIGIN_LABELS } from "@/application/chronicle/materials";
 import {
+  buildAssignTopicsMessages,
   buildChapterMessages,
+  buildReadChronicleMessages,
+  topicAssignmentSchema,
   buildPlanMessages,
   buildReviewMessages,
   chapterReviewSchema,
@@ -377,5 +380,57 @@ describe("chapterReviewSchema", () => {
 
   it("rejects an answer without the lists", () => {
     expect(chapterReviewSchema.safeParse({ fixes: [] }).success).toBe(false);
+  });
+});
+
+describe("the year's matters given to chapters", () => {
+  const topics = [
+    { topic: "Oprava mostu", chapter: "Výstavba" },
+    { topic: "Pouť", chapter: "Veřejný život" },
+  ];
+  const last = (messages: ModelMessage[]) => parts(messages[1])[1].text;
+
+  it("asks with the chapters and the current text", () => {
+    const task = last(
+      buildAssignTopicsMessages({
+        ...prefix,
+        chapters: ["Úvod", "Výstavba"],
+        currentText: "# Úvod\n\nText.",
+      }),
+    );
+    expect(task).toContain('CHAPTERS: "Úvod", "Výstavba".');
+    expect(task).toContain("# Úvod\n\nText.");
+    expect(task).toContain('{"topics": [');
+  });
+
+  it("tells the chapter's writer where each matter is told", () => {
+    const base = { ...prefix, outline: [], currentText: "", chapter: "Úvod" };
+    expect(last(buildChapterMessages({ ...base, topics }))).toContain(
+      "- Oprava mostu → Výstavba\n- Pouť → Veřejný život",
+    );
+    expect(last(buildChapterMessages(base))).not.toContain("MATTERS");
+    expect(last(buildChapterMessages({ ...base, topics: [] }))).not.toContain(
+      "MATTERS",
+    );
+  });
+
+  it("tells the reader of the whole chronicle which chapter keeps a matter", () => {
+    const base = { ...prefix, chronicleText: "# Úvod", chapters: ["Úvod"] };
+    expect(last(buildReadChronicleMessages({ ...base, topics }))).toContain(
+      "- Oprava mostu → Výstavba",
+    );
+    expect(last(buildReadChronicleMessages(base))).not.toContain("→");
+  });
+
+  it("drops an over-long topic and keeps at most thirty", () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      topic: `T${i}`,
+      chapter: "A",
+    }));
+    const parsed = topicAssignmentSchema.parse({
+      topics: [{ topic: "x".repeat(301), chapter: "A" }, ...many],
+    });
+    expect(parsed.topics).toHaveLength(30);
+    expect(parsed.topics[0].topic).toBe("T0");
   });
 });

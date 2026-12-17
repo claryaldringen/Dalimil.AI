@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeItem } from "@/domain/entities";
 import type {
   ChapterReview,
+  AssignTopicsInput,
   ChronicleRead,
+  TopicAssignment,
   ReadChronicleInput,
   ReviewChapterInput,
   WriteChapterInput,
@@ -162,6 +164,13 @@ function setup(
           _signal?: AbortSignal,
         ): Promise<ChronicleRead> => ({ fixes: [] }),
       ),
+      assignTopics: vi.fn(
+        async (
+          _modelId: string,
+          _input: AssignTopicsInput,
+          _signal?: AbortSignal,
+        ): Promise<TopicAssignment> => ({ topics: [] }),
+      ),
     },
   };
   return {
@@ -170,6 +179,7 @@ function setup(
     calls,
     reviewChapter: deps.aiService.reviewChapter,
     readChronicle: deps.aiService.readChronicle,
+    assignTopics: deps.aiService.assignTopics,
     streamChapter: deps.aiService.streamChapter,
     update: deps.chronicleEntryRepository.update,
     publicData,
@@ -864,6 +874,17 @@ describe("writeChronicle review", () => {
       expect(r.wholeRead).toBeNull();
     });
 
+    it("tells the read which chapter was to tell which matter", async () => {
+      const { deps, readChronicle, assignTopics } = setup("# A\n\n# B\n", TWO);
+      assignTopics.mockResolvedValue({
+        topics: [{ topic: "Oprava mostu", chapter: "B" }],
+      });
+      await writeChronicle(deps, input(), () => {});
+      expect(readChronicle.mock.calls[0][1].topics).toEqual([
+        { topic: "Oprava mostu", chapter: "B" },
+      ]);
+    });
+
     it("keeps the chronicle as written when the read fails", async () => {
       const { deps, entry, readChronicle } = setup("# A\n\n# B\n", TWO);
       readChronicle.mockRejectedValue(new Error("boom"));
@@ -872,6 +893,68 @@ describe("writeChronicle review", () => {
       expect(r.wholeRead).toBeNull();
       expect(entry.content).toContain("Most byl opraven. Obec má znak.");
       expect(events.at(-1)).toEqual({ kind: "generation-finished", ok: true });
+    });
+  });
+
+  describe("the year's matters given to chapters", () => {
+    const TWO = { A: "# A\n\nAA", B: "# B\n\nBB" };
+
+    it("asks once before the writing and tells every chapter's writer", async () => {
+      const { deps, calls, assignTopics } = setup(
+        "# A\n\n# B\n\n# C\n\nHotovo.",
+        TWO,
+      );
+      assignTopics.mockResolvedValue({
+        topics: [
+          { topic: "Oprava mostu", chapter: "b" },
+          { topic: "Nová škola", chapter: "Není" },
+          { topic: "Pouť", chapter: "C" },
+        ],
+      });
+      await writeChronicle(deps, input(), () => {});
+      expect(assignTopics).toHaveBeenCalledTimes(1);
+      const [, asked] = assignTopics.mock.calls[0];
+      // All chapters, also the one that keeps its text.
+      expect(asked.chapters).toEqual(["A", "B", "C"]);
+      expect(asked.currentText).toContain("Hotovo.");
+      // Under the chronicle's own headings; an unknown chapter is dropped.
+      const topics = [
+        { topic: "Oprava mostu", chapter: "B" },
+        { topic: "Pouť", chapter: "C" },
+      ];
+      expect(calls.map((c) => c.topics)).toEqual([topics, topics]);
+    });
+
+    it("is skipped when one chapter is written", async () => {
+      const { deps, calls, assignTopics } = setup("# A\n", { A: "# A\n\nAA" });
+      await writeChronicle(deps, input(), () => {});
+      expect(assignTopics).not.toHaveBeenCalled();
+      expect(calls[0].topics).toEqual([]);
+    });
+
+    it("writes the chapters without the list when the call fails", async () => {
+      const { deps, entry, calls, assignTopics } = setup("# A\n\n# B\n", TWO);
+      assignTopics.mockRejectedValue(new Error("boom"));
+      const r = await writeChronicle(deps, input(), () => {});
+      expect(r.written).toEqual(["A", "B"]);
+      expect(calls.map((c) => c.topics)).toEqual([[], []]);
+      expect(entry.content).toContain("BB");
+    });
+
+    it("writes nothing when aborted during the call", async () => {
+      const controller = new AbortController();
+      const { deps, streamChapter, assignTopics } = setup("# A\n\n# B\n", TWO);
+      assignTopics.mockImplementation(async () => {
+        controller.abort();
+        throw new Error("aborted");
+      });
+      const r = await writeChronicle(
+        deps,
+        input({ abortSignal: controller.signal }),
+        () => {},
+      );
+      expect(streamChapter).not.toHaveBeenCalled();
+      expect(r.aborted).toBe(true);
     });
   });
 });
