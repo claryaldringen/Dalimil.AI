@@ -79,7 +79,7 @@ function topicsBlock(topics: ChapterTopic[] | undefined): string {
 
 WHERE THE YEAR'S MATTERS ARE TOLD (each in one chapter):
 ${topicLines(topics)}
-A matter given to the chapter you write: tell it whole here – what it was, what was decided about it, its money and grants, and how it ended. A matter given to another chapter: do not tell it here, whatever kind of source you have it from (a council decision, a grant, a budget line); where this chapter cannot do without it, name it in a few words, without its numbers.`;
+A matter given to the chapter you write: tell it whole here – what it was, what was decided about it, its money and grants, and how it ended. A matter given to another chapter: do not tell it here, whatever kind of source you have it from (a council decision, a grant, a budget line); where this chapter cannot do without it, name it in a few words, without its numbers. Never send the reader to another chapter ("o tom vypráví kapitola…") and never say what this chapter leaves out.`;
 }
 
 function writeWhat(input: WriteChapterInput): string {
