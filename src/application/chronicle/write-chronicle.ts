@@ -321,6 +321,7 @@ export async function writeChronicle(
       chapterText,
       chronicleText,
       instructions: input.instructions,
+      topics,
       abortSignal: input.abortSignal,
       report: input.report,
     })

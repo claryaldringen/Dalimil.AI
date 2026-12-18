@@ -95,3 +95,31 @@ export function liveChapter(
     ? { ...around, live }
     : { before: content.trim(), live, after: "" };
 }
+
+/**
+ * The chronicle without the chapters and subchapters nothing is written
+ * under: a reader of the finished chronicle (an export) gets no bare
+ * headings. A chapter stays when any of its subchapters has text.
+ */
+export function withoutEmptyChapters(markdown: string): string {
+  const lines = markdown.split("\n");
+  const level = (line: string) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
+  const drop = new Set<number>();
+  lines.forEach((line, at) => {
+    const own = level(line);
+    if (own === 0) return;
+    for (let i = at + 1; i < lines.length; i++) {
+      const next = level(lines[i]);
+      if (next > 0 && next <= own) break;
+      if (next === 0 && lines[i].trim()) return;
+    }
+    drop.add(at);
+  });
+  if (drop.size === 0) return markdown;
+  return lines
+    .filter((_, at) => !drop.has(at))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "")
+    .replace(/\n+$/, "\n");
+}

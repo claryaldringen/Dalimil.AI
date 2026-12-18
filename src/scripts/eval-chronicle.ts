@@ -40,6 +40,7 @@ import {
   loadChroniclePublicData,
   loadWritingContext,
 } from "@/application/chronicle/writing-context";
+import { withoutEmptyChapters } from "@/lib/chapter-text";
 import { applyOutline, listChapters } from "@/lib/chronicle-outline";
 import { mapConcurrent } from "@/lib/concurrent";
 
@@ -219,7 +220,11 @@ async function main() {
       () => {},
     );
     const written = await c.chronicleEntryRepository.findById(entry.id);
-    writeFileSync(join(out, "chronicle.md"), written?.content ?? "");
+    // As an export gives it: without the chapters nothing was written in.
+    writeFileSync(
+      join(out, "chronicle.md"),
+      withoutEmptyChapters(written?.content ?? ""),
+    );
     save("write", {
       entryId: entry.id,
       minutes: Math.round((Date.now() - started) / 60000),

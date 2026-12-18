@@ -1,5 +1,6 @@
 import type {
   AiService,
+  ChapterTopic,
   ReviewFix,
   WritingPrefix,
 } from "@/domain/services/ai-service";
@@ -115,6 +116,8 @@ export function applyReviewFixes(
     text = before + replacement + after;
     applied.push(fix);
   }
+  // A removed paragraph leaves its empty lines behind.
+  if (applied.length > 0) text = text.replace(/\n{3,}/g, "\n\n");
   return { text, applied };
 }
 
@@ -145,6 +148,8 @@ export async function reviewChapter(
     chronicleText: string;
     instructions?: string;
     facts?: string[];
+    /** The year's matters as given to chapters (assign-topics.ts). */
+    topics?: ChapterTopic[];
     abortSignal?: AbortSignal;
     /** Default: reviewTimeoutMs(). */
     timeoutMs?: number;
@@ -168,6 +173,7 @@ export async function reviewChapter(
         chronicleText: input.chronicleText,
         instructions: input.instructions,
         facts: input.facts,
+        topics: input.topics,
       },
       AbortSignal.any(signals),
     );

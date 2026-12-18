@@ -256,6 +256,22 @@ describe("buildReviewMessages", () => {
   };
   const task = () => parts(buildReviewMessages(input)[1])[1].text;
 
+  it("has the reader add what the chapter's own matters lack", () => {
+    const withTopics = parts(
+      buildReviewMessages({
+        ...input,
+        topics: [
+          { topic: "Znak a vlajka obce", chapter: "Obecní záležitosti" },
+          { topic: "Oprava lávky", chapter: "Výstavba, doprava, spoje" },
+        ],
+      })[1],
+    )[1].text;
+    expect(withTopics).toContain("read it for what it lacks");
+    expect(withTopics).toContain("- Znak a vlajka obce");
+    expect(withTopics).not.toContain("- Oprava lávky");
+    expect(task()).not.toContain("read it for what it lacks");
+  });
+
   it("starts exactly like the writer, so the materials stay cached", () => {
     const writer = buildChapterMessages({
       ...prefix,

@@ -279,7 +279,7 @@ describe("MCP reading tools", () => {
     };
     expect(result.template.chapters[0]).not.toHaveProperty("description");
     expect(result.guide).toContain(
-      "Úvodní sekce zasazující obec do kontextu daného roku.",
+      "Úvodní sekce zasazující obec do kontextu daného roku:",
     );
   });
 

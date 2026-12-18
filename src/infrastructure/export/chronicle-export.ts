@@ -14,6 +14,7 @@ import {
   WidthType,
   type ParagraphChild,
 } from "docx";
+import { withoutEmptyChapters } from "@/lib/chapter-text";
 import { parseChronicleMarkdown } from "@/lib/chronicle-markdown";
 
 /**
@@ -148,7 +149,9 @@ function textBlocks(nodes: JSONContent[]): string[] {
 
 /** The chronicle's Markdown as plain text. */
 export function chronicleAsText(markdown: string): string {
-  const blocks = textBlocks(children(parseChronicleMarkdown(markdown)));
+  const blocks = textBlocks(
+    children(parseChronicleMarkdown(withoutEmptyChapters(markdown))),
+  );
   return blocks.length > 0 ? `${blocks.join("\n\n")}\n` : "";
 }
 
@@ -377,7 +380,12 @@ export async function chronicleAsDocx(input: {
             children: [new TextRun({ text: input.subtitle, italics: true })],
           }),
           new Paragraph({}),
-          ...wordBlocks(children(parseChronicleMarkdown(input.markdown)), TOP),
+          ...wordBlocks(
+            children(
+              parseChronicleMarkdown(withoutEmptyChapters(input.markdown)),
+            ),
+            TOP,
+          ),
         ],
       },
     ],

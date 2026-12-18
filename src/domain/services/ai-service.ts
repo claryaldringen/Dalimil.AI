@@ -100,6 +100,8 @@ export interface ReviewChapterInput extends WritingPrefix {
   instructions?: string;
   /** Facts the user told: true by definition. */
   facts?: string[];
+  /** The year's matters as given to chapters; this chapter tells its own whole. */
+  topics?: ChapterTopic[];
 }
 
 export interface ReviewFix {

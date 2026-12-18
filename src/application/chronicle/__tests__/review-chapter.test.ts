@@ -58,6 +58,13 @@ describe("applyReviewFixes", () => {
     );
   });
 
+  it("leaves no run of empty lines where a paragraph was removed", () => {
+    const out = applyReviewFixes("# K\n\nPrvní.\n\nDruhý.\n\nTřetí.", [
+      { quote: "Druhý.", replacement: "", reason: "r" },
+    ]);
+    expect(out.text).toBe("# K\n\nPrvní.\n\nTřetí.");
+  });
+
   it("skips a passage that is missing or found twice", () => {
     const text = "# K\n\nA a A.";
     const out = applyReviewFixes(text, [

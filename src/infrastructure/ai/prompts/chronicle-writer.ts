@@ -150,6 +150,14 @@ export function buildReviewMessages(input: ReviewChapterInput): ModelMessage[] {
   const wishes = input.instructions?.trim()
     ? `\n\nUSER'S WISHES FOR THIS WRITING:\n${input.instructions.trim()}`
     : "";
+  const own = (input.topics ?? []).filter((t) => t.chapter === input.chapter);
+  const matters = own.length
+    ? `
+
+Last, read it for what it lacks. These matters of the year were given to this chapter, which tells each of them whole:
+${own.map((t) => `- ${t.topic}`).join("\n")}
+When the materials tell something of such a matter that the chapter does not – the day it happened, how it ended, what it cost in the end, who took part, how it began – or the chapter leaves the matter out, add it: a fix that quotes a sentence of the chapter next to which it belongs and gives that sentence back with the new one after it. Add only what the materials state, in the guide's style, a sentence or two for each. When the materials do not tell how a matter ended, ask the user.`
+    : "";
   const task = `You are now the second reader of this chronicle, not its writer. The chapter "${input.chapter}" has just been written. Review it.
 
 THE WHOLE CHRONICLE (with the new text in place):
@@ -174,7 +182,7 @@ Then read it once more as its editor. The guide (CO JE KRONIKA) says what a chro
 - a season, an order of events or a cause that the materials do not state ("na podzim", "po vydatném dešti").
 Never remove what the materials show to be the year's main matters, a named person in a public role, what happened at an event (its programme, who performed, who organised it), who was supported, or the numbers of a table.
 Never make a sentence less certain than the writer wrote it: an event that "se konala" stays so – do not turn it into "obec připravila" or "byla připravena". When you doubt that it took place, ask the user.
-Cut whole sentences, and when you shorten one, give the whole new sentence. Then read the sentences around your cut: each still needs its subject, its unit and the order of time ("V listopadu zadala…" after a removed sentence that named the municipality is broken).
+Cut whole sentences, and when you shorten one, give the whole new sentence. Then read the sentences around your cut: each still needs its subject, its unit and the order of time ("V listopadu zadala…" after a removed sentence that named the municipality is broken).${matters}
 
 A fix is only for what is clear. For each fix give:
 - quote: an exact passage of the chapter, unique in it, never the heading line;

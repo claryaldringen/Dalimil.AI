@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { liveChapter, normalizeChapter } from "../chapter-text";
+import {
+  liveChapter,
+  normalizeChapter,
+  withoutEmptyChapters,
+} from "../chapter-text";
 
 describe("normalizeChapter", () => {
   it("makes the output one chapter under the requested heading", () => {
@@ -132,5 +136,20 @@ describe("liveChapter", () => {
       live: "# A\n\nNový",
       after: "",
     });
+  });
+});
+
+describe("withoutEmptyChapters", () => {
+  it("drops chapters and subchapters with nothing written under them", () => {
+    const text =
+      "# Úvod\n\nText.\n\n## Volby\n\n# Školství\n\n# Počasí\n\n## Zima\n\nMrzlo.\n\n## Léto\n\n# Různé\n";
+    expect(withoutEmptyChapters(text)).toBe(
+      "# Úvod\n\nText.\n\n# Počasí\n\n## Zima\n\nMrzlo.\n",
+    );
+  });
+
+  it("keeps a chapter whose only text is in a subchapter, and a full text as it is", () => {
+    const text = "# A\n\n## B\n\nText.\n";
+    expect(withoutEmptyChapters(text)).toBe(text);
   });
 });

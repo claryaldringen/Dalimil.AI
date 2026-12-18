@@ -2,7 +2,7 @@
   {
     "id": "uvod",
     "name": "Úvod",
-    "description": "Úvodní sekce zasazující obec do kontextu daného roku.",
+    "description": "Úvodní sekce zasazující obec do kontextu daného roku: kde obec leží a dvěma třemi větami, čím ten rok žila – co vybudovala, opravila nebo pořídila a co se v ní hlavního stalo.",
     "keyTerms": [],
     "itemRules": [
       {
@@ -167,7 +167,7 @@
   {
     "id": "hospodareni",
     "name": "Hospodaření obce",
-    "description": "Jak obec hospodařila: schválený rozpočet, skutečné příjmy, výdaje a výsledek roku, na co šlo nejvíc peněz, dotace a dary spolkům (souhrnně, ne po jednom), změny obecního majetku. Několik odstavců a nejvýš jedna tabulka s největšími položkami; ne opis výkazu.",
+    "description": "Jak obec hospodařila: schválený rozpočet, skutečné příjmy, výdaje a výsledek roku, na co šlo nejvíc peněz, dotace a dary spolkům (souhrnně, ne po jednom), změny obecního majetku. Rozpočet, jehož výdaje převyšují příjmy a rozdíl kryjí úspory z minulých let, je schodkový, i když ho zastupitelstvo schválilo jako vyrovnaný – napiš, čím se schodek kryl. Několik odstavců a nejvýš jedna tabulka s největšími položkami; ne opis výkazu.",
     "keyTerms": [],
     "itemRules": [
       {
@@ -253,7 +253,7 @@
   {
     "id": "verejny-zivot",
     "name": "Veřejný život v obci",
-    "description": "Co se v obci během roku dělo, v pořadí podle data: společenské, kulturní a sportovní akce, slavnosti, brigády, činnost spolků (hasiči, sportovci, myslivci, knihovna) a jejich úspěchy. U každé akce co to bylo, kdy, kdo ji pořádal a jak dopadla. Jádro kroniky – tady se nešetří místem.",
+    "description": "Co se v obci během roku dělo, v pořadí podle data: společenské, kulturní a sportovní akce, slavnosti, brigády, činnost spolků (hasiči, sportovci, myslivci, knihovna) a jejich úspěchy. U každé akce co to bylo, který den, kdo ji pořádal, co se na ní dělo a jak dopadla; u soutěží a zápasů výsledek. Jádro kroniky – tady se nešetří místem.",
     "keyTerms": [],
     "groupBy": "month",
     "itemRules": [
@@ -321,7 +321,7 @@
   {
     "id": "pocasi",
     "name": "Počasí",
-    "description": "Jaký byl rok slovy, po ročních obdobích: výkyvy a mimořádné jevy – vedra, mrazy, bouře, povodně, sucho, sníh – a co způsobily v obci (co o nich říkají místní zdroje, třeba zásahy hasičů, má přednost před průměry vzdálené stanice, které je mohou zakrýt; čísla bez události – běžné vodní stavy, nárazy větru, které nic nezpůsobily – se vynechají a celé období se nesoudí podle jednoho čísla); k tomu krátké shrnutí roku (teploty, srážky). Nejvýš jedna malá tabulka.",
+    "description": "Jaký byl rok slovy, po ročních obdobích: výkyvy a mimořádné jevy – vedra, mrazy, bouře, povodně, sucho, sníh – a co způsobily v obci (co o nich říkají místní zdroje, třeba zásahy hasičů, má přednost před průměry vzdálené stanice, které je mohou zakrýt; čísla bez události – běžné vodní stavy, nárazy větru, které nic nezpůsobily – se vynechají a celé období se nesoudí podle jednoho čísla; slova jako „mírná zima“, „sníh ležel krátce“ nebo „bez mrazů“ jen tehdy, když je dokládají počty dní, a s vědomím, že stanice stojí jinde než obec); k tomu krátké shrnutí roku (teploty, srážky). Nejvýš jedna malá tabulka.",
     "keyTerms": [],
     "groupBy": "month",
     "itemRules": [
