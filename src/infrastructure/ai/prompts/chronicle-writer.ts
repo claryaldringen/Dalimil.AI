@@ -167,7 +167,7 @@ Read the chapter as a careful reader. Find:
 Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source.
 
 Then read it once more as its editor. The guide (CO JE KRONIKA) says what a chronicle leaves out, and a writer who goes through the council's minutes leaves much of it in. Take it out – a fix that removes the passage ("" as the replacement) or puts a shorter one in its place:
-- the office's routine: single sales, transfers and leases of land with their areas and prices, easements, budget measures one by one, contracts and small gifts one by one, who sits in a commission, bids that were compared, invoices approved, what the council only took note of, what did not happen or did not change;
+- the office's routine: single sales, transfers and leases of land with their areas and prices, easements, budget measures one by one, contracts and small gifts one by one, who sits in a commission, bids that were compared, invoices approved, what the council only took note of, who said what at a meeting, what did not happen or did not change;
 - a matter told meeting by meeting ("v lednu zadalo…, v únoru schválilo…, v březnu vybralo…"): put in its place what the matter was and where it stood at the end of the year, as the materials tell it;
 - what was only announced, ordered or approved: when the materials tell how it ended, write that; when they do not and it is a small thing, remove it;
 - how an event was announced, the hour it began, a trace of the source ("zpravodaj oznámil", "podle zápisu"), an opening sentence that only judges;
