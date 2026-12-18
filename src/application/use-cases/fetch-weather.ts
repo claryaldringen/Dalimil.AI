@@ -538,11 +538,14 @@ function daysCount(n: number): string {
   return n >= 2 && n <= 4 ? `${n} dny` : `${n} dní`;
 }
 
-/** The first and the last of the days: "3.12.–18.12.", one day "3.12.". */
+/**
+ * The first and the last of the days – not a span, the days need not follow
+ * one another: "poprvé 3.12., naposledy 18.12.", one day "3.12.".
+ */
 function daySpan(days: { first: string; last: string }): string {
   return days.first === days.last
     ? formatCzDate(days.first)
-    : `${formatCzDate(days.first)}–${formatCzDate(days.last)}`;
+    : `poprvé ${formatCzDate(days.first)}, naposledy ${formatCzDate(days.last)}`;
 }
 
 /** The days on which a measurement met the test: how many, first and last. */

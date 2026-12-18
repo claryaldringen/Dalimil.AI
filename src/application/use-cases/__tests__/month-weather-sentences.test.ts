@@ -27,9 +27,9 @@ describe("monthWeatherSentences", () => {
     ]);
     expect(sentences).toEqual([
       "Průměrná teplota 2 °C (min -8,5 °C dne 3.12.), max 12,1 °C dne 24.12.",
-      "Mrzlo 2 dny (3.12.–5.12.).",
+      "Mrzlo 2 dny (poprvé 3.12., naposledy 5.12.).",
       "Celkové srážky 17,5 mm (nejvíc 14,5 mm dne 2.12.).",
-      "Sněhová pokrývka max 25 cm dne 3.12. Sníh ležel 3 dny (2.12.–4.12.).",
+      "Sněhová pokrývka max 25 cm dne 3.12. Sníh ležel 3 dny (poprvé 2.12., naposledy 4.12.).",
       "Maximální náraz větru 21,4 m/s dne 22.12.",
     ]);
   });
