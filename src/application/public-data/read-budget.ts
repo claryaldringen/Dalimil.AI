@@ -105,7 +105,7 @@ function consolidationNote({
 function ownIncomeTaxNote(tax: MunicipalityBudget["ownIncomeTax"]): string[] {
   if (!tax) return [];
   return [
-    `Daň z příjmů právnických osob, kterou obec platí sama sobě: ${formatCzk(tax.amount)}. Je v příjmech (mezi daněmi) i ve výdajích (v odvětví „${tax.expenditureSector}“), ale obec ji nikomu nezaplatila ani nedostala – je to jen účetní zápis. Nepiš ji jako příjem ani jako výdaj obce a mezi největší položky ji nepočítej.`,
+    `Daň z příjmů právnických osob, kterou obec platí sama sobě: ${formatCzk(tax.amount)}. Je v příjmech (mezi daněmi) i ve výdajích (v odvětví „${tax.expenditureSector}“), ale obec ji nikomu nezaplatila ani nedostala – je to jen účetní zápis. Nepiš ji jako příjem ani jako výdaj obce a mezi největší položky ji nepočítej. Celkové příjmy a výdaje roku uváděj dál tak, jak jsou výše: je v obou, saldo nemění.`,
   ];
 }
 
