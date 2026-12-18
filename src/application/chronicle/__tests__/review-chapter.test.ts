@@ -58,6 +58,13 @@ describe("applyReviewFixes", () => {
     );
   });
 
+  it("applies a fix whose quote was cut with the line break after it", () => {
+    const out = applyReviewFixes("# K\n\nPrvní. Druhá.", [
+      { quote: "První. Druhá.\n", replacement: "První.", reason: "r" },
+    ]);
+    expect(out.text).toBe("# K\n\nPrvní.");
+  });
+
   it("leaves no run of empty lines where a paragraph was removed", () => {
     const out = applyReviewFixes("# K\n\nPrvní.\n\nDruhý.\n\nTřetí.", [
       { quote: "Druhý.", replacement: "", reason: "r" },

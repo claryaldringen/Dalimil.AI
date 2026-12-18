@@ -525,6 +525,11 @@ export function monthWeatherSentences(
   } else if (summary.maxSnowEntry) {
     parts.push("Sníh neležel ani jeden den.");
   }
+  if (summary.maxNewSnowEntry && summary.maxNewSnowEntry.value > 0) {
+    parts.push(
+      `Sněžilo ${daysCount(summary.newSnowDays.count)} (${daySpan(summary.newSnowDays)}), nejvíc nového sněhu ${czechNumber(summary.maxNewSnowEntry.value)} cm dne ${formatCzDate(summary.maxNewSnowEntry.date)}`,
+    );
+  }
   if (summary.maxGust)
     parts.push(
       `Maximální náraz větru ${czechNumber(summary.maxGust.value)} m/s dne ${formatCzDate(summary.maxGust.date)}`,
@@ -564,7 +569,9 @@ function computeMonthlySummary(observations: WeatherObservation[]) {
   const maxTemps = observations.filter((o) => o.element === "TMA");
   const minTemps = observations.filter((o) => o.element === "TMI");
   const precip = observations.filter((o) => o.element === "SRA");
-  const snow = observations.filter((o) => o.element === "SNO");
+  // SCE is the depth of the snow cover, SNO the snow that fell that day.
+  const snow = observations.filter((o) => o.element === "SCE");
+  const newSnow = observations.filter((o) => o.element === "SNO");
   const windGusts = observations.filter((o) => o.element === "Fmax");
 
   const avg = (arr: number[]) =>
@@ -593,6 +600,10 @@ function computeMonthlySummary(observations: WeatherObservation[]) {
     ),
     maxSnowEntry: findMax(snow.map((o) => ({ value: o.value, date: o.date }))),
     snowDays: daysWhere(snow, (v) => v > 0),
+    maxNewSnowEntry: findMax(
+      newSnow.map((o) => ({ value: o.value, date: o.date })),
+    ),
+    newSnowDays: daysWhere(newSnow, (v) => v > 0),
     maxGust: findMax(windGusts.map((o) => ({ value: o.value, date: o.date }))),
   };
 }

@@ -42,9 +42,18 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * The weather the chronicle uses: the daily mean temperature, its maximum
- * and minimum, precipitation, snow cover and the strongest gust.
+ * and minimum, precipitation, the snow cover, new snow and the strongest gust.
  */
-const USED_ELEMENTS = new Set(["T", "TMA", "TMI", "SRA", "SNO", "Fmax"]);
+const USED_ELEMENTS = new Set([
+  "T",
+  "TMA",
+  "TMI",
+  "SRA",
+  // The depth of the snow cover; SNO is only the snow that fell that day.
+  "SCE",
+  "SNO",
+  "Fmax",
+]);
 
 /**
  * A failed download from ČHMÚ, carrying the response status: 404 when ČHMÚ

@@ -101,7 +101,12 @@ export function applyReviewFixes(
   let text = chapterText;
   const applied: ReviewFix[] = [];
   for (const fix of fixes) {
-    const { quote, replacement } = fix;
+    let { quote, replacement } = fix;
+    // A quote cut with the line break after it is not in a chapter's last line.
+    if (quote && !text.includes(quote) && text.includes(quote.trim())) {
+      quote = quote.trim();
+      replacement = replacement.trim();
+    }
     if (!quote || quote === replacement) continue;
     const at = text.indexOf(quote);
     if (at === -1 || text.indexOf(quote, at + 1) !== -1) continue;

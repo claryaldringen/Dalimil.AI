@@ -19,10 +19,12 @@ describe("monthWeatherSentences", () => {
       obs("TMA", 24, 12.1),
       obs("SRA", 2, 14.5),
       obs("SRA", 23, 3),
-      obs("SNO", 2, 10),
-      obs("SNO", 3, 25),
-      obs("SNO", 4, 12),
-      obs("SNO", 24, 0),
+      obs("SCE", 2, 10),
+      obs("SCE", 3, 25),
+      obs("SCE", 4, 12),
+      obs("SCE", 24, 0),
+      obs("SNO", 2, 14),
+      obs("SNO", 3, 0),
       obs("Fmax", 22, 21.4),
     ]);
     expect(sentences).toEqual([
@@ -30,6 +32,7 @@ describe("monthWeatherSentences", () => {
       "Mrzlo 2 dny (poprvé 3.12., naposledy 5.12.).",
       "Celkové srážky 17,5 mm (nejvíc 14,5 mm dne 2.12.).",
       "Sněhová pokrývka max 25 cm dne 3.12. Sníh ležel 3 dny (poprvé 2.12., naposledy 4.12.).",
+      "Sněžilo 1 den (2.12.), nejvíc nového sněhu 14 cm dne 2.12.",
       "Maximální náraz větru 21,4 m/s dne 22.12.",
     ]);
   });
@@ -38,7 +41,7 @@ describe("monthWeatherSentences", () => {
     expect(
       monthWeatherSentences([
         obs("TMI", 1, 9),
-        obs("SNO", 1, 0),
+        obs("SCE", 1, 0),
         obs("SRA", 1, 0),
       ]),
     ).toEqual([
