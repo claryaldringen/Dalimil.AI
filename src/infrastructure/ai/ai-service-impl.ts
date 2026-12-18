@@ -1,6 +1,12 @@
 import { generateText, streamText } from "ai";
+import { z } from "zod";
 import { parseJsonAnswer } from "./json-answer";
 import { registry } from "./provider-registry";
+import { webTools } from "./web-search";
+import {
+  buildResearchYearPrompt,
+  MAX_RESEARCHED_FACTS,
+} from "./prompts/research-year";
 import { buildSectionDraftPrompt } from "./prompts/chronicle-draft";
 import {
   buildChapterMessages,
@@ -24,7 +30,9 @@ import type {
   GenerateDraftResult,
   PlanChronicleInput,
   ReadChronicleInput,
+  ResearchYearInput,
   ReviewChapterInput,
+  YearResearch,
   WriteChapterInput,
 } from "@/domain/services/ai-service";
 
@@ -94,6 +102,26 @@ async function chapterResult(
  * and its thinking counts against it.
  */
 const JSON_ANSWER_MAX_TOKENS = 16000;
+/** A year's research searches and reads more than one turn of a conversation. */
+const RESEARCH_LIMITS = { searches: 12, fetches: 12 };
+
+const yearResearchSchema = z.object({
+  facts: z
+    .array(
+      z.object({
+        title: z.string(),
+        content: z.string(),
+        category: z.string(),
+        date: z
+          .string()
+          .nullable()
+          .optional()
+          .transform((d) => d ?? null),
+        url: z.string(),
+      }),
+    )
+    .transform((facts) => facts.slice(0, MAX_RESEARCHED_FACTS)),
+});
 
 export class AiServiceImpl implements AiService {
   streamSectionDraft(
@@ -196,6 +224,22 @@ export class AiServiceImpl implements AiService {
       abortSignal,
     });
     return parseJsonAnswer(text, topicAssignmentSchema);
+  }
+
+  async researchYear(
+    modelId: string,
+    input: ResearchYearInput,
+    abortSignal?: AbortSignal,
+  ): Promise<YearResearch> {
+    const { text } = await generateText({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      model: registry.languageModel(modelId as any),
+      prompt: buildResearchYearPrompt(input),
+      tools: webTools(modelId, RESEARCH_LIMITS),
+      maxOutputTokens: JSON_ANSWER_MAX_TOKENS,
+      abortSignal,
+    });
+    return parseJsonAnswer(text, yearResearchSchema);
   }
 
   async readChronicle(

@@ -37,6 +37,7 @@ import {
 import { writeChronicle } from "@/application/chronicle/write-chronicle";
 import { draftSection } from "@/application/chronicle/write-section";
 import { planChronicle } from "@/application/chronicle/plan-chronicle";
+import { researchYear } from "@/application/chronicle/research-year";
 import {
   listMaterials,
   searchMaterials,
@@ -560,6 +561,32 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
           return { ok: false as const, error: errorMessage(e) };
         }
       },
+    }),
+
+    researchYear: tool({
+      description:
+        "Looks up on the internet what was published about the municipality in the chronicle's year outside its own website – the regional press, results of competitions and of its clubs' sport, fire brigades' interventions, how the year's events went – and saves what it finds for the writer, each fact with its page. Takes a few minutes. Call it once, after the municipality's website and its documents are read and before planChronicle; say in a sentence what it found (`saved`), or that it found nothing.",
+      inputSchema: z.object({}),
+      execute: async (_input, { abortSignal, toolCallId }) => {
+        const activity = createActivityReporter(ctx.writer, toolCallId);
+        try {
+          const result = await researchYear(c, {
+            entryId: ctx.entryId,
+            municipalityId: ctx.municipalityId,
+            userId: ctx.userId,
+            abortSignal,
+            report: activity.report,
+          });
+          return { ok: true as const, ...result, activity: activity.items() };
+        } catch (e) {
+          return {
+            ok: false as const,
+            error: errorMessage(e),
+            activity: activity.items(),
+          };
+        }
+      },
+      toModelOutput: withoutActivity,
     }),
 
     planChronicle: tool({

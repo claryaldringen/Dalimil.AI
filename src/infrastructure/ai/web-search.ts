@@ -13,11 +13,14 @@ const MAX_PAGE_TOKENS = 10_000;
  * Anthropic runs them and returns the pages within the same answer, so the
  * app has nothing to execute. Models of other providers get none.
  */
-export function webTools(modelId: string): ToolSet {
+export function webTools(
+  modelId: string,
+  limits: { searches?: number; fetches?: number } = {},
+): ToolSet {
   if (!modelId.startsWith("anthropic:")) return {};
   return {
     webSearch: anthropic.tools.webSearch_20250305({
-      maxUses: MAX_SEARCHES_PER_CALL,
+      maxUses: limits.searches ?? MAX_SEARCHES_PER_CALL,
       userLocation: {
         type: "approximate",
         country: "CZ",
@@ -25,7 +28,7 @@ export function webTools(modelId: string): ToolSet {
       },
     }),
     webFetch: anthropic.tools.webFetch_20250910({
-      maxUses: MAX_FETCHES_PER_CALL,
+      maxUses: limits.fetches ?? MAX_FETCHES_PER_CALL,
       maxContentTokens: MAX_PAGE_TOKENS,
     }),
   };

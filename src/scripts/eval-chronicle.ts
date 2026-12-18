@@ -41,11 +41,15 @@ import {
   loadWritingContext,
 } from "@/application/chronicle/writing-context";
 import { withoutEmptyChapters } from "@/lib/chapter-text";
+import {
+  researchYear,
+  RESEARCH_TAG,
+} from "@/application/chronicle/research-year";
 import { applyOutline, listChapters } from "@/lib/chronicle-outline";
 import { mapConcurrent } from "@/lib/concurrent";
 
 const EVAL_USER = "eval@dalimil.local";
-const STAGES = ["setup", "crawl", "documents", "write"] as const;
+const STAGES = ["setup", "crawl", "documents", "research", "write"] as const;
 type Stage = (typeof STAGES)[number];
 
 function arg(name: string): string | undefined {
@@ -197,14 +201,40 @@ async function main() {
     });
   }
 
+  const chronicleOfYear = async () =>
+    (await c.chronicleEntryRepository.findByMunicipality(municipalityId)).find(
+      (e) => e.year === year,
+    ) ?? (await createChronicle(c, { municipalityId, userId: user.id, year }));
+
+  if (stages.includes("research")) {
+    const entry = await chronicleOfYear();
+    // What an earlier run found goes: the stage shows what one research gives.
+    const old = (
+      await c.knowledgeItemRepository.findByMunicipality(municipalityId)
+    ).filter(
+      (item) => item.sourceType === "web" && item.tags.includes(RESEARCH_TAG),
+    );
+    await c.knowledgeItemRepository.deleteMany(
+      municipalityId,
+      old.map((item) => item.id),
+    );
+    const started = Date.now();
+    const result = await researchYear(c, {
+      entryId: entry.id,
+      municipalityId,
+      userId: user.id,
+      // The real chronicle must not leak in from another site either.
+      exclude,
+    });
+    save("research", {
+      minutes: Math.round((Date.now() - started) / 60000),
+      ...result,
+    });
+  }
+
   if (stages.includes("write")) {
     const m = await c.municipalityRepository.findById(municipalityId);
-    const existing = (
-      await c.chronicleEntryRepository.findByMunicipality(municipalityId)
-    ).find((e) => e.year === year);
-    const entry =
-      existing ??
-      (await createChronicle(c, { municipalityId, userId: user.id, year }));
+    const entry = await chronicleOfYear();
     await c.chronicleEntryRepository.update(entry.id, {
       content: applyOutline("", templateChapters(m?.chronicleStyleText ?? null))
         .content,

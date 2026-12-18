@@ -104,6 +104,31 @@ export interface ReviewChapterInput extends WritingPrefix {
   topics?: ChapterTopic[];
 }
 
+export interface ResearchYearInput {
+  municipalityName: string;
+  district: string | null;
+  region: string | null;
+  year: number;
+  /** Titles of what the chronicler already has for the year. */
+  known: string[];
+  /** Hosts already read (the municipality's website): not searched again. */
+  excludeHosts: string[];
+}
+
+/** A fact found on the internet, with the page that states it. */
+export interface ResearchedFact {
+  title: string;
+  content: string;
+  category: string;
+  /** YYYY-MM-DD, or null when the page gives no day. */
+  date: string | null;
+  url: string;
+}
+
+export interface YearResearch {
+  facts: ResearchedFact[];
+}
+
 export interface ReviewFix {
   quote: string;
   replacement: string;
@@ -180,6 +205,16 @@ export interface AiService {
     input: ReviewChapterInput,
     abortSignal?: AbortSignal,
   ): Promise<ChapterReview>;
+
+  /**
+   * Looks up on the internet what was published about the municipality in
+   * the year, outside its own website.
+   */
+  researchYear(
+    modelId: string,
+    input: ResearchYearInput,
+    abortSignal?: AbortSignal,
+  ): Promise<YearResearch>;
 
   /** Reads the finished chronicle as a whole (what chapters repeat). */
   readChronicle(

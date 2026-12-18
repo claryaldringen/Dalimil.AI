@@ -85,6 +85,10 @@ export const CHAT_TOOL_LABELS: Record<
     done: "Prohledáno, co o roce víme",
   },
   readChronicle: { running: "Čtu kroniku…", done: "Kronika přečtena" },
+  researchYear: {
+    running: "Hledám, co se o obci psalo…",
+    done: "Prohledán tisk a internet",
+  },
   useOlderChronicle: {
     running: "Čtu starší kroniku…",
     done: "Vzor kroniky uložen",
