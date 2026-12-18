@@ -98,6 +98,17 @@ function consolidationNote({
   ];
 }
 
+/**
+ * The tax a municipality pays to itself is no money earned or spent: said
+ * so, or a writer names it among the largest revenues and expenditures.
+ */
+function ownIncomeTaxNote(tax: MunicipalityBudget["ownIncomeTax"]): string[] {
+  if (!tax) return [];
+  return [
+    `Daň z příjmů právnických osob, kterou obec platí sama sobě: ${formatCzk(tax.amount)}. Je v příjmech (mezi daněmi) i ve výdajích (v odvětví „${tax.expenditureSector}“), ale obec ji nikomu nezaplatila ani nedostala – je to jen účetní zápis. Nepiš ji jako příjem ani jako výdaj obce a mezi největší položky ji nepočítej.`,
+  ];
+}
+
 const sameTotals = (a: BudgetTotals, b: BudgetTotals) =>
   Math.round(a.revenue * 100) === Math.round(b.revenue * 100) &&
   Math.round(a.expenditure * 100) === Math.round(b.expenditure * 100);
@@ -140,6 +151,7 @@ function budgetText(
     `Celkové výdaje: ${formatCzk(budget.totalExpenditure)}`,
     `Saldo: ${formatCzk(budget.balance)}`,
     ...consolidationNote(budget.consolidated),
+    ...ownIncomeTaxNote(budget.ownIncomeTax),
     ...list(
       "Příjmy podle odvětví (skutečnost):",
       sectorLines(budget.revenue, limits.revenue, limits.items),

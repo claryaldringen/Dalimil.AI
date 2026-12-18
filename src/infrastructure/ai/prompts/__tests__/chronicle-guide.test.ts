@@ -118,6 +118,33 @@ describe("chapter descriptions", () => {
   });
 });
 
+describe("what a chronicle is", () => {
+  const guide = buildChronicleGuide({
+    municipalityName: "Dolní Lhota",
+    year: 2025,
+    styleText: null,
+  });
+
+  it("asks for what changed the municipality, not the office's routine", () => {
+    expect(guide).toContain("Vybírej.");
+    expect(guide).toContain("Co se nestalo");
+  });
+
+  it("asks for how a matter ended, not for what was announced or ordered", () => {
+    expect(guide).toContain("Zadání není provedení");
+    expect(guide).toContain("jak to dopadlo, a napiš výsledek");
+  });
+
+  it("keeps the source out of the text, but says whose the statistics are", () => {
+    expect(guide).toContain("Do textu nepatří ani stopa zdroje");
+    expect(guide).toContain("řekni jednou, čí jsou");
+  });
+
+  it("describes an event by what happened at it, not by how it was announced", () => {
+    expect(guide).toContain("Akce se popisuje tím, co se na ní dělo");
+  });
+});
+
 describe("personal data and older chronicles", () => {
   const guide = buildChronicleGuide({
     municipalityName: "Dolní Lhota",

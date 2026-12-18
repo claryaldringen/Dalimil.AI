@@ -1207,6 +1207,7 @@ describe("readBudget", () => {
       expenditure: 683240,
       cityDistricts: false,
     },
+    ownIncomeTax: null,
     balance: 177996.48,
   };
 
@@ -1369,6 +1370,21 @@ describe("readBudget", () => {
         consolidated: { revenue: 0, expenditure: 0, cityDistricts: false },
       }),
     ).not.toMatch(/konsolidac/);
+  });
+
+  it("says that the income tax the municipality pays to itself is no money earned or spent", async () => {
+    const content = await contentOf({
+      ...budget,
+      ownIncomeTax: {
+        amount: 657020,
+        expenditureSector: "Ostatní finanční operace",
+      },
+    });
+    expect(content).toContain(
+      "Daň z příjmů právnických osob, kterou obec platí sama sobě: 657 020,00 Kč. Je v příjmech (mezi daněmi) i ve výdajích (v odvětví „Ostatní finanční operace“)",
+    );
+    expect(content).toContain("mezi největší položky ji nepočítej");
+    expect(await contentOf(budget)).not.toMatch(/sama sobě/);
   });
 
   it("writes a negative balance with a minus", async () => {

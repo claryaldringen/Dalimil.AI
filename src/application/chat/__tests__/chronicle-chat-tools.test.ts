@@ -956,6 +956,7 @@ describe("searchMaterials tool", () => {
             totalRevenue: 12_000_000,
             totalExpenditure: 11_000_000,
             consolidated: { revenue: 0, expenditure: 0, cityDistricts: false },
+            ownIncomeTax: null,
             balance: 1_000_000,
           },
         ],

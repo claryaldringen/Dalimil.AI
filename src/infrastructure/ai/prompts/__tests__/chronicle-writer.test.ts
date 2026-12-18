@@ -192,6 +192,13 @@ describe("chronicle writer messages", () => {
     );
   });
 
+  it("asks for what no public source says: people's year, how events went, village life", () => {
+    const task = parts(buildPlanMessages({ ...prefix, outline: [] })[1])[1]
+      .text;
+    expect(task).toContain("společenská kronika");
+    expect(task).toContain("how the year's events went");
+  });
+
   it("asks for the plan as a JSON object in plain text", () => {
     const task = parts(buildPlanMessages({ ...prefix, outline: [] })[1])[1]
       .text;

@@ -62,6 +62,10 @@ describe("StatniPokladnaService – a budget from Monitor's files", () => {
         expenditure: 683240,
         cityDistricts: false,
       },
+      ownIncomeTax: {
+        amount: 43890,
+        expenditureSector: "Ostatní finanční operace",
+      },
       balance: -2544.63,
     });
     expect(budget?.expenditure[0]).toEqual({

@@ -276,6 +276,35 @@ describe("summarizeBudget", () => {
     ]);
   });
 
+  it("tells the income tax the municipality pays to itself, and the odvětví that holds it", () => {
+    const budget = summarizeBudget(
+      "1",
+      2023,
+      [
+        row("0000", "1121", 756003.35),
+        row("0000", "1122", 657020),
+        row("6399", "5362", 1000),
+        row("6399", "5365", 657020),
+      ],
+      codeLists,
+    );
+    expect(budget.ownIncomeTax).toEqual({
+      amount: 657020,
+      expenditureSector: "Ostatní finanční operace",
+    });
+    // It stays in the totals, as Monitor shows them.
+    expect(budget.totalExpenditure).toBe(658020);
+  });
+
+  it("has no own income tax when it is booked on one side only", () => {
+    const rows = [row("0000", "1121", 10), row("6399", "5365", 5)];
+    expect(summarizeBudget("1", 2023, rows, codeLists).ownIncomeTax).toBeNull();
+    expect(
+      summarizeBudget("1", 2023, [row("0000", "1122", 5)], codeLists)
+        .ownIncomeTax,
+    ).toBeNull();
+  });
+
   it("leaves out financing (třída 8)", () => {
     const budget = summarizeBudget(
       "1",

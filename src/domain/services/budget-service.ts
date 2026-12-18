@@ -65,6 +65,17 @@ export interface MunicipalityBudget {
     /** Whether they include a statutory city's transfers with its districts. */
     cityDistricts: boolean;
   };
+  /**
+   * The income tax a municipality pays to itself (daň z příjmů právnických
+   * osob za obce): booked as revenue (item 1122) and as expenditure (item
+   * 5365) alike, though no money leaves it – so its amount stands in both
+   * totals and in an odvětví of the expenditure. Null when the year has none.
+   */
+  ownIncomeTax: {
+    amount: number;
+    /** The name of the expenditure's odvětví that holds it. */
+    expenditureSector: string;
+  } | null;
   /** Revenue - Expenditure */
   balance: number;
 }

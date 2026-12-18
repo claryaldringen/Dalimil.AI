@@ -21,6 +21,13 @@ export const REVENUE_WITHOUT_SECTOR = {
 /** Transfers between a statutory city and its districts (consolidated). */
 const CITY_DISTRICT_TRANSFERS = new Set(["4137", "4251", "5347", "6363"]);
 
+/**
+ * The income tax a municipality pays to itself: revenue item 1122 and the
+ * same amount as expenditure item 5365 (tax paid to regions, municipalities
+ * and state funds).
+ */
+const OWN_INCOME_TAX = { revenue: "1122", expenditure: "5365" } as const;
+
 /** A sector's items, summed in haléře so that no rounding error adds up. */
 interface Sums {
   total: number;
@@ -111,6 +118,17 @@ export function summarizeBudget(
   const total = (sums: Map<string, Sums>) =>
     [...sums.values()].reduce((sum, s) => sum + s.total, 0);
 
+  const ofItem = (sums: Map<string, Sums>, item: string) =>
+    [...sums]
+      .map(([code, s]) => ({ code, amount: s.items.get(item) ?? 0 }))
+      .filter((s) => s.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
+  const taxPaid = ofItem(expenditure, OWN_INCOME_TAX.expenditure);
+  const ownTax = Math.min(
+    ofItem(revenue, OWN_INCOME_TAX.revenue).reduce((s, r) => s + r.amount, 0),
+    taxPaid.reduce((s, r) => s + r.amount, 0),
+  );
+
   const totalRevenue = total(revenue);
   const totalExpenditure = total(expenditure);
   return {
@@ -128,6 +146,13 @@ export function summarizeBudget(
     totalRevenue: czk(totalRevenue),
     totalExpenditure: czk(totalExpenditure),
     consolidated: { ...totalsInCzk(consolidated), cityDistricts },
+    ownIncomeTax:
+      ownTax > 0
+        ? {
+            amount: czk(ownTax),
+            expenditureSector: sectorName(taxPaid[0].code),
+          }
+        : null,
     balance: czk(totalRevenue - totalExpenditure),
   };
 }
