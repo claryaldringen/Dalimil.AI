@@ -329,6 +329,16 @@ describe("buildReviewMessages", () => {
     expect(task()).toContain("Then read it once more as its editor");
     expect(task()).toContain("a matter told meeting by meeting");
     expect(task()).toContain("what was only announced, ordered or approved");
+    expect(task()).toContain(
+      "do not remove a work, a purchase or an event because its end is missing",
+    );
+  });
+
+  it("keeps the reader from hedging and from leaving broken sentences", () => {
+    expect(task()).toContain(
+      "Never make a sentence less certain than the writer wrote it",
+    );
+    expect(task()).toContain("Cut whole sentences");
   });
 
   it("asks for the review as a JSON object in plain text", () => {

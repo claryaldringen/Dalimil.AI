@@ -427,23 +427,7 @@ async function readWeatherMonths(
     if (temperatureFrom) {
       parts.push(`Teplota ze stanice ${stationLabel(temperatureFrom, place)}.`);
     }
-    if (summary.avgTemp !== null) {
-      let tempText = `Průměrná teplota ${czechNumber(summary.avgTemp)} °C`;
-      if (summary.minTempEntry)
-        tempText += ` (min ${czechNumber(summary.minTempEntry.value)} °C dne ${formatCzDate(summary.minTempEntry.date)})`;
-      if (summary.maxTempEntry)
-        tempText += `, max ${czechNumber(summary.maxTempEntry.value)} °C dne ${formatCzDate(summary.maxTempEntry.date)}`;
-      // A date already ends with its period ("24.1.").
-      parts.push(tempText.endsWith(".") ? tempText : `${tempText}.`);
-    }
-    if (summary.totalPrecip !== null)
-      parts.push(`Celkové srážky ${czechNumber(summary.totalPrecip)} mm.`);
-    if (summary.maxSnow !== null && summary.maxSnow > 0)
-      parts.push(`Sněhová pokrývka max ${czechNumber(summary.maxSnow)} cm.`);
-    if (summary.maxGust)
-      parts.push(
-        `Maximální náraz větru ${czechNumber(summary.maxGust.value)} m/s.`,
-      );
+    parts.push(...monthWeatherSentences(observations));
 
     const mm = String(month).padStart(2, "0");
     const lastDay = new Date(year, month, 0).getDate();
@@ -501,6 +485,77 @@ export async function readWeather(
   return readings;
 }
 
+/**
+ * What a month's measurements say, as sentences for the writer. Every
+ * extreme carries its day and snow and frost say on how many days they came:
+ * a writer given only "snow up to 25 cm" in December will write that the
+ * year ended in snow, whenever in the month it lay.
+ */
+export function monthWeatherSentences(
+  observations: WeatherObservation[],
+): string[] {
+  const summary = computeMonthlySummary(observations);
+  const parts: string[] = [];
+  if (summary.avgTemp !== null) {
+    let tempText = `Průměrná teplota ${czechNumber(summary.avgTemp)} °C`;
+    if (summary.minTempEntry)
+      tempText += ` (min ${czechNumber(summary.minTempEntry.value)} °C dne ${formatCzDate(summary.minTempEntry.date)})`;
+    if (summary.maxTempEntry)
+      tempText += `, max ${czechNumber(summary.maxTempEntry.value)} °C dne ${formatCzDate(summary.maxTempEntry.date)}`;
+    // A date already ends with its period ("24.1.").
+    parts.push(tempText.endsWith(".") ? tempText : `${tempText}.`);
+  }
+  if (summary.frostDays !== null) {
+    parts.push(
+      summary.frostDays.count > 0
+        ? `Mrzlo ${daysCount(summary.frostDays.count)} (${daySpan(summary.frostDays)}).`
+        : "Nemrzlo ani jeden den.",
+    );
+  }
+  if (summary.totalPrecip !== null) {
+    let precipText = `Celkové srážky ${czechNumber(summary.totalPrecip)} mm`;
+    if (summary.maxPrecipEntry && summary.maxPrecipEntry.value > 0)
+      precipText += ` (nejvíc ${czechNumber(summary.maxPrecipEntry.value)} mm dne ${formatCzDate(summary.maxPrecipEntry.date)})`;
+    parts.push(`${precipText}.`);
+  }
+  if (summary.maxSnowEntry && summary.maxSnowEntry.value > 0) {
+    parts.push(
+      `Sněhová pokrývka max ${czechNumber(summary.maxSnowEntry.value)} cm dne ${formatCzDate(summary.maxSnowEntry.date)} Sníh ležel ${daysCount(summary.snowDays.count)} (${daySpan(summary.snowDays)}).`,
+    );
+  } else if (summary.maxSnowEntry) {
+    parts.push("Sníh neležel ani jeden den.");
+  }
+  if (summary.maxGust)
+    parts.push(
+      `Maximální náraz větru ${czechNumber(summary.maxGust.value)} m/s dne ${formatCzDate(summary.maxGust.date)}`,
+    );
+  return parts;
+}
+
+/** "1 den", "3 dny", "12 dní". */
+function daysCount(n: number): string {
+  if (n === 1) return "1 den";
+  return n >= 2 && n <= 4 ? `${n} dny` : `${n} dní`;
+}
+
+/** The first and the last of the days: "3.12.–18.12.", one day "3.12.". */
+function daySpan(days: { first: string; last: string }): string {
+  return days.first === days.last
+    ? formatCzDate(days.first)
+    : `${formatCzDate(days.first)}–${formatCzDate(days.last)}`;
+}
+
+/** The days on which a measurement met the test: how many, first and last. */
+function daysWhere(
+  observations: WeatherObservation[],
+  test: (value: number) => boolean,
+): { count: number; first: string; last: string } {
+  const days = [
+    ...new Set(observations.filter((o) => test(o.value)).map((o) => o.date)),
+  ].sort();
+  return { count: days.length, first: days[0] ?? "", last: days.at(-1) ?? "" };
+}
+
 function computeMonthlySummary(observations: WeatherObservation[]) {
   const temps = observations.filter((o) => o.element === "T");
   const maxTemps = observations.filter((o) => o.element === "TMA");
@@ -529,7 +584,12 @@ function computeMonthlySummary(observations: WeatherObservation[]) {
     totalPrecip: precip.length
       ? Math.round(precip.reduce((s, o) => s + o.value, 0) * 10) / 10
       : null,
-    maxSnow: snow.length ? Math.max(...snow.map((o) => o.value)) : null,
+    frostDays: minTemps.length ? daysWhere(minTemps, (v) => v < 0) : null,
+    maxPrecipEntry: findMax(
+      precip.map((o) => ({ value: o.value, date: o.date })),
+    ),
+    maxSnowEntry: findMax(snow.map((o) => ({ value: o.value, date: o.date }))),
+    snowDays: daysWhere(snow, (v) => v > 0),
     maxGust: findMax(windGusts.map((o) => ({ value: o.value, date: o.date }))),
   };
 }

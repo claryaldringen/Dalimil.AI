@@ -143,7 +143,9 @@ describe("readWeather", () => {
       sourceUrl: "https://opendata.chmi.cz/meteorology/climate/",
     });
     expect(entries[0].content).toContain("Průměrná teplota 2 °C");
-    expect(entries[0].content).toContain("Celkové srážky 3 mm.");
+    expect(entries[0].content).toContain(
+      "Celkové srážky 3 mm (nejvíc 3 mm dne 3.1.).",
+    );
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -178,7 +180,7 @@ describe("readWeather", () => {
     );
 
     expect(january.content).toContain(
-      "Průměrná teplota 0,2 °C (min -12,4 °C dne 9.1.), max 11,5 °C dne 24.1. Celkové srážky 24,6 mm.",
+      "Průměrná teplota 0,2 °C (min -12,4 °C dne 9.1.), max 11,5 °C dne 24.1. Mrzlo 1 den (9.1.). Celkové srážky 24,6 mm (nejvíc 24,6 mm dne 5.1.).",
     );
   });
 

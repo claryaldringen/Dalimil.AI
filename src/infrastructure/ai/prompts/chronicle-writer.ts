@@ -169,10 +169,12 @@ Do not check every claim against the materials. Use them only to tell a writer's
 Then read it once more as its editor. The guide (CO JE KRONIKA) says what a chronicle leaves out, and a writer who goes through the council's minutes leaves much of it in. Take it out – a fix that removes the passage ("" as the replacement) or puts a shorter one in its place:
 - the office's routine: single sales, transfers and leases of land with their areas and prices, easements, budget measures one by one, contracts and small gifts one by one, who sits in a commission, bids that were compared, invoices approved, what the council only took note of, who said what at a meeting, what did not happen or did not change;
 - a matter told meeting by meeting ("v lednu zadalo…, v únoru schválilo…, v březnu vybralo…"): put in its place what the matter was and where it stood at the end of the year, as the materials tell it;
-- what was only announced, ordered or approved: when the materials tell how it ended, write that; when they do not and it is a small thing, remove it;
+- what was only announced, ordered or approved: look in the materials – later minutes, the budget's actual spending, the newsletter – for how it ended, and write that. When they do not tell, leave the sentence as it is and ask the user how it ended; do not remove a work, a purchase or an event because its end is missing;
 - how an event was announced, the hour it began, a trace of the source ("zpravodaj oznámil", "podle zápisu"), an opening sentence that only judges;
 - a season, an order of events or a cause that the materials do not state ("na podzim", "po vydatném dešti").
-Never remove what the materials show to be the year's main matters, a named person in a public role, or the numbers of a table.
+Never remove what the materials show to be the year's main matters, a named person in a public role, what happened at an event (its programme, who performed, who organised it), who was supported, or the numbers of a table.
+Never make a sentence less certain than the writer wrote it: an event that "se konala" stays so – do not turn it into "obec připravila" or "byla připravena". When you doubt that it took place, ask the user.
+Cut whole sentences, and when you shorten one, give the whole new sentence. Then read the sentences around your cut: each still needs its subject, its unit and the order of time ("V listopadu zadala…" after a removed sentence that named the municipality is broken).
 
 A fix is only for what is clear. For each fix give:
 - quote: an exact passage of the chapter, unique in it, never the heading line;
