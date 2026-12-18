@@ -325,8 +325,14 @@ describe("buildReviewMessages", () => {
     expect(task()).toContain('never use the words "podklady" or "materiály"');
   });
 
+  it("has the reader take out what a chronicle leaves out", () => {
+    expect(task()).toContain("Then read it once more as its editor");
+    expect(task()).toContain("a matter told meeting by meeting");
+    expect(task()).toContain("what was only announced, ordered or approved");
+  });
+
   it("asks for the review as a JSON object in plain text", () => {
-    expect(task()).toContain("Give at most 7 fixes and 3 questions");
+    expect(task()).toContain("Give at most 12 fixes and 3 questions");
     expect(task()).toContain("only the JSON object, no other text");
     expect(
       task()
@@ -342,20 +348,14 @@ describe("chapterReviewSchema", () => {
   const fix = { quote: "a", replacement: "b", reason: "c" };
   const question = { quote: "a", question: "b?" };
 
-  it("keeps the first 7 fixes and 3 questions", () => {
+  it("keeps the first 12 fixes and 3 questions", () => {
     const review = chapterReviewSchema.parse({
-      fixes: Array.from({ length: 8 }, (_, i) => ({ ...fix, reason: `${i}` })),
+      fixes: Array.from({ length: 13 }, (_, i) => ({ ...fix, reason: `${i}` })),
       questions: Array(4).fill(question),
     });
-    expect(review.fixes.map((f) => f.reason)).toEqual([
-      "0",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-    ]);
+    expect(review.fixes.map((f) => f.reason)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `${i}`),
+    );
     expect(review.questions).toHaveLength(3);
     expect(chapterReviewSchema.parse({ fixes: [], questions: [] })).toEqual({
       fixes: [],

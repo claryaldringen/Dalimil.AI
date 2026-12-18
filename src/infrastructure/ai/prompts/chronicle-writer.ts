@@ -34,7 +34,7 @@ const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 const MAX_EXTRA_CHAPTERS = 8;
 const MAX_MISSING_CHAPTERS = 20;
 const MAX_QUESTIONS_PER_CHAPTER = 5;
-const MAX_FIXES = 7;
+const MAX_FIXES = 12;
 const MAX_QUESTIONS = 3;
 const MAX_WHOLE_READ_FIXES = 20;
 const MAX_TOPICS = 30;
@@ -165,6 +165,14 @@ Read the chapter as a careful reader. Find:
 - Czech spelling, grammar and typography.
 
 Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source.
+
+Then read it once more as its editor. The guide (CO JE KRONIKA) says what a chronicle leaves out, and a writer who goes through the council's minutes leaves much of it in. Take it out – a fix that removes the passage ("" as the replacement) or puts a shorter one in its place:
+- the office's routine: single sales, transfers and leases of land with their areas and prices, easements, budget measures one by one, contracts and small gifts one by one, who sits in a commission, bids that were compared, invoices approved, what the council only took note of, what did not happen or did not change;
+- a matter told meeting by meeting ("v lednu zadalo…, v únoru schválilo…, v březnu vybralo…"): put in its place what the matter was and where it stood at the end of the year, as the materials tell it;
+- what was only announced, ordered or approved: when the materials tell how it ended, write that; when they do not and it is a small thing, remove it;
+- how an event was announced, the hour it began, a trace of the source ("zpravodaj oznámil", "podle zápisu"), an opening sentence that only judges;
+- a season, an order of events or a cause that the materials do not state ("na podzim", "po vydatném dešti").
+Never remove what the materials show to be the year's main matters, a named person in a public role, or the numbers of a table.
 
 A fix is only for what is clear. For each fix give:
 - quote: an exact passage of the chapter, unique in it, never the heading line;

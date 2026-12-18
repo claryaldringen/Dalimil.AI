@@ -64,10 +64,34 @@ function keepsTables(
 }
 
 /**
+ * The text around a passage that is removed, without what the removal would
+ * leave hanging: a comma before the sentence's end ("…připravovala, .") or
+ * two spaces in a row. A passage that is replaced keeps its surroundings.
+ */
+function mended(
+  before: string,
+  replacement: string,
+  after: string,
+): [string, string] {
+  if (replacement !== "") return [before, after];
+  if (/^[ \t]*[.!?;]/.test(after)) {
+    return [
+      before.replace(/[ \t]*,?[ \t]*$/, ""),
+      after.replace(/^[ \t]+/, ""),
+    ];
+  }
+  if (/[ \t]$/.test(before) && /^[ \t]/.test(after)) {
+    return [before, after.replace(/^[ \t]+/, "")];
+  }
+  return [before, after];
+}
+
+/**
  * Applies the reviewer's fixes in order, each on the text left by the
  * previous ones. A fix is skipped when its passage is empty, does not change,
  * is not found exactly once, touches the heading (the first line and its
- * line break), or would take a table apart (`keepsTables`).
+ * line break), or would take a table apart (`keepsTables`). A removed passage
+ * leaves no hanging comma or double space behind (`mended`).
  */
 export function applyReviewFixes(
   chapterText: string,
@@ -83,7 +107,12 @@ export function applyReviewFixes(
     const headingEnd = text.indexOf("\n");
     if (headingEnd === -1 || at <= headingEnd) continue;
     if (!keepsTables(text, at, quote, replacement)) continue;
-    text = text.slice(0, at) + replacement + text.slice(at + quote.length);
+    const [before, after] = mended(
+      text.slice(0, at),
+      replacement,
+      text.slice(at + quote.length),
+    );
+    text = before + replacement + after;
     applied.push(fix);
   }
   return { text, applied };

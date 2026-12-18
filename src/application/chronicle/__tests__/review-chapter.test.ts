@@ -46,6 +46,18 @@ describe("applyReviewFixes", () => {
     expect(out.applied).toEqual([fix]);
   });
 
+  it("leaves no hanging comma or double space where a passage was removed", () => {
+    const text =
+      "# K\n\nTřetí se na zkoušky připravovala, a v lednu začaly tréninky. Pak přišel ples a zábava.";
+    const out = applyReviewFixes(text, [
+      { quote: "a v lednu začaly tréninky", replacement: "", reason: "r" },
+      { quote: "přišel ples a", replacement: "", reason: "r" },
+    ]);
+    expect(out.text).toBe(
+      "# K\n\nTřetí se na zkoušky připravovala. Pak zábava.",
+    );
+  });
+
   it("skips a passage that is missing or found twice", () => {
     const text = "# K\n\nA a A.";
     const out = applyReviewFixes(text, [
