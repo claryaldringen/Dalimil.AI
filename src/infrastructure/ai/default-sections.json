@@ -167,7 +167,7 @@
   {
     "id": "hospodareni",
     "name": "Hospodaření obce",
-    "description": "Jak obec hospodařila: schválený rozpočet, skutečné příjmy, výdaje a výsledek roku, na co šlo nejvíc peněz, dotace a dary spolkům (souhrnně, ne po jednom), změny obecního majetku. Rozpočet, jehož výdaje převyšují příjmy a rozdíl kryjí úspory z minulých let, je schodkový, i když ho zastupitelstvo schválilo jako vyrovnaný – napiš, čím se schodek kryl. Několik odstavců a nejvýš jedna tabulka s největšími položkami; ne opis výkazu.",
+    "description": "Jak obec hospodařila: schválený rozpočet, skutečné příjmy, výdaje a výsledek roku, na co šlo nejvíc peněz, dotace a dary spolkům (souhrnně, ne po jednom), změny obecního majetku. Rozpočet, jehož výdaje převyšují příjmy a rozdíl kryjí úspory z minulých let, je schodkový, i když ho zastupitelstvo schválilo jako vyrovnaný – napiš, čím se schodek kryl. Dva až čtyři odstavce a nejvýš jedna tabulka s největšími položkami; ne opis výkazu, částky zaokrouhlené na tisíce nebo miliony.",
     "keyTerms": [],
     "itemRules": [
       {
@@ -321,7 +321,7 @@
   {
     "id": "pocasi",
     "name": "Počasí",
-    "description": "Jaký byl rok slovy, po ročních obdobích: výkyvy a mimořádné jevy – vedra, mrazy, bouře, povodně, sucho, sníh – a co způsobily v obci (co o nich říkají místní zdroje, třeba zásahy hasičů, má přednost před průměry vzdálené stanice, které je mohou zakrýt; čísla bez události – běžné vodní stavy, nárazy větru, které nic nezpůsobily – se vynechají a celé období se nesoudí podle jednoho čísla; slova jako „mírná zima“, „sníh ležel krátce“ nebo „bez mrazů“ jen tehdy, když je dokládají počty dní, a s vědomím, že stanice stojí jinde než obec); k tomu krátké shrnutí roku (teploty, srážky). Nejvýš jedna malá tabulka.",
+    "description": "Jaký byl rok slovy, po ročních obdobích, vyprávěný dny a týdny, které vybočily: neobvykle teplé dny v zimě, vedra, silné mrazy, poslední jarní a první podzimní mráz, přívalové deště a bouřky, sucho, první sníh a nejvyšší sněhová pokrývka – vždy s dnem – a co způsobily v obci (co o nich říkají místní zdroje, třeba zásahy hasičů, má přednost před měřením vzdálené stanice). Měsíc nebo roční dobu přirovnej k průměru dřívějších let, když ho data dávají (o kolik byl teplejší, kolik procent srážek spadlo), a řekni jednou, že jde o průměr let stanice. Nevypočítávej měsíc po měsíci, kolik dní mrzlo a kolik dní ležel sníh: počty dní patří jednou do shrnutí roku nebo do tabulky. Čísla bez události (běžné vodní stavy, nárazy větru, které nic nezpůsobily) vynech a celé období nesuď podle jednoho čísla; slova jako „mírná zima“ nebo „bez mrazů“ jen tehdy, když je dokládají počty dní a průměry, a s vědomím, že stanice stojí jinde než obec. Na konec krátké shrnutí roku (průměrná teplota, srážky, tropické a mrazové dny). Nejvýš jedna malá tabulka.",
     "keyTerms": [],
     "groupBy": "month",
     "itemRules": [

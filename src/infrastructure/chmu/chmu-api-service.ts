@@ -6,6 +6,7 @@ import type {
   HydroObservation,
   HydroYear,
   MeasuredPeriod,
+  MonthlyClimate,
 } from "@/domain/services/chmu-service";
 
 const BASE_URL = "https://opendata.chmi.cz";
@@ -177,6 +178,14 @@ export class ChmuApiServiceImpl implements ChmuService {
    * also a retry of the weather, or a later load, that comes while one runs.
    * Nothing a reader does stops them; only a stall does.
    */
+  private monthlyClimate = new RecentlyUsed<{
+    at: number;
+    months: MonthlyClimate[];
+  }>(20);
+  private monthlyClimateDownloads = new Map<
+    string,
+    Promise<MonthlyClimate[]>
+  >();
   private historicalDownloads = new Map<
     string,
     Promise<Map<number, ByMonth<WeatherObservation>>>
@@ -467,6 +476,40 @@ export class ChmuApiServiceImpl implements ChmuService {
   }
 
   /**
+   * The station's months of all its years (a file of a few MB), kept for a
+   * day; reads waiting for it share one download.
+   */
+  async fetchMonthlyClimate(stationId: string): Promise<MonthlyClimate[]> {
+    const kept = this.monthlyClimate.get(stationId);
+    if (kept && Date.now() - kept.at < METADATA_KEPT_MS) return kept.months;
+
+    let download = this.monthlyClimateDownloads.get(stationId);
+    if (!download) {
+      const url = `${BASE_URL}/meteorology/climate/historical/data/monthly/mly-${stationId}.json`;
+      download = this.fetchLargeJson<ChmuResponse>(url)
+        .then(monthlyClimate)
+        .catch((err) => {
+          if (err instanceof ChmuHttpError && err.status === 404) return [];
+          throw downloadError(err, `Monthly climate of ${stationId}`);
+        })
+        .then((months) => {
+          this.monthlyClimate.set(stationId, { at: Date.now(), months });
+          return months;
+        });
+      this.monthlyClimateDownloads.set(stationId, download);
+      const started = download;
+      download
+        .finally(() => {
+          if (this.monthlyClimateDownloads.get(stationId) === started) {
+            this.monthlyClimateDownloads.delete(stationId);
+          }
+        })
+        .catch(() => {});
+    }
+    return download;
+  }
+
+  /**
    * When each station measured the daily mean temperature, from ČHMÚ's
    * station metadata (~10 MB): downloaded once a day, shared by the reads
    * waiting for it.
@@ -577,6 +620,30 @@ function* usedReadings(data: ChmuResponse): Generator<WeatherObservation> {
       quality: row[6] as number,
     };
   }
+}
+
+/** A station's monthly mean temperature and precipitation, all its years. */
+function monthlyClimate(data: ChmuResponse): MonthlyClimate[] {
+  // header: STATION,ELEMENT,YEAR,MONTH,TIMEFUNCTION,MDFUNCTION,VALUE,
+  //         FLAG_REPEAT,FLAG_INTERRUPTED
+  const months: MonthlyClimate[] = [];
+  for (const row of data.data.data.values) {
+    const element = row[1];
+    const wanted =
+      (element === "T" && row[4] === "AVG" && row[5] === "AVG") ||
+      (element === "SRA" && row[5] === "SUM");
+    const value = row[6];
+    if (!wanted || typeof value !== "number") continue;
+    // A month ČHMÚ marks as interrupted is not a whole month.
+    if (row[8]) continue;
+    months.push({
+      element: element as "T" | "SRA",
+      year: Number(row[2]),
+      month: Number(row[3]),
+      value,
+    });
+  }
+  return months;
 }
 
 function weatherByMonth(

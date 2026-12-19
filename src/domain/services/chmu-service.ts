@@ -33,6 +33,15 @@ export interface MeasuredPeriod {
   to: string | null; // ISO date-time; null while it still measures it
 }
 
+/** A month of a station's past: its mean temperature or its precipitation. */
+export interface MonthlyClimate {
+  element: "T" | "SRA";
+  year: number;
+  month: number; // 1–12
+  /** °C (the month's mean) or mm (the month's sum). */
+  value: number;
+}
+
 export interface HydroObservation {
   date: string; // ISO date
   level: number | null; // cm
@@ -76,6 +85,12 @@ export interface ChmuService {
    * ČHMÚ's station metadata. Fails with status 404 when ČHMÚ has none.
    */
   fetchTemperaturePeriods(): Promise<ReadonlyMap<string, MeasuredPeriod[]>>;
+  /**
+   * The station's months as ČHMÚ publishes them for all its years: the mean
+   * temperature and the sum of precipitation. Nothing for a station ČHMÚ
+   * has no monthly file of.
+   */
+  fetchMonthlyClimate(stationId: string): Promise<MonthlyClimate[]>;
   /** Fails with status 404 when ČHMÚ has nothing of the station's year. */
   fetchHydroYear(stationId: string, year: number): Promise<HydroYear>;
 }

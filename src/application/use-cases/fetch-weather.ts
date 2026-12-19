@@ -2,6 +2,7 @@ import type { MunicipalitySourceRepository } from "@/domain/repositories/municip
 import type {
   ChmuService,
   MeasuredPeriod,
+  MonthlyClimate,
   WeatherObservation,
   MeteoStation,
 } from "@/domain/services/chmu-service";
@@ -350,6 +351,29 @@ async function readWeatherMonths(
   let found: FoundStation | null | undefined;
   let foundGave = false;
 
+  // What the same months were like in the station's earlier years.
+  const histories = new Map<string, Promise<MonthlyClimate[]>>();
+  const historyOf = (stationId: string) => {
+    let history = histories.get(stationId);
+    if (!history) {
+      // A comparison that cannot be downloaded is left out, not an outage.
+      history = Promise.resolve()
+        .then(() => chmuService.fetchMonthlyClimate(stationId))
+        .catch((err) => {
+          console.warn(
+            `[weather] No monthly history of station ${stationId}:`,
+            err instanceof Error ? err.message : err,
+          );
+          return [];
+        });
+      histories.set(stationId, history);
+    }
+    return history;
+  };
+  const ofYear: WeatherObservation[] = [];
+  const monthsRead: number[] = [];
+  const temperatureStations = new Set<string>();
+
   for (const month of ALL_MONTHS) {
     // Fetch from configured station
     let observations: WeatherObservation[] = [];
@@ -429,6 +453,17 @@ async function readWeatherMonths(
     }
     parts.push(...monthWeatherSentences(observations));
 
+    const temperatureStationId = temperatureFrom?.id ?? config.stationId;
+    const usual = usualSentence(
+      summary,
+      usualOf(await historyOf(temperatureStationId), "T", year, [month]),
+      usualOf(await historyOf(config.stationId), "SRA", year, [month]),
+    );
+    if (usual) parts.push(usual);
+    ofYear.push(...observations);
+    monthsRead.push(month);
+    if (summary.avgTemp !== null) temperatureStations.add(temperatureStationId);
+
     const mm = String(month).padStart(2, "0");
     const lastDay = new Date(year, month, 0).getDate();
 
@@ -442,6 +477,45 @@ async function readWeatherMonths(
       date: new Date(`${year}-${mm}-01`),
       dateEnd: new Date(`${year}-${mm}-${lastDay}`),
       tags: ["pocasi", MONTH_NAMES[month - 1], String(year)],
+    });
+  }
+
+  // The year at a glance: the days that stood out, for a writer who would
+  // otherwise tell the year as twelve months of counts.
+  if (monthsRead.length === ALL_MONTHS.length) {
+    const parts: string[] = [];
+    if (measuredAt) parts.push(`Měřeno na stanici ${measuredAt}.`);
+    parts.push(...yearWeatherSentences(ofYear, year));
+    const usual = usualSentence(
+      computeMonthlySummary(ofYear),
+      // The year's temperature has a usual value only from one station.
+      temperatureStations.size === 1
+        ? usualOf(
+            await historyOf([...temperatureStations][0]),
+            "T",
+            year,
+            ALL_MONTHS,
+          )
+        : null,
+      usualOf(await historyOf(config.stationId), "SRA", year, ALL_MONTHS),
+      "roku",
+    );
+    if (usual) {
+      parts.push(
+        usual,
+        "Průměr dřívějších let je průměr let, ze kterých má stanice data, ne klimatický normál ČHMÚ.",
+      );
+    }
+    readings.push({
+      source: "weather",
+      title: `Počasí roku ${year} – výrazné dny a srovnání s minulými lety – ${municipality.name}`,
+      content: parts.join(" "),
+      type: "weather",
+      category: "pocasi",
+      sourceUrl: `https://opendata.chmi.cz/meteorology/climate/`,
+      date: new Date(`${year}-01-01`),
+      dateEnd: new Date(`${year}-12-31`),
+      tags: ["pocasi", "rok", String(year)],
     });
   }
 
@@ -535,6 +609,210 @@ export function monthWeatherSentences(
       `Maximální náraz větru ${czechNumber(summary.maxGust.value)} m/s dne ${formatCzDate(summary.maxGust.date)}`,
     );
   return parts;
+}
+
+/** Fewest earlier years a usual value is told from, and the most. */
+const MIN_USUAL_YEARS = 8;
+const MAX_USUAL_YEARS = 30;
+
+/** What a month (or the year) was usually like in the station's earlier years. */
+interface Usual {
+  value: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * The mean of `months` over the station's years before `year` (the last
+ * thirty at most): the mean temperature, or the sum of precipitation. Only
+ * years that have every one of the months count; with fewer than eight
+ * there is no usual value.
+ */
+export function usualOf(
+  history: MonthlyClimate[],
+  element: "T" | "SRA",
+  year: number,
+  months: number[],
+): Usual | null {
+  const byYear = new Map<number, number[]>();
+  for (const m of history) {
+    if (m.element !== element || !months.includes(m.month)) continue;
+    if (m.year >= year || m.year < year - MAX_USUAL_YEARS) continue;
+    const values = byYear.get(m.year) ?? [];
+    values.push(m.value);
+    byYear.set(m.year, values);
+  }
+  const whole = [...byYear].filter(([, v]) => v.length === months.length);
+  if (whole.length < MIN_USUAL_YEARS) return null;
+  const perYear = whole.map(([, v]) => {
+    const sum = v.reduce((a, b) => a + b, 0);
+    return element === "T" ? sum / v.length : sum;
+  });
+  const years = whole.map(([y]) => y);
+  return {
+    value:
+      Math.round((perYear.reduce((a, b) => a + b, 0) / perYear.length) * 10) /
+      10,
+    from: Math.min(...years),
+    to: Math.max(...years),
+  };
+}
+
+/**
+ * How the month (or the year) stood against the station's earlier years:
+ * "Proti průměru téhož měsíce z let 2014–2022 na téže stanici: teplota o
+ * 2,7 °C vyšší (průměr 0,3 °C), srážky 89 % (průměr 41,2 mm)."
+ */
+function usualSentence(
+  summary: { avgTemp: number | null; totalPrecip: number | null },
+  temperature: Usual | null,
+  precipitation: Usual | null,
+  of = "téhož měsíce",
+): string | null {
+  const told: string[] = [];
+  if (temperature && summary.avgTemp !== null) {
+    const diff = Math.round((summary.avgTemp - temperature.value) * 10) / 10;
+    const how =
+      diff === 0
+        ? "stejná"
+        : `o ${czechNumber(Math.abs(diff))} °C ${diff > 0 ? "vyšší" : "nižší"}`;
+    told.push(
+      `teplota ${how} (průměr let ${temperature.from}–${temperature.to} ${czechNumber(temperature.value)} °C)`,
+    );
+  }
+  if (
+    precipitation &&
+    summary.totalPrecip !== null &&
+    precipitation.value > 0
+  ) {
+    const share = Math.round((summary.totalPrecip / precipitation.value) * 100);
+    told.push(
+      `srážky ${share} % (průměr let ${precipitation.from}–${precipitation.to} ${czechNumber(precipitation.value)} mm)`,
+    );
+  }
+  if (told.length === 0) return null;
+  return `Proti průměru ${of} z dřívějších let na téže stanici: ${told.join(", ")}.`;
+}
+
+/** Most days one list of the year's days names. */
+const MAX_LISTED_DAYS = 6;
+
+/**
+ * The year's days that stood out, for the writer to tell the year by: the
+ * warmest and the coldest day, how many tropical, summer, frost and ice
+ * days, the last frost of spring and the first of autumn, warm days of the
+ * winter months, the days of heavy rain and the deepest snow.
+ */
+export function yearWeatherSentences(
+  observations: WeatherObservation[],
+  year: number,
+): string[] {
+  const of = (element: string) =>
+    observations
+      .filter((o) => o.element === element)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  const maxTemps = of("TMA");
+  const minTemps = of("TMI");
+  const precip = of("SRA");
+  const snow = of("SCE");
+  const top = (arr: WeatherObservation[]) =>
+    arr.length ? arr.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+  const bottom = (arr: WeatherObservation[]) =>
+    arr.length ? arr.reduce((a, b) => (b.value < a.value ? b : a)) : null;
+  const listed = (days: WeatherObservation[], unit: string) =>
+    [...days]
+      .sort((a, b) => b.value - a.value)
+      .slice(0, MAX_LISTED_DAYS)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => `${formatCzDate(d.date)} ${czechNumber(d.value)} ${unit}`)
+      .join(", ");
+  const parts: string[] = [];
+
+  const warmest = top(maxTemps);
+  const coldest = bottom(minTemps);
+  if (warmest) {
+    parts.push(
+      `Nejteplejší den roku ${formatCzDate(warmest.date)} (${czechNumber(warmest.value)} °C).`,
+    );
+  }
+  if (coldest) {
+    parts.push(
+      `Nejchladnější den roku ${formatCzDate(coldest.date)} (${czechNumber(coldest.value)} °C).`,
+    );
+  }
+  if (maxTemps.length) {
+    const tropical = maxTemps.filter((o) => o.value >= 30);
+    const summer = maxTemps.filter((o) => o.value >= 25);
+    const ice = maxTemps.filter((o) => o.value < 0);
+    parts.push(
+      `Tropických dní (30 °C a víc) ${tropical.length}${tropical.length ? ` (${daySpan({ first: tropical[0].date, last: tropical.at(-1)!.date })})` : ""}, letních dní (25 °C a víc) ${summer.length}, ledových dní (celý den pod nulou) ${ice.length}.`,
+    );
+    const winter = maxTemps.filter(
+      (o) => [0, 1, 11].includes(new Date(o.date).getMonth()) && o.value >= 10,
+    );
+    if (winter.length) {
+      parts.push(
+        `Teplé dny v zimních měsících (10 °C a víc) ${winter.length}, nejteplejší: ${listed(winter, "°C")}.`,
+      );
+    }
+  }
+  if (minTemps.length) {
+    const frost = minTemps.filter((o) => o.value < 0);
+    const half = `${year}-07-01`;
+    const lastSpring = frost.filter((o) => o.date < half).at(-1);
+    const firstAutumn = frost.find((o) => o.date >= half);
+    let text = `Mrazových dní ${frost.length}`;
+    if (lastSpring) {
+      text += `, poslední jarní mráz ${formatCzDate(lastSpring.date)}`;
+    }
+    if (firstAutumn) {
+      text += `, první podzimní mráz ${formatCzDate(firstAutumn.date)}`;
+    }
+    // A date already ends with its period.
+    parts.push(text.endsWith(".") ? text : `${text}.`);
+  }
+  const heavy = precip.filter((o) => o.value >= 20);
+  if (heavy.length) {
+    parts.push(
+      `Dny s vydatným deštěm nebo sněžením (20 mm a víc) ${heavy.length}: ${listed(heavy, "mm")}.`,
+    );
+  }
+  const dry = longestDrySpell(precip);
+  if (dry && dry.days >= 10) {
+    parts.push(
+      `Nejdelší období beze srážek ${dry.days} dní (od ${formatCzDate(dry.first)} do ${formatCzDate(dry.last)}).`,
+    );
+  }
+  const deepest = top(snow);
+  if (deepest && deepest.value > 0) {
+    parts.push(
+      `Sníh ležel ${daysCount(snow.filter((o) => o.value > 0).length)} v roce, nejvíc ${czechNumber(deepest.value)} cm dne ${formatCzDate(deepest.date)}`,
+    );
+  }
+  return parts;
+}
+
+/** The longest run of days in a row without measurable precipitation. */
+function longestDrySpell(
+  precip: WeatherObservation[],
+): { days: number; first: string; last: string } | null {
+  let best: { days: number; first: string; last: string } | null = null;
+  let run: WeatherObservation[] = [];
+  const close = () => {
+    if (run.length > (best?.days ?? 0)) {
+      best = { days: run.length, first: run[0].date, last: run.at(-1)!.date };
+    }
+    run = [];
+  };
+  for (const day of precip) {
+    const follows =
+      run.length === 0 ||
+      Date.parse(day.date) - Date.parse(run.at(-1)!.date) === DAY_MS;
+    if (day.value > 0 || !follows) close();
+    if (day.value <= 0) run.push(day);
+  }
+  close();
+  return best;
 }
 
 /** "1 den", "3 dny", "12 dní". */

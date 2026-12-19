@@ -432,7 +432,8 @@ describe("readWeather", () => {
           notFound(),
         );
         const entries = await read(service, repository);
-        expect(entries).toHaveLength(12);
+        // Twelve months and the year at a glance.
+        expect(entries).toHaveLength(13);
         expect(entries[0].content).not.toContain("teplota");
         expect(repository.mergeConfigIf).not.toHaveBeenCalled();
       });

@@ -20,6 +20,7 @@ export function fakePublicDataDeps() {
       ),
       fetchMeteoStations: vi.fn(async () => []),
       fetchTemperaturePeriods: vi.fn(async () => new Map()),
+      fetchMonthlyClimate: vi.fn(async () => []),
       fetchHydroYear: vi.fn(async () => ({
         readings: "hourly" as const,
         days: [],

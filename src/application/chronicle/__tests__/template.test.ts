@@ -107,7 +107,7 @@ describe("describeTemplate", () => {
     expect(national.description).toMatch(/nejvýš pět/i);
     expect(national.description).toMatch(/obc/);
     const weather = chapters.find((c) => c.name === "Počasí")!;
-    expect(weather.description).toMatch(/výkyvy|mimořádn/i);
+    expect(weather.description).toMatch(/vybočil|mimořádn/i);
     // The council's work is told, not copied from its minutes.
     const council = chapters
       .flatMap((c) => c.children)
