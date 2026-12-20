@@ -35,14 +35,8 @@ describe("usualOf", () => {
     });
   });
 
-  it("has no usual value from fewer than five years", () => {
-    expect(usualOf(januaries(2019, 2022, 1), "T", 2023, [1])).toBeNull();
-    // A station that began in 2016 has seven, which the sentence names.
-    expect(usualOf(januaries(2016, 2022, 1), "T", 2023, [1])).toEqual({
-      value: 1,
-      from: 2016,
-      to: 2022,
-    });
+  it("has no usual value from fewer than eight years", () => {
+    expect(usualOf(januaries(2016, 2022, 1), "T", 2023, [1])).toBeNull();
   });
 
   it("sums precipitation over a year and counts only whole years", () => {

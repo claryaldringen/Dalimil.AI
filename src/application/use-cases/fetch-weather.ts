@@ -611,8 +611,12 @@ export function monthWeatherSentences(
   return parts;
 }
 
-/** Fewest earlier years a usual value is told from, and the most. */
-const MIN_USUAL_YEARS = 5;
+/**
+ * Fewest earlier years a usual value is told from, and the most. Fewer than
+ * eight mislead: against seven warm years (2016–2022) an average June came
+ * out "colder than usual".
+ */
+const MIN_USUAL_YEARS = 8;
 const MAX_USUAL_YEARS = 30;
 
 /** What a month (or the year) was usually like in the station's earlier years. */
