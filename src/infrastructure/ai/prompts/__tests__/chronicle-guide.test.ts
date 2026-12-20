@@ -137,7 +137,7 @@ describe("what a chronicle is", () => {
 
   it("keeps the source out of the text, but says whose the statistics are", () => {
     expect(guide).toContain("Do textu nepatří ani stopa zdroje");
-    expect(guide).toContain("řekni jednou, čí jsou");
+    expect(guide).toContain("řekni jednou a krátce, čí jsou");
   });
 
   it("describes an event by what happened at it, not by how it was announced", () => {

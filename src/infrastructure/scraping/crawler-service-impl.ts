@@ -239,9 +239,8 @@ export class CrawlerServiceImpl implements CrawlerService {
         if (url.protocol !== "http:" && url.protocol !== "https:") continue;
         const file = documentName(url);
         if (!file) continue;
-        const text = match[2]
-          .replace(/<[^>]*>/g, " ")
-          .replace(/&nbsp;/g, " ")
+        const text = decodeEntities(match[2].replace(/<[^>]*>/g, " "))
+          .replace(/\u00a0/g, " ")
           .replace(/\s+/g, " ")
           .trim();
         if (!documents.has(url.href)) {

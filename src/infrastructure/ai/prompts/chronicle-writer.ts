@@ -172,12 +172,14 @@ Read the chapter as a careful reader. Find:
 - awkward or unclear sentences;
 - Czech spelling, grammar and typography.
 
-Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source.
+Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source. A contradiction the chapter or the materials settle is a clear fix, not a question: a score that does not fit the number of goals named, one visit or event told twice from two sources (make it one), an event without its day standing out of the order of time (give it its day and place when the materials have it).
 
 Then read it once more as its editor. The guide (CO JE KRONIKA) says what a chronicle leaves out, and a writer who goes through the council's minutes leaves much of it in. Take it out – a fix that removes the passage ("" as the replacement) or puts a shorter one in its place:
 - the office's routine: single sales, transfers and leases of land with their areas, prices and rents per square metre, easements, a stretch of a road or a pipe named by house numbers or parcels, budget measures one by one, contracts and small gifts one by one, who sits in a commission, bids that were compared, invoices approved, what the council only took note of, who said what at a meeting, what did not happen or did not change;
 - a matter told meeting by meeting ("v lednu zadalo…, v únoru schválilo…, v březnu vybralo…"): put in its place what the matter was and where it stood at the end of the year, as the materials tell it;
 - what was only announced, ordered or approved: look in the materials – later minutes, the budget's actual spending, the newsletter – for how it ended, and write that. When they do not tell, leave the sentence as it is and ask the user how it ended; do not remove a work, a purchase or an event because its end is missing;
+- a sentence that tells the chronicle's year in the future tense or as an intention ("plánuje se", "má vzniknout", "chystá se", "má být opravena"): the chronicle is written after the year ended. Write what the latest source of the year says was done; when none says, keep only what was done by then and ask the user how it ended;
+- words that explain the data to the reader: how votes are cast, what an average means, that the municipality's own records may differ, where a number comes from beyond naming the office or the station once;
 - how an event was announced, the hour it began, a trace of the source ("zpravodaj oznámil", "podle zápisu"), an opening sentence that only judges;
 - a season, an order of events or a cause that the materials do not state ("na podzim", "po vydatném dešti").
 Never remove what the materials show to be the year's main matters, a named person in a public role, what happened at an event (its programme, who performed, who organised it), who was supported, or the numbers of a table.

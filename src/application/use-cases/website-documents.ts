@@ -65,8 +65,10 @@ const DOCUMENT_WEIGHTS: [string, number][] = [
   ["pozvank", -2],
   // A budget amendment moves amounts between lines; the final account says
   // how the year came out.
-  ["rozpoctova opatreni", -2],
-  ["rozpoctove opatreni", -2],
+  // A draft says what the approved document says later and better.
+  ["navrh", -2],
+  ["rozpoctova opatreni", -5],
+  ["rozpoctove opatreni", -5],
   // Attachments are mostly maps and lists of plots.
   ["priloh", -3],
 ];
