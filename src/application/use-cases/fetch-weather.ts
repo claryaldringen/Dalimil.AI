@@ -612,7 +612,7 @@ export function monthWeatherSentences(
 }
 
 /** Fewest earlier years a usual value is told from, and the most. */
-const MIN_USUAL_YEARS = 8;
+const MIN_USUAL_YEARS = 5;
 const MAX_USUAL_YEARS = 30;
 
 /** What a month (or the year) was usually like in the station's earlier years. */

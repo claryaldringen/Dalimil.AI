@@ -64,8 +64,9 @@ describe("findYearDocuments", () => {
     };
     const { deps } = finder([page("https://mesto.cz/"), periodical], {
       "https://mesto.cz/zivot/stitecky-list/": [
-        doc("https://mesto.cz/up/sl124.pdf", "Štítecký list č. 1/2024"),
+        doc("https://mesto.cz/up/sl224.pdf", "Štítecký list č. 2/2024"),
         doc("https://mesto.cz/up/sl423.pdf", "Štítecký list č. 4/2023"),
+        doc("https://mesto.cz/up/sl124.pdf", "Štítecký list č. 1/2024"),
         // Uploaded in 2023, but an issue of 2022.
         doc("https://mesto.cz/up/2023/12/sl422.pdf", "Štítecký list č. 4/2022"),
         doc("https://mesto.cz/up/2023/12/rad.pdf", "Knihovní řád"),
@@ -76,6 +77,8 @@ describe("findYearDocuments", () => {
     // The issue is read before the page that lists it.
     expect(documents.map((d) => d.url)).toEqual([
       "https://mesto.cz/up/sl423.pdf",
+      // December of 2023 is told in the first issue of 2024.
+      "https://mesto.cz/up/sl124.pdf",
       "https://mesto.cz/zivot/stitecky-list/",
     ]);
   });

@@ -111,6 +111,8 @@ function hasWord(text: string, word: string): boolean {
 
 /** An issue of a periodical, whatever it is called: "č. 4/2023". */
 const ISSUE = /(?:^|[^\d/.])\d{1,2}\s?\/\s?(?:19|20)\d{2}(?![\d/])/;
+/** The first issue of a year, by its number. */
+const FIRST_ISSUE = /(?:^|[^\d/.])0?1\s?\/\s?((?:19|20)\d{2})(?![\d/])/;
 /** What an issue of the municipality's own periodical is worth. */
 const ISSUE_WEIGHT = 2;
 
@@ -127,8 +129,14 @@ function weight(text: string): number {
  * ("/uploads/2023/12/") says when the file was put there, not what it is of.
  */
 function documentYears(doc: WebsiteDocumentLink): string[] {
-  const named = yearsIn(normalize(doc.label));
-  if (named.length > 0) return named;
+  const label = normalize(doc.label);
+  const named = yearsIn(label);
+  if (named.length > 0) {
+    // The first issue of a periodical tells the end of the year before it:
+    // December is in "č. 1/2024".
+    const first = FIRST_ISSUE.exec(label);
+    return first ? [...named, String(Number(first[1]) - 1)] : named;
+  }
   return yearsIn(
     normalize(safeDecode(doc.url)).replace(/\/(?:19|20)\d{2}\/\d{1,2}\//g, "/"),
   );
