@@ -774,7 +774,7 @@ export function yearWeatherSentences(
   const heavy = precip.filter((o) => o.value >= 20);
   if (heavy.length) {
     parts.push(
-      `Dny s vydatným deštěm nebo sněžením (20 mm a víc) ${heavy.length}: ${listed(heavy, "mm")}.`,
+      `Dny s vydatným deštěm nebo sněžením (20 mm a víc) ${heavy.length}${heavy.length > MAX_LISTED_DAYS ? ", nejvydatnější" : ""}: ${listed(heavy, "mm")}.`,
     );
   }
   const dry = longestDrySpell(precip);
