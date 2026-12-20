@@ -334,7 +334,7 @@
   {
     "id": "pohyb-obyvatelstva",
     "name": "Pohyb obyvatelstva",
-    "description": "Počty narozených, zemřelých, přistěhovaných a odstěhovaných, sňatků a rozvodů; stav obyvatel k 31. 12. Jména žijících lidí jen s jejich souhlasem.",
+    "description": "Počty narozených, zemřelých, přistěhovaných a odstěhovaných, sňatků a rozvodů; stav obyvatel k 31. 12. Když kronikář dal jména narozených, zemřelých, novomanželů a jubilantů a potvrdil souhlas žijících, uveď je tak, jak je dal; jinak jen počty.",
     "keyTerms": [],
     "itemRules": [
       {

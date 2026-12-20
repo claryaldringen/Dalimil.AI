@@ -590,7 +590,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     planChronicle: tool({
-      description: `Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a few minutes. Present the proposed chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${WORKFLOW_RULES.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline. ${FAILED_SOURCES}`,
+      description: `Plans this year: from all materials and the chapters proposes extra chapters for what was special about the year (with the reason) and lists the information missing per chapter. Takes up to a few minutes. Present the proposed chapters with their reasons, then ask about the missing information one question at a time and save each answer with saveFacts. ${WORKFLOW_RULES.askForPeople} Offer that choice with offerChoices. ${WORKFLOW_RULES.extraChaptersThisYearOnly} When the user agrees on the chapters, call setChapters with the whole outline. ${FAILED_SOURCES}`,
       inputSchema: z.object({}),
       execute: async (_input, { abortSignal, toolCallId }) => {
         const activity = createActivityReporter(ctx.writer, toolCallId);
