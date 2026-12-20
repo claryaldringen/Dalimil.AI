@@ -57,6 +57,26 @@ const doc = (url: string, label: string) => ({ url, label });
 const noPage = async () => null;
 
 describe("findYearDocuments", () => {
+  it("finds the year's issues of a periodical on a page that names the year", async () => {
+    const periodical = {
+      ...page("https://mesto.cz/zivot/stitecky-list/", "Štítecký list"),
+      yearMentions: { "2023": 4 },
+    };
+    const { deps } = finder([page("https://mesto.cz/"), periodical], {
+      "https://mesto.cz/zivot/stitecky-list/": [
+        doc("https://mesto.cz/up/sl124.pdf", "Štítecký list č. 1/2024"),
+        doc("https://mesto.cz/up/sl423.pdf", "Štítecký list č. 4/2023"),
+        doc("https://mesto.cz/up/inzerce.xls", "Objednávkový formulář"),
+      ],
+    });
+    const { documents } = await findYearDocuments(deps, "m1", 2023);
+    // The issue is read before the page that lists it.
+    expect(documents.map((d) => d.url)).toEqual([
+      "https://mesto.cz/up/sl423.pdf",
+      "https://mesto.cz/zivot/stitecky-list/",
+    ]);
+  });
+
   it("looks for documents only on pages that list them", async () => {
     const { deps, fetchPage } = finder(
       [

@@ -1,3 +1,4 @@
+import { decodeEntities } from "@/lib/page-text";
 import { createHash } from "crypto";
 import { isPrivateUrl } from "@/lib/url-safety";
 import type {
@@ -219,7 +220,10 @@ export class CrawlerServiceImpl implements CrawlerService {
 
   private extractTitle(html: string): string | null {
     const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    return match ? match[1].trim() : null;
+    // "Štítecký list &#8211; Město Štíty" is a title with a dash.
+    return match
+      ? decodeEntities(match[1]).replace(/\s+/g, " ").trim() || null
+      : null;
   }
 
   private extractDocuments(

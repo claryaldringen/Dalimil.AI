@@ -103,10 +103,15 @@ function hasWord(text: string, word: string): boolean {
   return false;
 }
 
+/** An issue of a periodical, whatever it is called: "č. 4/2023". */
+const ISSUE = /(?:^|[^\d/.])\d{1,2}\s?\/\s?(?:19|20)\d{2}(?![\d/])/;
+/** What an issue of the municipality's own periodical is worth. */
+const ISSUE_WEIGHT = 2;
+
 function weight(text: string): number {
   return DOCUMENT_WEIGHTS.reduce(
     (sum, [word, w]) => sum + (hasWord(text, word) ? w : 0),
-    0,
+    ISSUE.test(text) ? ISSUE_WEIGHT : 0,
   );
 }
 
@@ -161,8 +166,18 @@ export async function findYearDocuments(
     )
     .slice(0, MAX_LISTING_PAGES);
 
+  // A page that names the year may list its documents under any name – a
+  // periodical is called after the place, not "zpravodaj".
+  const listed = new Set(pages.map((p) => p.url));
+  const namingYear = crawled
+    .map((p) => ({ page: p, mentions: p.yearMentions?.[yearText] ?? 0 }))
+    .filter((p) => p.mentions > 0 && !listed.has(p.page.url))
+    .sort((a, b) => b.mentions - a.mentions || a.page.depth - b.page.depth)
+    .slice(0, MAX_YEAR_PAGES)
+    .map(({ page }) => ({ url: page.url, ofYear: false }));
+
   const found = new Map<string, WebsiteDocumentLink & { score: number }>();
-  for (const listing of pages) {
+  for (const listing of [...pages, ...namingYear]) {
     const result = await deps.crawlerService.fetchPage(
       listing.url,
       new URL(listing.url).origin + "/",
