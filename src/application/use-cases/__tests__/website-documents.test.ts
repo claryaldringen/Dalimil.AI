@@ -57,6 +57,22 @@ const doc = (url: string, label: string) => ({ url, label });
 const noPage = async () => null;
 
 describe("findYearDocuments", () => {
+  it("reads the next spring's issue for the end of the year", async () => {
+    const listing = page("https://obec.cz/zpravodaj/", "Zpravodaj");
+    const { deps } = finder([listing], {
+      "https://obec.cz/zpravodaj/": [
+        doc("https://obec.cz/z/jaro23.pdf", "Oslavický zpravodaj jaro 2023"),
+        doc("https://obec.cz/z/leto23.pdf", "Oslavický zpravodaj léto 2023"),
+        doc("https://obec.cz/z/zima22.pdf", "Oslavický zpravodaj zima 2022"),
+      ],
+    });
+    const { documents } = await findYearDocuments(deps, "m1", 2022);
+    expect(documents.map((d) => d.url).sort()).toEqual([
+      "https://obec.cz/z/jaro23.pdf",
+      "https://obec.cz/z/zima22.pdf",
+    ]);
+  });
+
   it("finds the year's issues of a periodical on a page that names the year", async () => {
     const periodical = {
       ...page("https://mesto.cz/zivot/stitecky-list/", "Štítecký list"),

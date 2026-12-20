@@ -113,6 +113,8 @@ function hasWord(text: string, word: string): boolean {
 const ISSUE = /(?:^|[^\d/.])\d{1,2}\s?\/\s?(?:19|20)\d{2}(?![\d/])/;
 /** The first issue of a year, by its number. */
 const FIRST_ISSUE = /(?:^|[^\d/.])0?1\s?\/\s?((?:19|20)\d{2})(?![\d/])/;
+/** The first issue of a year, by its season or month ("jaro 2023"). */
+const FIRST_SEASON = /\b(?:jaro|leden|unor)\s+((?:19|20)\d{2})\b/;
 /** What an issue of the municipality's own periodical is worth. */
 const ISSUE_WEIGHT = 2;
 
@@ -134,7 +136,7 @@ function documentYears(doc: WebsiteDocumentLink): string[] {
   if (named.length > 0) {
     // The first issue of a periodical tells the end of the year before it:
     // December is in "č. 1/2024".
-    const first = FIRST_ISSUE.exec(label);
+    const first = FIRST_ISSUE.exec(label) ?? FIRST_SEASON.exec(label);
     return first ? [...named, String(Number(first[1]) - 1)] : named;
   }
   return yearsIn(

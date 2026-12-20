@@ -174,9 +174,23 @@ async function main() {
     const toRead = documents
       .filter((d) => !skipped.includes(d))
       .slice(0, maxDocuments);
+    // The app remembers what it read and does not read it twice; this script
+    // reads again, so what an earlier run took from a document goes first.
+    const earlier = (
+      await c.knowledgeItemRepository.findByMunicipality(municipalityId, {
+        sourceType: "crawl",
+      })
+    ).filter((i) => i.metadata?.fileName);
     const read = await mapConcurrent(
       toRead,
       async (d) => {
+        const old = earlier.filter((i) => i.sourceUrl === d.url);
+        if (old.length > 0) {
+          await c.knowledgeItemRepository.deleteMany(
+            municipalityId,
+            old.map((i) => i.id),
+          );
+        }
         const r = await readWebsiteDocument(c, {
           municipalityId,
           userId: user.id,
