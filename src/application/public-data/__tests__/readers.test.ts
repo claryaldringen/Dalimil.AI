@@ -974,16 +974,20 @@ describe("readElectionResults", () => {
 
   it("returns the results of the elections held in the year, without saving", async () => {
     vi.mocked(fetchMunicipalElectionResults).mockResolvedValue({
-      municipalityCode: "123456",
-      municipalityName: "Kaliště",
+      seats: 7,
       registeredVoters: 100,
       envelopesIssued: 60,
       turnoutPercent: 60,
-      validVotes: 58,
       parties: [
-        { partyCode: 1, partyName: "Sdružení", votes: 58, percentage: 100 },
+        {
+          name: "Sdružení",
+          votes: 380,
+          percentage: 100,
+          candidates: 7,
+          seats: 7,
+          elected: [{ name: "Jana Nová", votes: 58 }],
+        },
       ],
-      candidates: [],
     });
     const repository = untouchedRepository();
 
@@ -1001,7 +1005,12 @@ describe("readElectionResults", () => {
       category: "volby",
       tags: ["volby", "komunal"],
     });
-    expect(entries[0].content).toContain("Účast: 60,0 %");
+    expect(entries[0].content).toContain(
+      "Volilo se 7 členů zastupitelstva. Účast: 60,0 % (60 ze 100 zapsaných voličů).",
+    );
+    expect(entries[0].content).toContain(
+      "1. Sdružení – 380 hlasů (100,00 %), kandidátů 7, mandátů 7. Zvoleni: Jana Nová (58 hlasů)",
+    );
     expect(repository.createMany).not.toHaveBeenCalled();
     expect(repository.findByContentHash).not.toHaveBeenCalled();
   });
@@ -1021,14 +1030,11 @@ describe("readElectionResults", () => {
 
   it("keeps the elections that answered when another fails", async () => {
     vi.mocked(fetchMunicipalElectionResults).mockResolvedValue({
-      municipalityCode: "123456",
-      municipalityName: "Kaliště",
+      seats: 7,
       registeredVoters: 100,
       envelopesIssued: 60,
       turnoutPercent: 60,
-      validVotes: 58,
       parties: [],
-      candidates: [],
     });
     vi.mocked(fetchDistrictElectionResults).mockRejectedValue(new Error("503"));
     const entries = await readElectionResults(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parsePresidentialCandidates,
+  parsePresidentialNation,
   parsePresidentialRound,
 } from "../csu-elections-client";
 
@@ -57,5 +58,32 @@ describe("presidential election", () => {
 
   it("gives nothing for a municipality the region does not list", () => {
     expect(parsePresidentialRound(REGION, "999999", 2, names)).toBeNull();
+  });
+
+  it("reads each round in the whole country", () => {
+    const nation = parsePresidentialNation(`<VYSLEDKY><CR>
+<KANDIDAT PORADOVE_CISLO="1" JMENO="Pavel" PRIJMENI="Fischer" HLASY_1KOLO="376705" HLASY_PROC_1KOLO="6.75"/>
+<KANDIDAT PORADOVE_CISLO="4" JMENO="Petr" PRIJMENI="Pavel" HLASY_PROC_1KOLO="35.40" HLASY_PROC_2KOLO="58.32"/>
+<KANDIDAT PORADOVE_CISLO="7" JMENO="Andrej" PRIJMENI="Babiš" HLASY_PROC_1KOLO="34.99" HLASY_PROC_2KOLO="41.67"/>
+<UCAST KOLO="1" UCAST_PROC="68.24"/>
+<UCAST KOLO="2" UCAST_PROC="70.25"/>
+</CR></VYSLEDKY>`);
+    expect(nation.get(1)).toEqual({
+      name: null,
+      turnoutPercent: 68.24,
+      percentages: {
+        "Pavel Fischer": 6.75,
+        "Petr Pavel": 35.4,
+        "Andrej Babiš": 34.99,
+      },
+    });
+    expect(nation.get(2)?.percentages).toEqual({
+      "Petr Pavel": 58.32,
+      "Andrej Babiš": 41.67,
+    });
+  });
+
+  it("has no round of the country in a file without shares", () => {
+    expect(parsePresidentialNation(CANDIDATES).size).toBe(0);
   });
 });

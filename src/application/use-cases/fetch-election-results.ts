@@ -16,6 +16,8 @@ import {
   fetchPresidentialResults,
 } from "@/infrastructure/csu-elections/csu-elections-client";
 import type {
+  ElectionComparison,
+  MunicipalCouncilResult,
   MunicipalityElectionResult,
   PresidentialRound,
 } from "@/infrastructure/csu-elections/csu-elections-client";
@@ -39,6 +41,31 @@ export function electionDistrict(
 // Helpers
 // ---------------------------------------------------------------------------
 
+const percent = (value: number, digits: number) =>
+  `${value.toFixed(digits).replace(".", ",")} %`;
+
+/** Where a comparison's numbers are from, in the locative. */
+function areaOf(comparison: ElectionComparison): string {
+  return comparison.name ? `v okrese ${comparison.name}` : "v celé republice";
+}
+
+/** The wider area's share next to a party's or candidate's own. */
+function comparedShare(
+  comparison: ElectionComparison | undefined,
+  key: string,
+): string {
+  const share = comparison?.percentages[key];
+  return comparison && share !== undefined
+    ? `; ${areaOf(comparison)} ${percent(share, 2)}`
+    : "";
+}
+
+function comparedTurnout(comparison: ElectionComparison | undefined): string {
+  return comparison
+    ? `; ${areaOf(comparison)} byla účast ${percent(comparison.turnoutPercent, 1)}`
+    : "";
+}
+
 function formatElectionContent(
   electionType: ElectionType,
   year: number,
@@ -53,7 +80,7 @@ function formatElectionContent(
   // Turnout
   const turnout = result.turnoutPercent.toFixed(1).replace(".", ",");
   lines.push(
-    `Účast: ${turnout} % (${result.envelopesIssued} ze ${result.registeredVoters} zapsaných voličů, ${result.validVotes} platných hlasů)`,
+    `Účast: ${turnout} % (${result.envelopesIssued} ze ${result.registeredVoters} zapsaných voličů, ${result.validVotes} platných hlasů${comparedTurnout(result.district)})`,
   );
   lines.push("");
 
@@ -62,7 +89,7 @@ function formatElectionContent(
   result.parties.forEach((party, index) => {
     const pct = party.percentage.toFixed(2).replace(".", ",");
     lines.push(
-      `${index + 1}. ${party.partyName} – ${party.votes} hlasů (${pct} %)`,
+      `${index + 1}. ${party.partyName} – ${party.votes} hlasů (${pct} %${comparedShare(result.district, String(party.partyCode))})`,
     );
 
     // Preference votes for candidates of this party
@@ -80,6 +107,29 @@ function formatElectionContent(
   return lines.join("\n");
 }
 
+function formatCouncilContent(
+  year: number,
+  municipalityName: string,
+  result: MunicipalCouncilResult,
+): string {
+  const lines = [
+    `Volby do zastupitelstev obcí ${year} – ${municipalityName}`,
+    "",
+    `Volilo se ${result.seats} členů zastupitelstva. Účast: ${percent(result.turnoutPercent, 1)} (${result.envelopesIssued} ze ${result.registeredVoters} zapsaných voličů).`,
+    "",
+    "Kandidátní listiny (každý volič má tolik hlasů, kolik se volí členů zastupitelstva – hlasů je proto víc než voličů a nejsou to počty voličů):",
+  ];
+  result.parties.forEach((party, index) => {
+    const elected = party.elected
+      .map((e) => `${e.name} (${e.votes} hlasů)`)
+      .join(", ");
+    lines.push(
+      `${index + 1}. ${party.name} – ${party.votes} hlasů (${percent(party.percentage, 2)}), kandidátů ${party.candidates}, mandátů ${party.seats}${elected ? `. Zvoleni: ${elected}` : ""}`,
+    );
+  });
+  return lines.join("\n");
+}
+
 function formatPresidentialContent(
   year: number,
   municipalityName: string,
@@ -90,12 +140,12 @@ function formatPresidentialContent(
     const turnout = round.turnoutPercent.toFixed(1).replace(".", ",");
     lines.push(
       "",
-      `${round.round}. kolo – účast ${turnout} % (${round.envelopesIssued} ze ${round.registeredVoters} zapsaných voličů, ${round.validVotes} platných hlasů):`,
+      `${round.round}. kolo – účast ${turnout} % (${round.envelopesIssued} ze ${round.registeredVoters} zapsaných voličů, ${round.validVotes} platných hlasů${comparedTurnout(round.national)}):`,
     );
     round.candidates.forEach((candidate, index) => {
       const pct = candidate.percentage.toFixed(2).replace(".", ",");
       lines.push(
-        `${index + 1}. ${candidate.name} – ${candidate.votes} hlasů (${pct} %)`,
+        `${index + 1}. ${candidate.name} – ${candidate.votes} hlasů (${pct} %${comparedShare(round.national, candidate.name)})`,
       );
     });
   }
@@ -134,6 +184,7 @@ async function readElectionTypes(
     }
 
     let result: MunicipalityElectionResult | null = null;
+    let council: MunicipalCouncilResult | null = null;
     let rounds: PresidentialRound[] = [];
     let sourceUrl: string;
 
@@ -149,8 +200,10 @@ async function readElectionTypes(
           cisObce,
         );
       } else if (electionType.id === "municipal") {
-        sourceUrl = buildMunicipalElectionUrl(year, cisObce);
-        result = await fetchMunicipalElectionResults(sourceUrl, cisObce);
+        const url = buildMunicipalElectionUrl(year, cisObce);
+        if (!url) continue;
+        sourceUrl = url;
+        council = await fetchMunicipalElectionResults(url);
       } else {
         const url = electionType.buildUrl(year, nutsOkres);
         if (!url) {
@@ -187,6 +240,20 @@ async function readElectionTypes(
         type: "statistic",
         category: "volby",
         date: new Date(year, 0, 15),
+        dateEnd: null,
+        sourceUrl,
+        tags: ["volby", electionType.tag],
+      });
+      continue;
+    }
+    if (council) {
+      readings.push({
+        source: "elections",
+        title: `${electionType.label} ${year} – ${municipality.name}`,
+        content: formatCouncilContent(year, municipality.name, council),
+        type: "statistic",
+        category: "volby",
+        date: new Date(year, 8, 23),
         dateEnd: null,
         sourceUrl,
         tags: ["volby", electionType.tag],

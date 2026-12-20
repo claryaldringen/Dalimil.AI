@@ -68,11 +68,28 @@ export const ELECTION_TYPES: ElectionType[] = [
   },
 ];
 
+/**
+ * The first day of the regular municipal elections of each year: the office
+ * answers only when the day is named.
+ */
+const MUNICIPAL_ELECTION_DAYS: Record<number, string> = {
+  2002: "20021101",
+  2006: "20061020",
+  2010: "20101015",
+  2014: "20141010",
+  2018: "20181005",
+  2022: "20220923",
+};
+
+/** A municipality's council election; null for a year without one. */
 export function buildMunicipalElectionUrl(
   year: number,
   cisObce: string,
-): string {
-  return `${VOLBY_BASE}/pls/kv${year}/vysledky_obec?cislo_obce=${cisObce}`;
+): string | null {
+  const day = MUNICIPAL_ELECTION_DAYS[year];
+  return day
+    ? `${VOLBY_BASE}/pls/kv${year}/vysledky_obec?datumvoleb=${day}&cislo_obce=${cisObce}`
+    : null;
 }
 
 /**

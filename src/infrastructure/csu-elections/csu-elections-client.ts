@@ -31,6 +31,20 @@ export interface MunicipalityElectionResult {
   validVotes: number;
   parties: ElectionPartyResult[];
   candidates: ElectionCandidateVote[];
+  /**
+   * The whole district's result out of the same file, to set the
+   * municipality against; absent where the office files none.
+   */
+  district?: ElectionComparison;
+}
+
+/** A wider area's turnout and shares, to set a municipality against. */
+export interface ElectionComparison {
+  /** The area's name: a district, or null for the whole country. */
+  name: string | null;
+  turnoutPercent: number;
+  /** Share of the valid votes by party code or candidate's name. */
+  percentages: Record<string, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -46,6 +60,8 @@ const ARRAY_TAGS = new Set([
   "STRANA",
   "KANDIDAT",
   "HODN_KAND",
+  "VOLEBNI_STRANA",
+  "ZASTUPITEL",
 ]);
 
 const xmlParser = new XMLParser({
@@ -516,44 +532,102 @@ export async function fetchDistrictElectionResults(
 
   const candidates = await fetchCandidateVotes(url, cisObce, partyCodebook);
 
-  return { ...result, candidates };
+  return {
+    ...result,
+    candidates,
+    district: districtComparison(parsed, partyCodebook),
+  };
+}
+
+/** The district's own totals in a district file; undefined without them. */
+function districtComparison(
+  parsed: unknown,
+  partyCodebook: PartyCodebook,
+): ElectionComparison | undefined {
+  const okres = findArray(parsed, "OKRES")[0];
+  if (!okres || !okres.UCAST) return undefined;
+  const totals = extractMunicipalityResult(okres, partyCodebook);
+  if (totals.parties.length === 0 || totals.validVotes === 0) return undefined;
+  const name = String(okres.NAZ_OKRES ?? "").trim();
+  return {
+    name: name || null,
+    turnoutPercent: totals.turnoutPercent,
+    percentages: Object.fromEntries(
+      totals.parties.map((p) => [String(p.partyCode), p.percentage]),
+    ),
+  };
+}
+
+/** One list of candidates in a municipal election. */
+export interface CouncilParty {
+  name: string;
+  votes: number;
+  percentage: number;
+  candidates: number;
+  seats: number;
+  /** The elected, in the order the office lists them. */
+  elected: { name: string; votes: number }[];
+}
+
+/** A municipal election: who ran for the council and who sits on it. */
+export interface MunicipalCouncilResult {
+  /** Seats on the council. */
+  seats: number;
+  registeredVoters: number;
+  envelopesIssued: number;
+  turnoutPercent: number;
+  /** Most votes first. Each voter has as many votes as there are seats. */
+  parties: CouncilParty[];
 }
 
 /**
- * Fetch municipal election results using a direct cislo_obce endpoint.
- * Used for komunální volby (municipal elections) where district-level XML
- * is not available.
+ * The council election out of the office's answer for one municipality;
+ * null when it holds no result (the municipality did not vote that day).
+ */
+export function parseMunicipalCouncil(
+  xml: string,
+): MunicipalCouncilResult | null {
+  const obec = findArray(xmlParser.parse(xml), "OBEC")[0];
+  if (!obec) return null;
+  const ucast = findArray(obec, "UCAST")[0];
+  const lists = findArray(obec, "VOLEBNI_STRANA");
+  if (!ucast || lists.length === 0) return null;
+  const parties = lists
+    .map((list) => ({
+      name: String(list.NAZEV_STRANY ?? "").trim(),
+      votes: Number(list.HLASY ?? 0),
+      percentage: Number(list.HLASY_PROC ?? 0),
+      candidates: Number(list.KANDIDATU_POCET ?? 0),
+      seats: Number(list.ZASTUPITELE_POCET ?? 0),
+      elected: ensureArray(
+        list.ZASTUPITEL as Record<string, unknown>[] | undefined,
+      ).map((z) => ({
+        name: [z.JMENO, z.PRIJMENI].filter(Boolean).join(" "),
+        votes: Number(z.HLASY ?? 0),
+      })),
+    }))
+    .sort((a, b) => b.votes - a.votes);
+  return {
+    seats: Number(obec.VOLENO_ZASTUP ?? 0),
+    registeredVoters: Number(ucast.ZAPSANI_VOLICI ?? 0),
+    envelopesIssued: Number(ucast.VYDANE_OBALKY ?? 0),
+    turnoutPercent: Number(ucast.UCAST_PROC ?? 0),
+    parties,
+  };
+}
+
+/**
+ * A municipality's council election; null when the office has no result
+ * for it. A failed download throws.
  */
 export async function fetchMunicipalElectionResults(
   url: string,
-  cisObce: string,
-): Promise<MunicipalityElectionResult | null> {
-  const xml = await fetchXml(url);
-  const parsed = xmlParser.parse(xml);
-
-  // In municipal elections the response may contain the OBEC directly
-  const obecNodes = findAllObec(parsed, cisObce);
-
-  // If no OBEC node found, try to treat the root as the municipality data
-  let obec: Record<string, unknown>;
-  if (obecNodes.length > 0) {
-    obec = obecNodes[0];
-  } else {
-    const allObec = findArray(parsed, "OBEC");
-    if (allObec.length > 0) {
-      obec = allObec[0];
-    } else {
-      console.log(`[csu-elections] No municipality data found in ${url}`);
-      return null;
-    }
+): Promise<MunicipalCouncilResult | null> {
+  const result = parseMunicipalCouncil(await fetchXml(url));
+  if (!result) {
+    console.log(`[csu-elections] No municipality data found in ${url}`);
   }
-
-  const partyCodebook = await fetchPartyCodebook(url);
-  const result = extractMunicipalityResult(obec, partyCodebook);
-
-  const candidates = await fetchCandidateVotes(url, cisObce, partyCodebook);
-
-  return { ...result, candidates };
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -568,6 +642,40 @@ export interface PresidentialRound {
   validVotes: number;
   /** Most votes first. */
   candidates: { name: string; votes: number; percentage: number }[];
+  /** The round in the whole country, by candidate's name. */
+  national?: ElectionComparison;
+}
+
+/**
+ * The rounds of a presidential election in the whole country, out of the
+ * candidates' file; a round nobody ran in is left out.
+ */
+export function parsePresidentialNation(
+  xml: string,
+): Map<1 | 2, ElectionComparison> {
+  const parsed = xmlParser.parse(xml);
+  const turnouts = new Map<number, number>();
+  for (const u of findArray(parsed, "UCAST")) {
+    const round = Number(u.KOLO);
+    const turnout = Number(u.UCAST_PROC);
+    if (!isNaN(round) && !isNaN(turnout)) turnouts.set(round, turnout);
+  }
+  const nation = new Map<1 | 2, ElectionComparison>();
+  for (const round of [1, 2] as const) {
+    const percentages: Record<string, number> = {};
+    for (const k of findArray(parsed, "KANDIDAT")) {
+      const name = [k.JMENO, k.PRIJMENI].filter(Boolean).join(" ");
+      const share = Number(k[`HLASY_PROC_${round}KOLO`]);
+      if (name && k[`HLASY_PROC_${round}KOLO`] !== undefined && !isNaN(share)) {
+        percentages[name] = share;
+      }
+    }
+    const turnoutPercent = turnouts.get(round);
+    if (Object.keys(percentages).length > 0 && turnoutPercent !== undefined) {
+      nation.set(round, { name: null, turnoutPercent, percentages });
+    }
+  }
+  return nation;
 }
 
 /** The candidates' names by their number on the ballot. */
@@ -636,9 +744,12 @@ export async function fetchPresidentialResults(
     }),
   ]);
   const names = parsePresidentialCandidates(candidatesXml);
+  const nation = parsePresidentialNation(candidatesXml);
   const rounds = [
     parsePresidentialRound(round1Xml, cisObce, 1, names),
     round2Xml ? parsePresidentialRound(round2Xml, cisObce, 2, names) : null,
   ];
-  return rounds.filter((r): r is PresidentialRound => r !== null);
+  return rounds
+    .filter((r): r is PresidentialRound => r !== null)
+    .map((r) => ({ ...r, national: nation.get(r.round) }));
 }
