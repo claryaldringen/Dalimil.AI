@@ -66,6 +66,9 @@ describe("findYearDocuments", () => {
       "https://mesto.cz/zivot/stitecky-list/": [
         doc("https://mesto.cz/up/sl124.pdf", "Štítecký list č. 1/2024"),
         doc("https://mesto.cz/up/sl423.pdf", "Štítecký list č. 4/2023"),
+        // Uploaded in 2023, but an issue of 2022.
+        doc("https://mesto.cz/up/2023/12/sl422.pdf", "Štítecký list č. 4/2022"),
+        doc("https://mesto.cz/up/2023/12/rad.pdf", "Knihovní řád"),
         doc("https://mesto.cz/up/inzerce.xls", "Objednávkový formulář"),
       ],
     });

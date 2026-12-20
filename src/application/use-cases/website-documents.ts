@@ -119,6 +119,19 @@ function weight(text: string): number {
   );
 }
 
+/**
+ * The years a document is of: those its label names, and only without any
+ * the years in its address – where a folder by the month of upload
+ * ("/uploads/2023/12/") says when the file was put there, not what it is of.
+ */
+function documentYears(doc: WebsiteDocumentLink): string[] {
+  const named = yearsIn(normalize(doc.label));
+  if (named.length > 0) return named;
+  return yearsIn(
+    normalize(safeDecode(doc.url)).replace(/\/(?:19|20)\d{2}\/\d{1,2}\//g, "/"),
+  );
+}
+
 export async function findYearDocuments(
   deps: {
     crawlJobRepository: Pick<CrawlJobRepository, "findLatestByMunicipality">;
@@ -189,7 +202,7 @@ export async function findYearDocuments(
     for (const doc of result?.documents ?? []) {
       if (found.has(doc.url)) continue;
       const text = normalize(`${doc.label} ${safeDecode(doc.url)}`);
-      const years = yearsIn(text);
+      const years = documentYears(doc);
       const ofYear = years.length ? years.includes(yearText) : listing.ofYear;
       if (!ofYear) continue;
       found.set(doc.url, { ...doc, score: weight(text) });
