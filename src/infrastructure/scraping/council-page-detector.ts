@@ -18,9 +18,25 @@ const TITLE_KEYWORDS = [
   /členové zastupitelstv/i,
 ];
 
+/**
+ * Pages of the council's meetings – minutes, resolutions, programmes,
+ * invitations – name the council in their address too, one page per meeting,
+ * but say what was decided, not who sits on the council.
+ */
+const MEETING_RECORD =
+  /zapis|usnesen|zasedani|jednani|program|pozvank|vypis|hlasovani|terminy/;
+
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** Whether the page is likely to list the members of the council. */
 export function isCouncilPage(url: string, pageTitle?: string | null): boolean {
   try {
     const pathname = new URL(url).pathname.toLowerCase();
+    if (MEETING_RECORD.test(plain(decodeURIComponent(pathname)))) return false;
     if (URL_PATTERNS.some((pattern) => pattern.test(pathname))) {
       return true;
     }
@@ -28,7 +44,7 @@ export function isCouncilPage(url: string, pageTitle?: string | null): boolean {
     // Invalid URL, fall through to title check
   }
 
-  if (pageTitle) {
+  if (pageTitle && !MEETING_RECORD.test(plain(pageTitle))) {
     return TITLE_KEYWORDS.some((pattern) => pattern.test(pageTitle));
   }
 
