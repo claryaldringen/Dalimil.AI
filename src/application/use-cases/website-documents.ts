@@ -63,6 +63,10 @@ const DOCUMENT_WEIGHTS: [string, number][] = [
   // an invitation little the minutes will not.
   ["oznameni o vyhlaseni", -2],
   ["pozvank", -2],
+  // A budget amendment moves amounts between lines; the final account says
+  // how the year came out.
+  ["rozpoctova opatreni", -2],
+  ["rozpoctove opatreni", -2],
   // Attachments are mostly maps and lists of plots.
   ["priloh", -3],
 ];
