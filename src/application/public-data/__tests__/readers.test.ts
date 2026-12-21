@@ -1155,7 +1155,19 @@ describe("readElectionResults", () => {
       2022,
     );
 
-    expect(entries).toHaveLength(1);
+    // The year's election, and the council that sat when the year began.
+    expect(entries).toHaveLength(2);
+    expect(fetchMunicipalElectionResults).toHaveBeenCalledWith(
+      expect.stringContaining("kv2018"),
+    );
+    expect(entries[1]).toMatchObject({
+      title: "Zastupitelstvo zvolené v roce 2018 – Kaliště",
+      tags: ["volby", "zastupitelstvo"],
+    });
+    expect(entries[1].content).toContain(
+      "Na začátku roku 2022 úřadovalo zastupitelstvo o 7 členech zvolené v roce 2018.",
+    );
+    expect(entries[1].content).toContain("- Sdružení (7): Jana Nová");
     expect(entries[0]).toMatchObject({
       source: "elections",
       title: "Volby do zastupitelstev obcí 2022 – Kaliště",

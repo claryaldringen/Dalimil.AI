@@ -8,6 +8,7 @@ import {
   buildPresidentialCandidatesUrl,
   buildPresidentialUrl,
   buildSenateUrls,
+  councilElectionBefore,
 } from "@/infrastructure/csu-elections/election-types";
 import { districtNuts } from "@/infrastructure/csu-elections/lookup-municipality-code";
 import type { ElectionType } from "@/infrastructure/csu-elections/election-types";
@@ -192,9 +193,75 @@ function formatSenateContent(
 // Use case
 // ---------------------------------------------------------------------------
 
-/** Whether Czech voters went to the polls in the year. */
+/**
+ * Whether the election office has something for the year: an election held
+ * in it, or the council elected before it.
+ */
 export function hasElectionsIn(year: number): boolean {
-  return ELECTION_TYPES.some((et) => et.years.includes(year));
+  return (
+    ELECTION_TYPES.some((et) => et.years.includes(year)) ||
+    councilElectionBefore(year) !== null
+  );
+}
+
+/**
+ * The council that sat when the year began, as the last regular election
+ * before it elected it: the councillors' names as the office writes them,
+ * for a writer whose other sources name them only in passing and inflected.
+ */
+function formatSittingCouncil(
+  electionYear: number,
+  year: number,
+  municipalityName: string,
+  result: MunicipalCouncilResult,
+): string {
+  const lines = [
+    `Zastupitelstvo zvolené v řádných volbách ${electionYear} – ${municipalityName}`,
+    "",
+    `Na začátku roku ${year} úřadovalo zastupitelstvo o ${result.seats} členech zvolené v roce ${electionYear}. Jména jsou tu v prvním pádě, jak je vede volební úřad – tak je piš. Kdo je starostou a místostarostou, kdo v průběhu období odstoupil a který náhradník nastoupil, tady není.`,
+    "",
+    "Zvolení členové podle kandidátních listin:",
+  ];
+  for (const party of result.parties) {
+    if (party.elected.length === 0) continue;
+    lines.push(
+      `- ${party.name} (${party.seats}): ${party.elected.map((e) => e.name).join(", ")}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** The sitting council's entry; null when the office has none. */
+async function readSittingCouncil(
+  municipality: Municipality,
+  year: number,
+): Promise<PublicDataEntry | null> {
+  const electionYear = councilElectionBefore(year);
+  const url =
+    electionYear && municipality.cisObce
+      ? buildMunicipalElectionUrl(electionYear, municipality.cisObce)
+      : null;
+  if (!electionYear || !url) return null;
+  const council = await fetchMunicipalElectionResults(url);
+  if (!council || council.parties.every((p) => p.elected.length === 0)) {
+    return null;
+  }
+  return {
+    source: "elections",
+    title: `Zastupitelstvo zvolené v roce ${electionYear} – ${municipality.name}`,
+    content: formatSittingCouncil(
+      electionYear,
+      year,
+      municipality.name,
+      council,
+    ),
+    type: "statistic",
+    category: "volby",
+    date: new Date(year, 0, 1),
+    dateEnd: null,
+    sourceUrl: url,
+    tags: ["volby", "zastupitelstvo"],
+  };
 }
 
 /** Reads the municipality's results of the given election types. */
@@ -356,6 +423,18 @@ export async function readElectionResults(
     errors,
     tally,
   );
+  if (municipality.cisObce) {
+    try {
+      // Not counted as an answer: it must not hide that the year's own
+      // elections could not be read.
+      const sitting = await readSittingCouncil(municipality, year);
+      if (sitting) readings.push(sitting);
+    } catch (err) {
+      const msg = `Failed to fetch the sitting council of ${year}: ${err}`;
+      console.log(`[readElectionResults] ${msg}`);
+      errors.push(msg);
+    }
+  }
   if (readings.length === 0 && errors.length > 0 && tally.answered === 0) {
     throw new Error("ČSÚ teď nevrací výsledky voleb");
   }

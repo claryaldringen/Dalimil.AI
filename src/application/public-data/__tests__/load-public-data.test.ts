@@ -176,10 +176,13 @@ describe("publicSourcesFor", () => {
       applies: false,
       reason: "chybí kód obce ČSÚ",
     });
-    expect(statusOf({}, 2015, "elections")).toMatchObject({
+    // Before the first council election the office publishes.
+    expect(statusOf({}, 2001, "elections")).toMatchObject({
       applies: false,
-      reason: "v roce 2015 nebyly volby",
+      reason: "v roce 2001 nebyly volby",
     });
+    // A year without elections still has the council elected before it.
+    expect(statusOf({}, 2015, "elections")?.applies).toBe(true);
     expect(statusOf({}, 2024, "elections")?.applies).toBe(true);
     expect(statusOf({ cisObce: null }, 2024, "elections")).toMatchObject({
       applies: false,

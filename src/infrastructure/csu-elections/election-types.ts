@@ -83,6 +83,17 @@ const MUNICIPAL_ELECTION_DAYS: Record<number, string> = {
   2026: "20261009",
 };
 
+/**
+ * The regular council election whose council sat when `year` began; null
+ * before the first one the office publishes.
+ */
+export function councilElectionBefore(year: number): number | null {
+  const earlier = Object.keys(MUNICIPAL_ELECTION_DAYS)
+    .map(Number)
+    .filter((y) => y < year);
+  return earlier.length > 0 ? Math.max(...earlier) : null;
+}
+
 /** A municipality's council election; null for a year without one. */
 export function buildMunicipalElectionUrl(
   year: number,
