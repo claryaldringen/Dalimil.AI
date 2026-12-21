@@ -168,6 +168,7 @@ export async function createTemplateFromSource(
     municipality?.chronicleStyleText,
     styleText,
     take,
+    municipality?.name,
   );
   const saved = await saveMunicipalityTemplate(
     deps,

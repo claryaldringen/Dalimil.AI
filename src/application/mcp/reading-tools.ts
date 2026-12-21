@@ -36,8 +36,11 @@ const UPLOAD_NOTE_CHARS = 200;
 const LISTED_UPLOADS = 50;
 
 /** The template's chapters by name; their descriptions are in the guide. */
-function templateOutline(styleText: string | null) {
-  const { isDefault, chapters } = describeTemplate(styleText);
+function templateOutline(
+  styleText: string | null,
+  municipalityName?: string | null,
+) {
+  const { isDefault, chapters } = describeTemplate(styleText, municipalityName);
   return {
     isDefault,
     chapters: chapters.map((chapter) => ({
@@ -205,7 +208,7 @@ export function readingTools(ctx: McpContext): McpToolDef[] {
           ...(tooLong && {
             note: "The text is long: read chapters with read_chronicle(heading).",
           }),
-          template: templateOutline(styleText),
+          template: templateOutline(styleText, municipality?.name),
           guide: buildChronicleGuide({
             municipalityName: municipality?.name ?? "",
             year: entry.year,

@@ -69,6 +69,8 @@ export interface ChronicleSection {
 }
 
 import defaultSectionsJson from "@/infrastructure/ai/default-sections.json";
+import { municipalityKind } from "@/lib/municipality-name";
+import type { MunicipalityKind } from "@/lib/municipality-name";
 
 /**
  * Default chronicle structure loaded from JSON.
@@ -76,6 +78,63 @@ import defaultSectionsJson from "@/infrastructure/ai/default-sections.json";
  */
 export const DEFAULT_CHRONICLE_SECTIONS: ChronicleSection[] =
   defaultSectionsJson as ChronicleSection[];
+
+/**
+ * The default chapters are a village's ("Obecní úřad"); a town and a market
+ * town have their own names for the same things.
+ */
+const KIND_HEADINGS: Record<
+  Exclude<MunicipalityKind, "obec">,
+  Record<string, string>
+> = {
+  mesto: {
+    "Obecní záležitosti": "Záležitosti města",
+    "Zastupitelstvo obce": "Zastupitelstvo města",
+    "Obecní úřad": "Městský úřad",
+    "Činnost obecního zastupitelstva": "Činnost zastupitelstva města",
+    "Hospodaření obce": "Hospodaření města",
+    "Veřejný život v obci": "Veřejný život ve městě",
+  },
+  mestys: {
+    "Obecní záležitosti": "Záležitosti městyse",
+    "Zastupitelstvo obce": "Zastupitelstvo městyse",
+    "Obecní úřad": "Úřad městyse",
+    "Činnost obecního zastupitelstva": "Činnost zastupitelstva městyse",
+    "Hospodaření obce": "Hospodaření městyse",
+    "Veřejný život v obci": "Veřejný život v městysi",
+  },
+};
+
+function renamed(
+  sections: ChronicleSection[],
+  names: Record<string, string>,
+): ChronicleSection[] {
+  return sections.map((section) => ({
+    ...section,
+    name: names[section.name] ?? section.name,
+    ...(section.children ? { children: renamed(section.children, names) } : {}),
+  }));
+}
+
+const KIND_DEFAULTS = {
+  obec: DEFAULT_CHRONICLE_SECTIONS,
+  mesto: renamed(DEFAULT_CHRONICLE_SECTIONS, KIND_HEADINGS.mesto),
+  mestys: renamed(DEFAULT_CHRONICLE_SECTIONS, KIND_HEADINGS.mestys),
+} satisfies Record<MunicipalityKind, ChronicleSection[]>;
+
+/** The default chapters under the names a municipality of this kind uses. */
+export function defaultSectionsFor(
+  municipalityName?: string | null,
+): ChronicleSection[] {
+  return KIND_DEFAULTS[
+    municipalityName ? municipalityKind(municipalityName) : "obec"
+  ];
+}
+
+/** Whether the sections are the default ones (of any kind of municipality). */
+export function areDefaultSections(sections: ChronicleSection[]): boolean {
+  return Object.values(KIND_DEFAULTS).includes(sections);
+}
 
 /**
  * Build a focused prompt for generating a single chronicle section.
@@ -400,13 +459,18 @@ function treeToSections(tree: SectionTreeNode[]): ChronicleSection[] {
  * Priority:
  * 1. sectionTree from style profile (if ≥ MIN_PARSED_SECTIONS top-level nodes)
  * 2. flat sections from style profile (legacy, same threshold)
- * 3. DEFAULT_CHRONICLE_SECTIONS from JSON
+ * 3. DEFAULT_CHRONICLE_SECTIONS from JSON, under the names the kind of
+ *    municipality uses (a town has a "Městský úřad", not an "Obecní úřad")
  */
-export function resolveSections(styleReference?: string): ChronicleSection[] {
-  if (!styleReference) return DEFAULT_CHRONICLE_SECTIONS;
+export function resolveSections(
+  styleReference?: string,
+  municipalityName?: string | null,
+): ChronicleSection[] {
+  const defaults = defaultSectionsFor(municipalityName);
+  if (!styleReference) return defaults;
 
   const trimmed = styleReference.trim();
-  if (!trimmed.startsWith("{")) return DEFAULT_CHRONICLE_SECTIONS;
+  if (!trimmed.startsWith("{")) return defaults;
 
   try {
     const parsed = JSON.parse(trimmed) as StyleProfile;
@@ -426,9 +490,9 @@ export function resolveSections(styleReference?: string): ChronicleSection[] {
       parsed.structure?.sections?.length &&
       parsed.structure.sections.length >= MIN_PARSED_SECTIONS
     ) {
-      const defaults = flattenDefaults();
+      const flat = flattenDefaults();
       return parsed.structure.sections.map((customSection) => {
-        const match = findDefaultMatch(customSection.name, defaults);
+        const match = findDefaultMatch(customSection.name, flat);
         return {
           id:
             match?.id ??
@@ -444,8 +508,8 @@ export function resolveSections(styleReference?: string): ChronicleSection[] {
     }
 
     // Too few sections parsed — fall back to defaults
-    return DEFAULT_CHRONICLE_SECTIONS;
+    return defaults;
   } catch {
-    return DEFAULT_CHRONICLE_SECTIONS;
+    return defaults;
   }
 }

@@ -250,8 +250,10 @@ async function main() {
     const m = await c.municipalityRepository.findById(municipalityId);
     const entry = await chronicleOfYear();
     await c.chronicleEntryRepository.update(entry.id, {
-      content: applyOutline("", templateChapters(m?.chronicleStyleText ?? null))
-        .content,
+      content: applyOutline(
+        "",
+        templateChapters(m?.chronicleStyleText ?? null, m?.name),
+      ).content,
     });
     const started = Date.now();
     const result = await writeChronicle(

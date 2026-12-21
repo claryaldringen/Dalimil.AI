@@ -1,4 +1,8 @@
 import {
+  municipalityKind,
+  plainMunicipalityName,
+} from "@/lib/municipality-name";
+import {
   formatStructuredProfile,
   resolveSections,
   type ChronicleSection,
@@ -44,15 +48,18 @@ function styleBlock(styleText: string | null): string {
   }
 }
 
+/** "Kronika města Štíty": the kind of municipality in the genitive. */
+const KIND_TITLE = { obec: "OBCE", mesto: "MĚSTA", mestys: "MĚSTYSE" } as const;
+
 export function buildChronicleGuide(input: {
   municipalityName: string;
   year: number;
   styleText: string | null;
 }): string {
   const { municipalityName, year, styleText } = input;
-  const sections = resolveSections(styleText ?? undefined);
+  const sections = resolveSections(styleText ?? undefined, municipalityName);
   return [
-    `KRONIKA OBCE ${municipalityName} ZA ROK ${year}`,
+    `KRONIKA ${KIND_TITLE[municipalityKind(municipalityName)]} ${plainMunicipalityName(municipalityName)} ZA ROK ${year}`,
     "",
     "KAPITOLY (v tomto pořadí; kapitoly navíc pro tento rok se vkládají tam, kam obsahem patří):",
     ...sections.flatMap((s) => chapterLines(s, 1)),

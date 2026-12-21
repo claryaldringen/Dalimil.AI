@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { MunicipalityRepository } from "@/domain/repositories";
 import {
-  DEFAULT_CHRONICLE_SECTIONS,
+  areDefaultSections,
   resolveSections,
   type StyleProfile,
 } from "@/infrastructure/ai/prompts/chronicle-draft";
@@ -86,12 +86,17 @@ export interface TemplateDescription {
   }>;
 }
 
+/**
+ * The template's chapters; the default ones under the names the municipality
+ * uses when its name (as ARES gives it, "Město Štíty") is passed.
+ */
 export function describeTemplate(
   styleText: string | null,
+  municipalityName?: string | null,
 ): TemplateDescription {
-  const sections = resolveSections(styleText ?? undefined);
+  const sections = resolveSections(styleText ?? undefined, municipalityName);
   return {
-    isDefault: sections === DEFAULT_CHRONICLE_SECTIONS,
+    isDefault: areDefaultSections(sections),
     chapters: sections.map((s) => ({
       name: s.name,
       description: s.description,
@@ -104,13 +109,18 @@ export function describeTemplate(
 }
 
 /** The template's chapters as an outline (names only), for a text without chapters. */
-export function templateChapters(styleText: string | null): OutlineChapter[] {
-  return resolveSections(styleText ?? undefined).map((section) => ({
-    heading: section.name,
-    ...(section.children?.length
-      ? { children: section.children.map((c) => ({ heading: c.name })) }
-      : {}),
-  }));
+export function templateChapters(
+  styleText: string | null,
+  municipalityName?: string | null,
+): OutlineChapter[] {
+  return resolveSections(styleText ?? undefined, municipalityName).map(
+    (section) => ({
+      heading: section.name,
+      ...(section.children?.length
+        ? { children: section.children.map((c) => ({ heading: c.name })) }
+        : {}),
+    }),
+  );
 }
 
 /**
@@ -136,7 +146,10 @@ export async function saveMunicipalityTemplate(
   await deps.municipalityRepository.update(municipalityId, {
     chronicleStyleText: styleText,
   });
-  return { ok: true, template: describeTemplate(styleText) };
+  return {
+    ok: true,
+    template: describeTemplate(styleText, municipality?.name),
+  };
 }
 
 type StoredNode = Record<string, unknown> & {
@@ -225,8 +238,8 @@ export function mergeTemplateChange(
 export type TemplateTake = "chapters-and-style" | "style" | "chapters";
 
 /** The default chapters as a stored chapter tree. */
-function defaultTree(): StoredNode[] {
-  return describeTemplate(null).chapters.map((ch) => ({
+function defaultTree(municipalityName?: string | null): StoredNode[] {
+  return describeTemplate(null, municipalityName).chapters.map((ch) => ({
     name: ch.name,
     description: ch.description,
     children: ch.children.map((c) => ({
@@ -246,6 +259,7 @@ export function combineTemplates(
   current: string | null | undefined,
   taken: string,
   take: TemplateTake,
+  municipalityName?: string | null,
 ): string {
   if (take === "chapters-and-style") return taken;
   const now = storedProfile(current).profile;
@@ -254,7 +268,7 @@ export function combineTemplates(
     return JSON.stringify({ ...other, style: now.style });
   }
   const structure = describeTemplate(current ?? null).isDefault
-    ? { sectionTree: defaultTree() }
+    ? { sectionTree: defaultTree(municipalityName) }
     : now.structure;
   return JSON.stringify({ ...now, structure, style: other.style ?? {} });
 }

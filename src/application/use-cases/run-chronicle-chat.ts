@@ -169,7 +169,10 @@ async function startChronicleTurn(
     year: entry.year,
     period: entry.period,
     hasTemplate: Boolean(municipality.chronicleStyleText?.trim()),
-    template: describeTemplate(municipality.chronicleStyleText),
+    template: describeTemplate(
+      municipality.chronicleStyleText,
+      municipality.name,
+    ),
     outline: listSections(entry.content ?? "").map(
       (s) => `${"#".repeat(s.level)} ${s.heading}`,
     ),

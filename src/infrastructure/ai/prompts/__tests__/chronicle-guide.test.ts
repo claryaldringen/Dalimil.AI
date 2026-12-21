@@ -204,3 +204,26 @@ describe("buildMcpInstructions", () => {
     }
   });
 });
+
+describe("the guide of a town", () => {
+  it("is titled and chaptered as a town's chronicle", () => {
+    const guide = buildChronicleGuide({
+      municipalityName: "Město Štíty",
+      year: 2023,
+      styleText: null,
+    });
+    expect(guide).toContain("KRONIKA MĚSTA Štíty ZA ROK 2023");
+    expect(guide).toContain("Městský úřad");
+    expect(guide).not.toContain("Obecní úřad");
+  });
+
+  it("keeps a village's guide as it was", () => {
+    const guide = buildChronicleGuide({
+      municipalityName: "Obec Oslavice",
+      year: 2022,
+      styleText: null,
+    });
+    expect(guide).toContain("KRONIKA OBCE Oslavice ZA ROK 2022");
+    expect(guide).toContain("Obecní úřad");
+  });
+});

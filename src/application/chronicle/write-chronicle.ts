@@ -203,7 +203,10 @@ export async function writeChronicle(
   if (listChapters(text).length === 0) {
     text = applyOutline(
       text,
-      templateChapters(ctx.municipality.chronicleStyleText),
+      templateChapters(
+        ctx.municipality.chronicleStyleText,
+        ctx.municipality.name,
+      ),
     ).content;
     await locked(() => save(text));
   }

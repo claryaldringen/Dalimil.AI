@@ -72,7 +72,10 @@ export default async function MunicipalityPage({
       <div className="mx-auto max-w-3xl space-y-8 px-4 pt-8 sm:px-6">
         <MunicipalityChronicles chronicles={chronicles} />
         <TemplateView
-          template={describeTemplate(municipality.chronicleStyleText)}
+          template={describeTemplate(
+            municipality.chronicleStyleText,
+            municipality.name,
+          )}
           style={summarizeStyle(municipality.chronicleStyleText)}
         />
         <Materials municipalityId={id} years={years} />

@@ -304,3 +304,49 @@ describe("saveTemplateChanges", () => {
     expect(municipalityRepository.update).not.toHaveBeenCalled();
   });
 });
+
+describe("the default chapters by the kind of municipality", () => {
+  const names = (municipalityName?: string) =>
+    describeTemplate(null, municipalityName).chapters.flatMap((ch) => [
+      ch.name,
+      ...ch.children.map((c) => c.name),
+    ]);
+
+  it("gives a village the village's names", () => {
+    expect(names("Obec Oslavice")).toContain("Obecní úřad");
+    expect(names()).toContain("Zastupitelstvo obce");
+  });
+
+  it("gives a town a town hall and a town council", () => {
+    const town = names("Město Štíty");
+    expect(town).toEqual(
+      expect.arrayContaining([
+        "Záležitosti města",
+        "Zastupitelstvo města",
+        "Městský úřad",
+        "Činnost zastupitelstva města",
+        "Hospodaření města",
+        "Veřejný život ve městě",
+      ]),
+    );
+    expect(town.join(" ")).not.toMatch(/obecn|\bobc[ei]\b/i);
+    expect(names("Statutární město Opava")).toContain("Městský úřad");
+  });
+
+  it("gives a market town its own names", () => {
+    expect(names("Městys Křtiny")).toEqual(
+      expect.arrayContaining(["Úřad městyse", "Veřejný život v městysi"]),
+    );
+  });
+
+  it("still calls them the default template", () => {
+    expect(describeTemplate(null, "Město Štíty").isDefault).toBe(true);
+    expect(describeTemplate(null, "Obec Oslavice").isDefault).toBe(true);
+  });
+
+  it("puts the town's names into an empty chronicle", () => {
+    expect(
+      templateChapters(null, "Město Štíty").map((ch) => ch.heading),
+    ).toContain("Hospodaření města");
+  });
+});
