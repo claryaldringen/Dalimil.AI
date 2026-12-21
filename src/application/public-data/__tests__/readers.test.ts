@@ -255,7 +255,7 @@ describe("readWeather", () => {
         }),
       );
       expect(content).toContain(
-        "Stanice obce měří příliš krátce na srovnání s dřívějšími lety. Nejbližší stanice s delší řadou, ČHMÚ Lány, 11,1 km od obce, měla proti svému průměru téhož měsíce z dřívějších let: teplota o 2 °C vyšší (proti letům 2000–2023), srážky 50 % (proti letům 2000–2023).",
+        "Stanice obce měří příliš krátce na srovnání s dřívějšími lety. Nejbližší stanice s delší řadou, ČHMÚ Lány, 11,1 km od obce, měla proti svému průměru téhož měsíce z dřívějších let: teplota o 2 °C vyšší (proti letům 2000–2023), srážky 50 % (proti letům 2000–2023). Do kroniky z toho patří jen, o kolik byl měsíc teplejší nebo chladnější a sušší nebo deštivější než obvykle – tuto stanici ani výpočet nejmenuj.",
       );
       // The other station's own values are not the municipality's.
       expect(content).not.toContain("průměr let");

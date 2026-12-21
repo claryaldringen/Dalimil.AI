@@ -839,7 +839,7 @@ function usualSentence(
   }
   if (told.length === 0) return null;
   return elsewhere
-    ? `Stanice obce měří příliš krátce na srovnání s dřívějšími lety. Nejbližší stanice s delší řadou, ${elsewhere}, měla proti svému průměru ${of} z dřívějších let: ${told.join(", ")}.`
+    ? `Stanice obce měří příliš krátce na srovnání s dřívějšími lety. Nejbližší stanice s delší řadou, ${elsewhere}, měla proti svému průměru ${of} z dřívějších let: ${told.join(", ")}. Do kroniky z toho patří jen, o kolik byl ${of === "roku" ? "rok" : "měsíc"} teplejší nebo chladnější a sušší nebo deštivější než obvykle – tuto stanici ani výpočet nejmenuj.`
     : `Proti průměru ${of} z dřívějších let na téže stanici: ${told.join(", ")}.`;
 }
 
