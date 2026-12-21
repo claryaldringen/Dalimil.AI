@@ -28,7 +28,8 @@ export const ELECTION_TYPES: ElectionType[] = [
     label: "Volby do Senátu",
     codePrefix: "se",
     tag: "senat",
-    years: Array.from({ length: 15 }, (_, i) => 1996 + i * 2),
+    years: [2008, 2010, 2012, 2014, 2016, 2018, 2020, 2022, 2024, 2026],
+    // Published as one archive of polling stations, see buildSenateUrls.
     buildUrl: () => null,
   },
   {
@@ -54,7 +55,7 @@ export const ELECTION_TYPES: ElectionType[] = [
     label: "Volby do zastupitelstev obcí",
     codePrefix: "kv",
     tag: "komunal",
-    years: [2002, 2006, 2010, 2014, 2018, 2022],
+    years: [2002, 2006, 2010, 2014, 2018, 2022, 2026],
     buildUrl: () => null,
   },
   {
@@ -79,6 +80,7 @@ const MUNICIPAL_ELECTION_DAYS: Record<number, string> = {
   2014: "20141010",
   2018: "20181005",
   2022: "20220923",
+  2026: "20261009",
 };
 
 /** A municipality's council election; null for a year without one. */
@@ -87,9 +89,57 @@ export function buildMunicipalElectionUrl(
   cisObce: string,
 ): string | null {
   const day = MUNICIPAL_ELECTION_DAYS[year];
-  return day
-    ? `${VOLBY_BASE}/pls/kv${year}/vysledky_obec?datumvoleb=${day}&cislo_obce=${cisObce}`
-    : null;
+  if (!day) return null;
+  // From 2026 on the office files each council as a file of its own.
+  return year >= 2026
+    ? `${VOLBY_BASE}/appdata/kv${year}/${day}/odata/zastup/vysledky_obec_${cisObce}.xml`
+    : `${VOLBY_BASE}/pls/kv${year}/vysledky_obec?datumvoleb=${day}&cislo_obce=${cisObce}`;
+}
+
+/**
+ * The regular Senate elections: the first day, and the archive of polling
+ * stations after the second round – the office names each one differently.
+ * By-elections of a single district are not here.
+ */
+const SENATE_ELECTIONS: Record<number, { day: string; stations: string }> = {
+  2008: { day: "20081017", stations: "se2008/SE2008data.zip" },
+  2010: { day: "20101015", stations: "se2010/SE2010data.zip" },
+  2012: { day: "20121012", stations: "se2012/SE2012data.zip" },
+  2014: { day: "20141010", stations: "se2014/SE2014data20141018.zip" },
+  2016: { day: "20161007", stations: "se2016/SE2016data20161015.zip" },
+  2018: {
+    day: "20181005",
+    stations: "se2018/SENAT2018_data_20181013_k2_xml.zip",
+  },
+  2020: {
+    day: "20201002",
+    stations: "se2020/SENAT2020_data_20201010_k2_xml.zip",
+  },
+  2022: {
+    day: "20220923",
+    stations: "se2022/SE2022_data_20221001_k2_xml.zip",
+  },
+  2024: { day: "20240920", stations: "se2024/SE2024data20240928_xml.zip" },
+  2026: { day: "20261009", stations: "se2026/SE2026data20261017_xml.zip" },
+};
+
+/**
+ * A Senate election's polling stations and its results by district; null for
+ * a year without a regular one.
+ */
+export function buildSenateUrls(
+  year: number,
+): { stations: string; results: string } | null {
+  const election = SENATE_ELECTIONS[year];
+  if (!election) return null;
+  return {
+    stations: `${VOLBY_BASE}/opendata/${election.stations}`,
+    // From 2024 on the results are a file, before that a query by the day.
+    results:
+      year >= 2024
+        ? `${VOLBY_BASE}/appdata/senat/${election.day}/odata/vysledky.xml`
+        : `${VOLBY_BASE}/pls/senat/vysledky?datum_voleb=${election.day}`,
+  };
 }
 
 /**

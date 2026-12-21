@@ -22,6 +22,9 @@ import {
 vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
   fetchByTitle: vi.fn(),
 }));
+vi.mock("@/infrastructure/csu-elections/senate-results", () => ({
+  fetchSenateResults: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("@/infrastructure/csu-elections/csu-elections-client", () => ({
   fetchMunicipalElectionResults: vi.fn(),
   fetchDistrictElectionResults: vi.fn(),

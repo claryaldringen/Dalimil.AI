@@ -62,5 +62,8 @@ describe("municipal election", () => {
       "https://www.volby.cz/pls/kv2022/vysledky_obec?datumvoleb=20220923&cislo_obce=578282",
     );
     expect(buildMunicipalElectionUrl(2023, "578282")).toBeNull();
+    expect(buildMunicipalElectionUrl(2026, "578282")).toBe(
+      "https://www.volby.cz/appdata/kv2026/20261009/odata/zastup/vysledky_obec_578282.xml",
+    );
   });
 });

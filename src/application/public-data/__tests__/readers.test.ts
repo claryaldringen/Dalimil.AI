@@ -8,6 +8,7 @@ import {
   fetchDistrictElectionResults,
   fetchPresidentialResults,
 } from "@/infrastructure/csu-elections/csu-elections-client";
+import { fetchSenateResults } from "@/infrastructure/csu-elections/senate-results";
 import { readWikipediaEvents } from "../../use-cases/fetch-wikipedia-events";
 import { readWeather } from "../../use-cases/fetch-weather";
 import { readHydro } from "../../use-cases/fetch-hydro";
@@ -24,6 +25,9 @@ vi.mock("@/infrastructure/csu-elections/csu-elections-client", () => ({
   fetchMunicipalElectionResults: vi.fn(),
   fetchDistrictElectionResults: vi.fn(),
   fetchPresidentialResults: vi.fn(),
+}));
+vi.mock("@/infrastructure/csu-elections/senate-results", () => ({
+  fetchSenateResults: vi.fn(),
 }));
 
 const municipality = {
@@ -968,8 +972,72 @@ describe("readHydro", () => {
 
 describe("readElectionResults", () => {
   beforeEach(() => {
-    // The year's senate election is skipped with a log line.
     vi.spyOn(console, "log").mockImplementation(() => {});
+    // The municipality's Senate district is not up for election.
+    vi.mocked(fetchSenateResults).mockResolvedValue(null);
+  });
+
+  it("sets the municipality's Senate vote against its whole district", async () => {
+    vi.mocked(fetchDistrictElectionResults).mockResolvedValue(null);
+    vi.mocked(fetchSenateResults).mockResolvedValue({
+      districtNumber: 65,
+      districtName: "Šumperk",
+      elected: "Stanislav Balík",
+      rounds: [
+        {
+          round: 1,
+          registeredVoters: 1555,
+          envelopesIssued: 481,
+          turnoutPercent: 30.93,
+          validVotes: 456,
+          candidates: [
+            { name: "Stanislav Balík", votes: 298, percentage: 65.35 },
+            { name: "Miroslav Adámek", votes: 135, percentage: 29.61 },
+          ],
+          district: {
+            name: "Šumperk",
+            turnoutPercent: 27.4,
+            percentages: { "Stanislav Balík": 44.38, "Miroslav Adámek": 48.24 },
+          },
+        },
+      ],
+    });
+    const entries = await readElectionResults(
+      { municipalitySourceRepository: untouchedRepository() as never },
+      municipality,
+      // Senate, regional and European elections.
+      2024,
+    );
+    expect(fetchSenateResults).toHaveBeenCalledWith(
+      expect.objectContaining({
+        results: expect.stringContaining("senat/20240920"),
+      }),
+      "123456",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0].title).toBe("Volby do Senátu 2024 – Kaliště");
+    expect(entries[0].content).toContain("senátní obvod č. 65 Šumperk");
+    expect(entries[0].content).toContain(
+      "Senátorem za obvod byl zvolen: Stanislav Balík.",
+    );
+    expect(entries[0].content).toContain(
+      "1. kolo v obci – účast 30,9 % (481 ze 1555 zapsaných voličů, 456 platných hlasů; v celém obvodu byla účast 27,4 %):",
+    );
+    expect(entries[0].content).toContain(
+      "1. Stanislav Balík – 298 hlasů (65,35 %; v celém obvodu 44,38 %)",
+    );
+  });
+
+  it("counts a failed Senate download as a failure", async () => {
+    vi.mocked(fetchDistrictElectionResults).mockRejectedValue(new Error("503"));
+    vi.mocked(fetchSenateResults).mockRejectedValue(new Error("503"));
+    await expect(
+      readElectionResults(
+        { municipalitySourceRepository: untouchedRepository() as never },
+        municipality,
+        2024,
+      ),
+    ).rejects.toThrow("ČSÚ teď nevrací výsledky voleb");
   });
 
   it("returns the results of the elections held in the year, without saving", async () => {
@@ -1040,7 +1108,7 @@ describe("readElectionResults", () => {
     const entries = await readElectionResults(
       { municipalitySourceRepository: untouchedRepository() as never },
       municipality,
-      // Municipal and parliamentary elections (and the skipped senate).
+      // Municipal and parliamentary elections (and a senate one elsewhere).
       2010,
     );
     expect(fetchDistrictElectionResults).toHaveBeenCalled();

@@ -7,6 +7,7 @@ import {
   buildMunicipalElectionUrl,
   buildPresidentialCandidatesUrl,
   buildPresidentialUrl,
+  buildSenateUrls,
 } from "@/infrastructure/csu-elections/election-types";
 import { districtNuts } from "@/infrastructure/csu-elections/lookup-municipality-code";
 import type { ElectionType } from "@/infrastructure/csu-elections/election-types";
@@ -15,6 +16,8 @@ import {
   fetchMunicipalElectionResults,
   fetchPresidentialResults,
 } from "@/infrastructure/csu-elections/csu-elections-client";
+import { fetchSenateResults } from "@/infrastructure/csu-elections/senate-results";
+import type { SenateResult } from "@/infrastructure/csu-elections/senate-results";
 import type {
   ElectionComparison,
   MunicipalCouncilResult,
@@ -53,16 +56,20 @@ function areaOf(comparison: ElectionComparison): string {
 function comparedShare(
   comparison: ElectionComparison | undefined,
   key: string,
+  area = comparison ? areaOf(comparison) : "",
 ): string {
   const share = comparison?.percentages[key];
   return comparison && share !== undefined
-    ? `; ${areaOf(comparison)} ${percent(share, 2)}`
+    ? `; ${area} ${percent(share, 2)}`
     : "";
 }
 
-function comparedTurnout(comparison: ElectionComparison | undefined): string {
+function comparedTurnout(
+  comparison: ElectionComparison | undefined,
+  area = comparison ? areaOf(comparison) : "",
+): string {
   return comparison
-    ? `; ${areaOf(comparison)} byla účast ${percent(comparison.turnoutPercent, 1)}`
+    ? `; ${area} byla účast ${percent(comparison.turnoutPercent, 1)}`
     : "";
 }
 
@@ -152,6 +159,35 @@ function formatPresidentialContent(
   return lines.join("\n");
 }
 
+function formatSenateContent(
+  year: number,
+  municipalityName: string,
+  result: SenateResult,
+): string {
+  const district = `senátní obvod č. ${result.districtNumber}${result.districtName ? ` ${result.districtName}` : ""}`;
+  const area = "v celém obvodu";
+  const lines = [
+    `Volby do Senátu ${year} – ${municipalityName} (${district})`,
+    "",
+    "Senátora volí celý obvod, ne obec: čísla obce říkají jen, jak se hlasovalo v ní.",
+  ];
+  if (result.elected) {
+    lines.push(`Senátorem za obvod byl zvolen: ${result.elected}.`);
+  }
+  for (const round of result.rounds) {
+    lines.push(
+      "",
+      `${round.round}. kolo v obci – účast ${percent(round.turnoutPercent, 1)} (${round.envelopesIssued} ze ${round.registeredVoters} zapsaných voličů, ${round.validVotes} platných hlasů${comparedTurnout(round.district, area)}):`,
+    );
+    round.candidates.forEach((candidate, index) => {
+      lines.push(
+        `${index + 1}. ${candidate.name} – ${candidate.votes} hlasů (${percent(candidate.percentage, 2)}${comparedShare(round.district, candidate.name, area)})`,
+      );
+    });
+  }
+  return lines.join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // Use case
 // ---------------------------------------------------------------------------
@@ -175,21 +211,22 @@ async function readElectionTypes(
   const readings: PublicDataEntry[] = [];
 
   for (const electionType of types) {
-    // Skip senate elections (complex obvody structure)
-    if (electionType.id === "senate") {
-      console.log(
-        `[readElectionResults] Skipping senate elections (complex obvody structure)`,
-      );
-      continue;
-    }
-
+    let senate: SenateResult | null = null;
     let result: MunicipalityElectionResult | null = null;
     let council: MunicipalCouncilResult | null = null;
     let rounds: PresidentialRound[] = [];
     let sourceUrl: string;
 
     try {
-      if (electionType.id === "presidential") {
+      if (electionType.id === "senate") {
+        const urls = buildSenateUrls(year);
+        if (!urls) continue;
+        sourceUrl = urls.results;
+        senate = await fetchSenateResults(urls, cisObce);
+        // The municipality's district was not up for election this year:
+        // nothing, and no sign either that the office answers.
+        if (!senate) continue;
+      } else if (electionType.id === "presidential") {
         sourceUrl = buildPresidentialUrl(year, nutsOkres, 1);
         rounds = await fetchPresidentialResults(
           {
@@ -232,6 +269,20 @@ async function readElectionTypes(
     }
 
     tally.answered += 1;
+    if (senate) {
+      readings.push({
+        source: "elections",
+        title: `${electionType.label} ${year} – ${municipality.name}`,
+        content: formatSenateContent(year, municipality.name, senate),
+        type: "statistic",
+        category: "volby",
+        date: new Date(year, 9, 1),
+        dateEnd: null,
+        sourceUrl,
+        tags: ["volby", electionType.tag],
+      });
+      continue;
+    }
     if (rounds.length > 0) {
       readings.push({
         source: "elections",
