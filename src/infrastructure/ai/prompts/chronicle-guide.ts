@@ -70,7 +70,7 @@ export function buildChronicleGuide(input: {
     "PRAVIDLA:",
     "- Piš jen to, co je v podkladech nebo co řekl uživatel. Jména, čísla, data a místa nikdy nevymýšlej.",
     "- Jména, čísla a data ber z podkladů, webu obce a veřejných dat, ne ze současného textu kroniky: ten může být starší než ony, a kde říká něco jiného, platí podklady – i při přepisu, který má jinak text zachovat.",
-    `- Piš jen o roce ${year}. Podklady z jiných let ber jen jako souvislosti.`,
+    `- Piš jen o roce ${year}. Podklady z jiných let ber jen jako souvislosti. Položka z webu obce označená „bez data“ není doložená událost roku ${year}: jako to, co se toho roku stalo, ji piš, jen když ji k roku váže jiná, datovaná položka; jinak z ní vezmi nejvýš jednou větou trvalý stav, a když sama jmenuje jiný rok (oslavy plánované na červen 2020), vynech ji.`,
     "- Co v podkladech není, vynech. Žádné zástupné texty jako „[doplnit]“ nebo „XY“.",
     "- Kapitolu, ke které nejsou podklady, nech prázdnou a řekni to uživateli.",
     "- Starší kronika dává kapitoly a styl; její obsah použij, jen když je mezi podklady.",
