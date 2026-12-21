@@ -249,12 +249,20 @@ async function main() {
   if (stages.includes("write")) {
     const m = await c.municipalityRepository.findById(municipalityId);
     const entry = await chronicleOfYear();
-    await c.chronicleEntryRepository.update(entry.id, {
-      content: applyOutline(
-        "",
-        templateChapters(m?.chronicleStyleText ?? null, m?.name),
-      ).content,
-    });
+    // `--chapters "A|B"` writes only those chapters again, into the
+    // chronicle that is there (after a review that never got its answer).
+    const chapters = arg("chapters")
+      ?.split("|")
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (!chapters) {
+      await c.chronicleEntryRepository.update(entry.id, {
+        content: applyOutline(
+          "",
+          templateChapters(m?.chronicleStyleText ?? null, m?.name),
+        ).content,
+      });
+    }
     const started = Date.now();
     const result = await writeChronicle(
       c,
@@ -262,6 +270,7 @@ async function main() {
         entryId: entry.id,
         municipalityId,
         abortSignal: new AbortController().signal,
+        ...(chapters ? { chapters } : {}),
       },
       () => {},
     );
@@ -271,7 +280,7 @@ async function main() {
       join(out, "chronicle.md"),
       withoutEmptyChapters(written?.content ?? ""),
     );
-    save("write", {
+    save(chapters ? "rewrite" : "write", {
       entryId: entry.id,
       minutes: Math.round((Date.now() - started) / 60000),
       chars: written?.content?.length ?? 0,
