@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { usualOf, yearWeatherSentences } from "../fetch-weather";
+import { usualOf, valueOf, yearWeatherSentences } from "../fetch-weather";
 import type { MonthlyClimate } from "@/domain/services/chmu-service";
 
 const obs = (element: string, date: string, value: number) => ({
@@ -54,6 +54,27 @@ describe("usualOf", () => {
       from: 2010,
       to: 2017,
     });
+  });
+});
+
+describe("valueOf", () => {
+  const history: MonthlyClimate[] = [
+    { element: "T", year: 2023, month: 1, value: 2 },
+    { element: "T", year: 2023, month: 2, value: 4 },
+    { element: "SRA", year: 2023, month: 1, value: 30 },
+    { element: "SRA", year: 2023, month: 2, value: 45.5 },
+    { element: "T", year: 2022, month: 1, value: -9 },
+  ];
+
+  it("is the mean temperature and the sum of precipitation of the months", () => {
+    expect(valueOf(history, "T", 2023, [1, 2])).toBe(3);
+    expect(valueOf(history, "SRA", 2023, [1, 2])).toBe(75.5);
+    expect(valueOf(history, "T", 2023, [1])).toBe(2);
+  });
+
+  it("is null when a month is missing", () => {
+    expect(valueOf(history, "T", 2023, [1, 2, 3])).toBeNull();
+    expect(valueOf(history, "SRA", 2022, [1])).toBeNull();
   });
 });
 

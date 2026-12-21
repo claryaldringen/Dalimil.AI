@@ -203,6 +203,96 @@ describe("readWeather", () => {
       mergeConfigIf: vi.fn(async () => true),
     }) as never;
 
+  describe("a station that has measured for too few years", () => {
+    const monthly = (from: number, to: number, t: number, sra: number) => {
+      const history = [];
+      for (let year = from; year <= to; year += 1) {
+        for (let month = 1; month <= 12; month += 1) {
+          history.push({ element: "T", year, month, value: t });
+          history.push({ element: "SRA", year, month, value: sra });
+        }
+      }
+      return history;
+    };
+    const chmu = (histories: Record<string, unknown[]>) => ({
+      fetchMeteoStations: vi.fn(async () => stations),
+      fetchDailyWeather: vi.fn(async (_id: string, _y: number, m: number) =>
+        m === 1
+          ? [
+              { date: "2024-01-01", element: "T", value: 2, quality: 1 },
+              { date: "2024-01-03", element: "SRA", value: 30, quality: 1 },
+            ]
+          : [],
+      ),
+      fetchTemperaturePeriods: vi.fn(
+        async () =>
+          new Map([["ST2", [{ from: "1990-01-01T00:00:00Z", to: null }]]]),
+      ),
+      fetchMonthlyClimate: vi.fn(async (id: string) => {
+        if (!(id in histories)) throw new Error("CHMU API error: 503");
+        return histories[id];
+      }),
+    });
+    const january = async (service: ReturnType<typeof chmu>) => {
+      const [entry] = await readWeather(
+        {
+          chmuService: service as never,
+          municipalitySourceRepository: chosenStation(),
+        },
+        municipality,
+        2024,
+      );
+      return entry.content;
+    };
+
+    it("tells how the month stood at the nearest station with a longer history", async () => {
+      const content = await january(
+        chmu({
+          // Five years: too few for a usual value of its own.
+          ST1: monthly(2019, 2024, 0, 40),
+          // Lány: usually 1 °C and 50 mm, this January 3 °C and 25 mm.
+          ST2: [...monthly(2000, 2023, 1, 50), ...monthly(2024, 2024, 3, 25)],
+        }),
+      );
+      expect(content).toContain(
+        "Stanice obce měří příliš krátce na srovnání s dřívějšími lety. Nejbližší stanice s delší řadou, ČHMÚ Lány, 11,1 km od obce, měla proti svému průměru téhož měsíce z dřívějších let: teplota o 2 °C vyšší (proti letům 2000–2023), srážky 50 % (proti letům 2000–2023).",
+      );
+      // The other station's own values are not the municipality's.
+      expect(content).not.toContain("průměr let");
+    });
+
+    it("keeps the station's own comparison when it has one", async () => {
+      const service = chmu({
+        ST1: monthly(2000, 2023, 1, 60),
+        ST2: monthly(2000, 2024, 1, 50),
+      });
+      const content = await january(service);
+      expect(content).toContain(
+        "Proti průměru téhož měsíce z dřívějších let na téže stanici: teplota o 1 °C vyšší (průměr let 2000–2023 1 °C), srážky 50 % (průměr let 2000–2023 60 mm).",
+      );
+      expect(content).not.toContain("Stanice obce měří příliš krátce");
+      expect(service.fetchTemperaturePeriods).not.toHaveBeenCalled();
+    });
+
+    it("leaves the comparison out when no station near has a long history", async () => {
+      const content = await january(
+        chmu({
+          ST1: monthly(2019, 2024, 0, 40),
+          ST2: monthly(2020, 2024, 1, 50),
+        }),
+      );
+      expect(content).not.toContain("Proti průměru");
+      expect(content).not.toContain("Stanice obce měří");
+    });
+
+    it("leaves the comparison out when the station's history cannot be downloaded", async () => {
+      const service = chmu({ ST2: monthly(2000, 2024, 1, 50) });
+      const content = await january(service);
+      expect(content).not.toContain("Stanice obce měří");
+      expect(service.fetchTemperaturePeriods).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the temperature from a station near", () => {
     /** ST1 measures only the precipitation; ST2 and ST3 are further away. */
     const near = [

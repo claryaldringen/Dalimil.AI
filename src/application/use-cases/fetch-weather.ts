@@ -370,6 +370,72 @@ async function readWeatherMonths(
     }
     return history;
   };
+  // A station that has measured for too few years has no usual value of its
+  // own: how the month stood against other years is then told by the nearest
+  // station that has measured long enough (looked for once a read).
+  let reference: ReferenceStation | null | undefined;
+  const referenceOf = async (): Promise<ReferenceStation | null> => {
+    if (reference !== undefined) return reference;
+    reference = null;
+    if (!baseStation || !listed) return null;
+    let periods: ReadonlyMap<string, MeasuredPeriod[]>;
+    try {
+      periods = await chmuService.fetchTemperaturePeriods();
+    } catch {
+      return null;
+    }
+    const longEnough = Date.UTC(year - MIN_USUAL_YEARS, 0, 1);
+    const candidates = listed
+      .filter((s) => s.id !== baseStation.id)
+      .map((station) => ({ station, km: distanceKm(baseStation, station) }))
+      .filter(({ km }) => km <= MAX_REFERENCE_KM)
+      .sort((a, b) => a.km - b.km)
+      .map(({ station }) => station)
+      .filter((s) => {
+        const measured = periods.get(s.id);
+        return (
+          yearCoverage(measured, year) === "all" &&
+          (measured ?? []).some((p) => Date.parse(p.from) <= longEnough)
+        );
+      })
+      .slice(0, MAX_REFERENCE_PROBES);
+    for (const station of candidates) {
+      const history = await historyOf(station.id);
+      if (usualOf(history, "T", year, ALL_MONTHS)) {
+        reference = { station, history };
+        break;
+      }
+    }
+    return reference;
+  };
+  /** The comparison from the reference station for what the own one lacks. */
+  const borrowed = async (
+    lacking: { temperature: boolean; precipitation: boolean },
+    months: number[],
+    of?: string,
+  ): Promise<string | null> => {
+    if (!lacking.temperature && !lacking.precipitation) return null;
+    // A history that could not be downloaded is no sign of a young station.
+    if ((await historyOf(config.stationId)).length === 0) return null;
+    const ref = await referenceOf();
+    if (!ref) return null;
+    const told = usualSentence(
+      {
+        avgTemp: lacking.temperature
+          ? valueOf(ref.history, "T", year, months)
+          : null,
+        totalPrecip: lacking.precipitation
+          ? valueOf(ref.history, "SRA", year, months)
+          : null,
+      },
+      usualOf(ref.history, "T", year, months),
+      usualOf(ref.history, "SRA", year, months),
+      of ?? "téhož měsíce",
+      stationLabel(ref.station, place),
+    );
+    return told;
+  };
+
   const ofYear: WeatherObservation[] = [];
   const monthsRead: number[] = [];
   const temperatureStations = new Set<string>();
@@ -454,12 +520,28 @@ async function readWeatherMonths(
     parts.push(...monthWeatherSentences(observations));
 
     const temperatureStationId = temperatureFrom?.id ?? config.stationId;
-    const usual = usualSentence(
-      summary,
-      usualOf(await historyOf(temperatureStationId), "T", year, [month]),
-      usualOf(await historyOf(config.stationId), "SRA", year, [month]),
+    const usualTemperature = usualOf(
+      await historyOf(temperatureStationId),
+      "T",
+      year,
+      [month],
     );
+    const usualPrecipitation = usualOf(
+      await historyOf(config.stationId),
+      "SRA",
+      year,
+      [month],
+    );
+    const usual = usualSentence(summary, usualTemperature, usualPrecipitation);
     if (usual) parts.push(usual);
+    const fromReference = await borrowed(
+      {
+        temperature: !usualTemperature && summary.avgTemp !== null,
+        precipitation: !usualPrecipitation && summary.totalPrecip !== null,
+      },
+      [month],
+    );
+    if (fromReference) parts.push(fromReference);
     ofYear.push(...observations);
     monthsRead.push(month);
     if (summary.avgTemp !== null) temperatureStations.add(temperatureStationId);
@@ -486,9 +568,9 @@ async function readWeatherMonths(
     const parts: string[] = [];
     if (measuredAt) parts.push(`Měřeno na stanici ${measuredAt}.`);
     parts.push(...yearWeatherSentences(ofYear, year));
-    const usual = usualSentence(
-      computeMonthlySummary(ofYear),
-      // The year's temperature has a usual value only from one station.
+    const yearSummary = computeMonthlySummary(ofYear);
+    // The year's temperature has a usual value only from one station.
+    const usualTemperature =
       temperatureStations.size === 1
         ? usualOf(
             await historyOf([...temperatureStations][0]),
@@ -496,13 +578,31 @@ async function readWeatherMonths(
             year,
             ALL_MONTHS,
           )
-        : null,
-      usualOf(await historyOf(config.stationId), "SRA", year, ALL_MONTHS),
+        : null;
+    const usualPrecipitation = usualOf(
+      await historyOf(config.stationId),
+      "SRA",
+      year,
+      ALL_MONTHS,
+    );
+    const usual = usualSentence(
+      yearSummary,
+      usualTemperature,
+      usualPrecipitation,
       "roku",
     );
-    if (usual) {
+    const fromReference = await borrowed(
+      {
+        temperature: !usualTemperature && yearSummary.avgTemp !== null,
+        precipitation: !usualPrecipitation && yearSummary.totalPrecip !== null,
+      },
+      ALL_MONTHS,
+      "roku",
+    );
+    const told = [usual, fromReference].filter((t): t is string => !!t);
+    if (told.length > 0) {
       parts.push(
-        usual,
+        ...told,
         "Průměr dřívějších let je průměr let, ze kterých má stanice data, ne klimatický normál ČHMÚ.",
       );
     }
@@ -619,6 +719,39 @@ export function monthWeatherSentences(
 const MIN_USUAL_YEARS = 8;
 const MAX_USUAL_YEARS = 30;
 
+/** How far a station may be to tell how the municipality's month stood. */
+const MAX_REFERENCE_KM = 40;
+/** How many stations' histories a read downloads looking for one. */
+const MAX_REFERENCE_PROBES = 3;
+
+/** A station near with a long enough history, and that history. */
+interface ReferenceStation {
+  station: MeteoStation;
+  history: MonthlyClimate[];
+}
+
+/**
+ * The station's own value of `months` in `year` out of its monthly history:
+ * the mean temperature or the sum of precipitation; null unless it has
+ * every one of the months.
+ */
+export function valueOf(
+  history: MonthlyClimate[],
+  element: "T" | "SRA",
+  year: number,
+  months: number[],
+): number | null {
+  const values = history
+    .filter(
+      (m) =>
+        m.element === element && m.year === year && months.includes(m.month),
+    )
+    .map((m) => m.value);
+  if (values.length !== months.length) return null;
+  const sum = values.reduce((a, b) => a + b, 0);
+  return Math.round((element === "T" ? sum / values.length : sum) * 10) / 10;
+}
+
 /** What a month (or the year) was usually like in the station's earlier years. */
 interface Usual {
   value: number;
@@ -672,6 +805,12 @@ function usualSentence(
   temperature: Usual | null,
   precipitation: Usual | null,
   of = "téhož měsíce",
+  /**
+   * Another station the comparison is from: only how far it stood from its
+   * own usual value is told, never its values – they are not the
+   * municipality's.
+   */
+  elsewhere?: string,
 ): string | null {
   const told: string[] = [];
   if (temperature && summary.avgTemp !== null) {
@@ -681,7 +820,9 @@ function usualSentence(
         ? "stejná"
         : `o ${czechNumber(Math.abs(diff))} °C ${diff > 0 ? "vyšší" : "nižší"}`;
     told.push(
-      `teplota ${how} (průměr let ${temperature.from}–${temperature.to} ${czechNumber(temperature.value)} °C)`,
+      elsewhere
+        ? `teplota ${how} (proti letům ${temperature.from}–${temperature.to})`
+        : `teplota ${how} (průměr let ${temperature.from}–${temperature.to} ${czechNumber(temperature.value)} °C)`,
     );
   }
   if (
@@ -691,11 +832,15 @@ function usualSentence(
   ) {
     const share = Math.round((summary.totalPrecip / precipitation.value) * 100);
     told.push(
-      `srážky ${share} % (průměr let ${precipitation.from}–${precipitation.to} ${czechNumber(precipitation.value)} mm)`,
+      elsewhere
+        ? `srážky ${share} % (proti letům ${precipitation.from}–${precipitation.to})`
+        : `srážky ${share} % (průměr let ${precipitation.from}–${precipitation.to} ${czechNumber(precipitation.value)} mm)`,
     );
   }
   if (told.length === 0) return null;
-  return `Proti průměru ${of} z dřívějších let na téže stanici: ${told.join(", ")}.`;
+  return elsewhere
+    ? `Stanice obce měří příliš krátce na srovnání s dřívějšími lety. Nejbližší stanice s delší řadou, ${elsewhere}, měla proti svému průměru ${of} z dřívějších let: ${told.join(", ")}.`
+    : `Proti průměru ${of} z dřívějších let na téže stanici: ${told.join(", ")}.`;
 }
 
 /** Most days one list of the year's days names. */
