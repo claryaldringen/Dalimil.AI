@@ -147,7 +147,7 @@ const isDeficit = (budget: PlannedBudget | null) =>
 function deficitNote(budget: MunicipalityBudget): string[] {
   if (!isDeficit(budget.approved) && !isDeficit(budget.adjusted)) return [];
   return [
-    "Schodek rozpočtu kryje obec financováním (úspory z minulých let, úvěr) a rozpočet, který takto vyjde, sama často nazývá vyrovnaným. Není to rozpor a čtenáři se nevysvětluje: napiš příjmy a výdaje a nejvýš jednou větou, čím obec rozdíl kryla, když to její zdroj říká – slova „vyrovnaný“ a „schodkový“ o témž rozpočtu vedle sebe nepiš.",
+    "Schodek rozpočtu kryje obec financováním (úspory z minulých let, úvěr) a rozpočet, který takto vyjde, sama často nazývá vyrovnaným. Není to rozpor a čtenáři se nevysvětluje: napiš příjmy a výdaje a nejvýš jednou větou, čím obec rozdíl kryla – jen když to výslovně říká její vlastní zdroj (zápis zastupitelstva, závěrečný účet); z toho, že obec má úvěr nebo úspory, to neodvozuj – slova „vyrovnaný“ a „schodkový“ o témž rozpočtu vedle sebe nepiš.",
   ];
 }
 
