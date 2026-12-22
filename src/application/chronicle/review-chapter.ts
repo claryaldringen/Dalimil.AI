@@ -192,6 +192,14 @@ export async function reviewChapter(
           facts: input.facts,
           topics: input.topics,
           pass,
+          ...(pass === "read" && reviewed
+            ? {
+                edited: {
+                  cut: applied.map((f) => f.quote),
+                  asked: [...questions],
+                },
+              }
+            : {}),
         },
         AbortSignal.any(signals),
       );

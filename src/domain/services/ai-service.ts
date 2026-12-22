@@ -108,6 +108,12 @@ export interface ReviewChapterInput extends WritingPrefix {
    * matters lack). Each is its own call, with its own fixes.
    */
   pass: ReviewPass;
+  /**
+   * For the reader: what the editor has just taken out of the chapter (the
+   * passages as they stood) and the questions the editor asks the user – not
+   * to be put back and not to be asked again.
+   */
+  edited?: { cut: string[]; asked: string[] };
 }
 
 export type ReviewPass = "edit" | "read";

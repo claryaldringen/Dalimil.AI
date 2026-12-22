@@ -274,6 +274,12 @@ describe("reviewChapter", () => {
     );
     const read = fn.mock.calls[1][1] as unknown as Record<string, string>;
     expect(read.chapterText).toBe("# K\n\nHasiči slavily výročí.");
+    // What the editor cut and asked, so that the reader does not undo it.
+    expect(read.edited).toEqual({
+      cut: ["Obec prodala parcelu 12/3. "],
+      asked: ["Jak to dopadlo?"],
+    });
+    expect(fn.mock.calls[0][1]).not.toHaveProperty("edited");
     expect(read.chronicleText).toBe("# Úvod\n\n# K\n\nHasiči slavily výročí.");
     expect(out.text).toBe("# K\n\nHasiči slavili výročí.");
     expect(out.fixes).toEqual(["e", "r"]);

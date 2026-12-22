@@ -276,6 +276,20 @@ describe("buildReviewMessages", () => {
     }
   });
 
+  it("tells the reader what the editor cut and asked", () => {
+    const read = parts(
+      buildReviewMessages({
+        ...input,
+        edited: { cut: ["Obec prodala parcelu 12/3. "], asked: ["Kdy?"] },
+      })[1],
+    )[1].text;
+    expect(read).toContain(
+      "Do not put any of it back, in other words either:\n- Obec prodala parcelu 12/3.",
+    );
+    expect(read).toContain("do not ask the same thing again:\n- Kdy?");
+    expect(task()).not.toContain("THE EDITOR");
+  });
+
   it("leaves what the chapter lacks to the reader", () => {
     const topics = [
       { topic: "Znak a vlajka obce", chapter: "Obecní záležitosti" },

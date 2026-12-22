@@ -164,6 +164,18 @@ ${input.chronicleText.trim()}
 
 THE CHAPTER TO REVIEW:
 ${input.chapterText.trim()}${facts}${wishes}`;
+  const cut = input.edited?.cut.length
+    ? `
+
+THE EDITOR HAS JUST TAKEN THIS OUT of the chapter, because a chronicle leaves it out. Do not put any of it back, in other words either:
+${input.edited.cut.map((passage) => `- ${passage.trim()}`).join("\n")}`
+    : "";
+  const asked = input.edited?.asked.length
+    ? `
+
+THE EDITOR ALREADY ASKS THE USER – do not ask the same thing again:
+${input.edited.asked.map((question) => `- ${question.trim()}`).join("\n")}`
+    : "";
   const reading = `You are now the second reader of this chronicle, not its writer. The chapter "${input.chapter}" has just been written and its editor has been through it. Review it.
 
 ${shown}
@@ -175,7 +187,7 @@ Read the chapter as a careful reader. Find:
 - Czech spelling, grammar and typography.
 
 Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source. A contradiction the chapter or the materials settle is a clear fix, not a question: a score that does not fit the number of goals named, one visit or event told twice from two sources (make it one), an event without its day standing out of the order of time (give it its day and place when the materials have it).
-Never make a sentence less certain than the writer wrote it: an event that "se konala" stays so – do not turn it into "obec připravila" or "byla připravena". When you doubt that it took place, ask the user.${matters}`;
+Never make a sentence less certain than the writer wrote it: an event that "se konala" stays so – do not turn it into "obec připravila" or "byla připravena". When you doubt that it took place, ask the user.${matters}${cut}${asked}`;
   const editing = `You are now the editor of this chronicle, not its writer. The chapter "${input.chapter}" has just been written. Edit it: your only work is to take out what a chronicle leaves out. Spelling, style and mistakes of fact are the next reader's.
 
 ${shown}
