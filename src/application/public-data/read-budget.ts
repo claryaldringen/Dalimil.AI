@@ -135,6 +135,22 @@ function budgetLine(label: string, budget: PlannedBudget | null) {
   ];
 }
 
+const isDeficit = (budget: PlannedBudget | null) =>
+  !!budget &&
+  Math.round(budget.revenue * 100) < Math.round(budget.expenditure * 100);
+
+/**
+ * A municipality covers a planned deficit from its savings or a loan and
+ * then calls the budget balanced: said so, or the writer puts the council's
+ * "vyrovnaný" next to Monitor's "schodkový" and explains the difference.
+ */
+function deficitNote(budget: MunicipalityBudget): string[] {
+  if (!isDeficit(budget.approved) && !isDeficit(budget.adjusted)) return [];
+  return [
+    "Schodek rozpočtu kryje obec financováním (úspory z minulých let, úvěr) a rozpočet, který takto vyjde, sama často nazývá vyrovnaným. Není to rozpor a čtenáři se nevysvětluje: napiš příjmy a výdaje a nejvýš jednou větou, čím obec rozdíl kryla, když to její zdroj říká – slova „vyrovnaný“ a „schodkový“ o témž rozpočtu vedle sebe nepiš.",
+  ];
+}
+
 function budgetText(
   budget: MunicipalityBudget,
   year: number,
@@ -146,6 +162,7 @@ function budgetText(
     `Rozpočet obce na rok ${year} podle Monitoru státní pokladny (výkaz FIN 2-12 M k 31. 12. ${year}).`,
     ...budgetLine("Schválený rozpočet", budget.approved),
     ...budgetLine("Rozpočet po změnách", budget.adjusted),
+    ...deficitNote(budget),
     `Skutečnost za celý rok ${year}:`,
     `Celkové příjmy: ${formatCzk(budget.totalRevenue)}`,
     `Celkové výdaje: ${formatCzk(budget.totalExpenditure)}`,

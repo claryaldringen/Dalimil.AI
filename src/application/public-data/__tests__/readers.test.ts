@@ -1469,17 +1469,21 @@ describe("readBudget", () => {
       "Skutečnost za celý rok 2024:",
     ]);
     expect(content).not.toMatch(/před konsolidací/);
-    expect(
-      await contentOf({
-        ...budget,
-        approved: {
-          revenue: 5000000,
-          expenditure: 6000000,
-          beforeConsolidation: { revenue: 5000000, expenditure: 6000000 },
-        },
-      }),
-    ).toContain(
+    expect(content).not.toMatch(/kryje obec financováním/);
+    const deficit = await contentOf({
+      ...budget,
+      approved: {
+        revenue: 5000000,
+        expenditure: 6000000,
+        beforeConsolidation: { revenue: 5000000, expenditure: 6000000 },
+      },
+    });
+    expect(deficit).toContain(
       "Schválený rozpočet: příjmy 5 000 000,00 Kč, výdaje 6 000 000,00 Kč (schodkový)",
+    );
+    // The council calls a deficit covered from savings a balanced budget.
+    expect(deficit.split("\n")[3]).toMatch(
+      /^Schodek rozpočtu kryje obec financováním .* sama často nazývá vyrovnaným/,
     );
   });
 
