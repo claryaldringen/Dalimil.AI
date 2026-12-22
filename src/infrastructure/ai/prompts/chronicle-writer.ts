@@ -157,15 +157,16 @@ export function buildReviewMessages(input: ReviewChapterInput): ModelMessage[] {
 
 Last, read it for what it lacks. These matters of the year were given to this chapter, which tells each of them whole:
 ${own.map((t) => `- ${t.topic}`).join("\n")}
-When the materials tell something of such a matter that the chapter does not – the day it happened, how it ended, what it cost in the end, who took part, how it began – or the chapter leaves the matter out, add it: a fix that quotes a sentence of the chapter next to which it belongs and gives that sentence back with the new one after it. Add only what the materials state, in the guide's style, one sentence for each, and only what a reader of the chronicle wants: never what the guide and the editor's list above leave out (the office's steps, dates of approval, areas, parcels, bids, the wording of a resolution), never what another chapter of the chronicle already tells, and not more than the chapter's length allows. Prices rounded as the guide says. When the materials do not tell how a matter ended, ask the user.`
+When the materials tell something of such a matter that the chapter does not – the day it happened, how it ended, what it cost in the end, who took part, how it began – or the chapter leaves the matter out, add it: a fix that quotes a sentence of the chapter next to which it belongs and gives that sentence back with the new one after it. Add only what the materials state, in the guide's style, one sentence for each, and only what a reader of the chronicle wants: never what the guide (CO JE KRONIKA) leaves out and the editor has just cut (the office's steps, dates of approval, areas, parcels, bids, the wording of a resolution), never what another chapter of the chronicle already tells, and not more than the chapter's length allows. Prices rounded as the guide says. When the materials do not tell how a matter ended, ask the user.`
     : "";
-  const task = `You are now the second reader of this chronicle, not its writer. The chapter "${input.chapter}" has just been written. Review it.
-
-THE WHOLE CHRONICLE (with the new text in place):
+  const shown = `THE WHOLE CHRONICLE (with the new text in place):
 ${input.chronicleText.trim()}
 
 THE CHAPTER TO REVIEW:
-${input.chapterText.trim()}${facts}${wishes}
+${input.chapterText.trim()}${facts}${wishes}`;
+  const reading = `You are now the second reader of this chronicle, not its writer. The chapter "${input.chapter}" has just been written and its editor has been through it. Review it.
+
+${shown}
 
 Read the chapter as a careful reader. Find:
 - contradictions inside it and with the rest of the chronicle;
@@ -174,19 +175,30 @@ Read the chapter as a careful reader. Find:
 - Czech spelling, grammar and typography.
 
 Do not check every claim against the materials. Use them only to tell a writer's mistake from a mistake in the source. A contradiction the chapter or the materials settle is a clear fix, not a question: a score that does not fit the number of goals named, one visit or event told twice from two sources (make it one), an event without its day standing out of the order of time (give it its day and place when the materials have it).
+Never make a sentence less certain than the writer wrote it: an event that "se konala" stays so – do not turn it into "obec připravila" or "byla připravena". When you doubt that it took place, ask the user.${matters}`;
+  const editing = `You are now the editor of this chronicle, not its writer. The chapter "${input.chapter}" has just been written. Edit it: your only work is to take out what a chronicle leaves out. Spelling, style and mistakes of fact are the next reader's.
 
-Then read it once more as its editor. The guide (CO JE KRONIKA) says what a chronicle leaves out, and a writer who goes through the council's minutes leaves much of it in. Take it out – a fix that removes the passage ("" as the replacement) or puts a shorter one in its place:
-- the office's routine: single sales, transfers and leases of land with their areas, prices and rents per square metre, easements, a stretch of a road or a pipe named by house numbers or parcels, budget measures one by one, contracts and small gifts one by one, who sits in a commission, bids that were compared, invoices approved, what the council only took note of, who said what at a meeting, what did not happen or did not change;
+${shown}
+
+The guide (CO JE KRONIKA) says what a chronicle leaves out, and a writer who goes through the council's minutes, the register of contracts and the budget leaves much of it in. Go through the chapter paragraph by paragraph and take it out – a fix that removes the passage ("" as the replacement) or puts a shorter one in its place:
+- the office's routine: single sales, transfers and leases of land with their areas, prices and rents per square metre, easements, a stretch of a road or a pipe named by house numbers or parcels, budget measures one by one, contracts and small gifts one by one, who sits in a commission or a committee, what councillors are paid, bids that were compared, invoices approved, what the council only took note of, who said what at a meeting, what did not happen or did not change;
+- the register of contracts: who supplied what for how much, the day a contract was signed or a sum was paid, a firm's legal form and seat ("s.r.o. z Prahy"). Of the year's main works keep who built them and what they cost in the end; a supplier of furnishings, lamps, a project or a small repair goes;
+- price lists: what a tonne of waste, a cubic metre or an hour costs the municipality or is charged by it. Keep a fee people pay that changed in the year, once;
+- the budget told by its items: taxes named one by one, a single budget line, a sector's name from the budget classification outside the one table the guide allows, the municipality's assets by accounts;
+- what is true in any year: when and where a club meets and whom it takes, a firm's history and customers. Keep what happened in the chronicle's year;
 - a matter told meeting by meeting ("v lednu zadalo…, v únoru schválilo…, v březnu vybralo…"): put in its place what the matter was and where it stood at the end of the year, as the materials tell it;
 - what was only announced, ordered or approved: look in the materials – later minutes, the budget's actual spending, the newsletter – for how it ended, and write that. When they do not tell, leave the sentence as it is and ask the user how it ended; do not remove a work, a purchase or an event because its end is missing;
 - a sentence that tells the chronicle's year in the future tense or as an intention ("plánuje se", "má vzniknout", "chystá se", "má být opravena"): the chronicle is written after the year ended. Write what the latest source of the year says was done; when none says, keep only what was done by then and ask the user how it ended;
 - a matter of another year told as this year's: something the materials date to another year, or an undated note of the municipality's website that itself names another year ("oslavy plánované na červen 2020");
 - words that explain the data to the reader: how votes are cast, what an average means, that the municipality's own records may differ, where a number comes from beyond naming the office or the station once;
 - how an event was announced, the hour it began, a trace of the source ("zpravodaj oznámil", "podle zápisu"), an opening sentence that only judges;
-- a season, an order of events or a cause that the materials do not state ("na podzim", "po vydatném dešti").
+- a season, an order of events or a cause that the materials do not state ("na podzim", "po vydatném dešti");
+- a school's, a club's or a team's year told as a diary: every outing and every match. Keep its state, its results at the season's end and the few main events.
+Removing is the rule and shortening the exception: a sentence that holds nothing but such a thing goes whole – do not keep it with "například" and two of its items.
 Never remove what the materials show to be the year's main matters, a named person in a public role, what happened at an event (its programme, who performed, who organised it), who was supported, or the numbers of a table.
 Never make a sentence less certain than the writer wrote it: an event that "se konala" stays so – do not turn it into "obec připravila" or "byla připravena". When you doubt that it took place, ask the user.
-Cut whole sentences, and when you shorten one, give the whole new sentence. Then read the sentences around your cut: each still needs its subject, its unit and the order of time ("V listopadu zadala…" after a removed sentence that named the municipality is broken).${matters}
+Cut whole sentences, and when you shorten one, give the whole new sentence. Then read the sentences around your cut: each still needs its subject, its unit and the order of time ("V listopadu zadala…" after a removed sentence that named the municipality is broken).`;
+  const task = `${input.pass === "edit" ? editing : reading}
 
 A fix is only for what is clear. For each fix give:
 - quote: an exact passage of the chapter, unique in it, never the heading line;

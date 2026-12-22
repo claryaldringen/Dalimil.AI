@@ -39,6 +39,7 @@ describe("the cached first part", () => {
         chapter: "Úvod",
         chapterText: "# Úvod\n\nText.",
         chronicleText: "# Úvod\n\nText.",
+        pass: "edit",
       }),
   };
 
@@ -253,8 +254,37 @@ describe("buildReviewMessages", () => {
     chronicleText,
     facts: ["Pavla Pichlerová byla zastupitelkou."],
     instructions: "Doplň zastupitele.",
+    pass: "read" as const,
   };
   const task = () => parts(buildReviewMessages(input)[1])[1].text;
+  const editTask = () =>
+    parts(buildReviewMessages({ ...input, pass: "edit" })[1])[1].text;
+
+  it("gives the editor only the cutting and the reader only the reading", () => {
+    expect(
+      editTask().startsWith("You are now the editor of this chronicle"),
+    ).toBe(true);
+    expect(editTask()).toContain("the register of contracts");
+    expect(editTask()).toContain("Removing is the rule");
+    expect(editTask()).not.toContain("Czech spelling, grammar");
+    expect(task()).toContain("Czech spelling, grammar");
+    expect(task()).not.toContain("the register of contracts");
+    for (const t of [task(), editTask()]) {
+      expect(t).toContain(chapterText);
+      expect(t).toContain("Never make a sentence less certain");
+      expect(t).toContain('{"fixes": [');
+    }
+  });
+
+  it("leaves what the chapter lacks to the reader", () => {
+    const topics = [
+      { topic: "Znak a vlajka obce", chapter: "Obecní záležitosti" },
+    ];
+    const edit = parts(
+      buildReviewMessages({ ...input, topics, pass: "edit" })[1],
+    )[1].text;
+    expect(edit).not.toContain("read it for what it lacks");
+  });
 
   it("has the reader add what the chapter's own matters lack", () => {
     const withTopics = parts(
@@ -341,20 +371,21 @@ describe("buildReviewMessages", () => {
     expect(task()).toContain('never use the words "podklady" or "materiály"');
   });
 
-  it("has the reader take out what a chronicle leaves out", () => {
-    expect(task()).toContain("Then read it once more as its editor");
-    expect(task()).toContain("a matter told meeting by meeting");
-    expect(task()).toContain("what was only announced, ordered or approved");
-    expect(task()).toContain(
+  it("has the editor take out what a chronicle leaves out", () => {
+    expect(editTask()).toContain("a matter told meeting by meeting");
+    expect(editTask()).toContain(
+      "what was only announced, ordered or approved",
+    );
+    expect(editTask()).toContain(
       "do not remove a work, a purchase or an event because its end is missing",
     );
   });
 
-  it("keeps the reader from hedging and from leaving broken sentences", () => {
+  it("keeps both from hedging and the editor from leaving broken sentences", () => {
     expect(task()).toContain(
       "Never make a sentence less certain than the writer wrote it",
     );
-    expect(task()).toContain("Cut whole sentences");
+    expect(editTask()).toContain("Cut whole sentences");
   });
 
   it("asks for the review as a JSON object in plain text", () => {

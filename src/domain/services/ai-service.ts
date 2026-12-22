@@ -102,7 +102,15 @@ export interface ReviewChapterInput extends WritingPrefix {
   facts?: string[];
   /** The year's matters as given to chapters; this chapter tells its own whole. */
   topics?: ChapterTopic[];
+  /**
+   * Which reading this is: the editor's ("edit": takes out what a chronicle
+   * leaves out) or the reader's ("read": mistakes, and what the chapter's own
+   * matters lack). Each is its own call, with its own fixes.
+   */
+  pass: ReviewPass;
 }
+
+export type ReviewPass = "edit" | "read";
 
 export interface ResearchYearInput {
   municipalityName: string;

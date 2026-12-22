@@ -267,6 +267,7 @@ describe("AiServiceImpl", () => {
       chapter: "Úvod",
       chapterText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
       chronicleText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
+      pass: "read",
     });
     expect(result).toEqual(review);
   });
@@ -279,6 +280,7 @@ describe("AiServiceImpl requests to Anthropic", () => {
     chapter: "Úvod",
     chapterText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
     chronicleText: "# Úvod\n\nZastupitelstvo se sešlo 5x.",
+    pass: "read" as const,
   };
 
   /** The request the writer sends for a chapter with this prefix. */

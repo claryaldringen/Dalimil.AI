@@ -189,10 +189,15 @@ describe("applyReviewFixes in a table", () => {
 });
 
 describe("reviewChapter", () => {
-  it("has Sonnet review the chapter", async () => {
+  it("has Sonnet read the chapter as its editor, then as its reader", async () => {
     const d = deps({ fixes: [], questions: [] });
     await reviewChapter(d, input());
-    expect(d.fn).toHaveBeenCalledTimes(1);
+    expect(d.fn).toHaveBeenCalledTimes(2);
+    expect(
+      d.fn.mock.calls.map(
+        (c) => (c as unknown as [string, { pass: string }])[1].pass,
+      ),
+    ).toEqual(["edit", "read"]);
     const [model, arg] = d.fn.mock.calls[0] as unknown as [
       string,
       Record<string, unknown>,
@@ -231,7 +236,7 @@ describe("reviewChapter", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const d = deps(new Error("boom"));
     const out = await reviewChapter(d, input());
-    expect(d.fn).toHaveBeenCalledTimes(1);
+    expect(d.fn).toHaveBeenCalledTimes(2);
     expect(out).toMatchObject({
       reviewed: false,
       text: chapterText,
@@ -239,6 +244,63 @@ describe("reviewChapter", () => {
       fixes: [],
       questions: [],
     });
+  });
+
+  it("gives the reader the chapter as the editor left it", async () => {
+    const text = "# K\n\nObec prodala parcelu 12/3. Hasiči slavily výročí.";
+    const fn = vi.fn(async (_m: string, i: { pass: string }) =>
+      i.pass === "edit"
+        ? {
+            fixes: [
+              {
+                quote: "Obec prodala parcelu 12/3. ",
+                replacement: "",
+                reason: "e",
+              },
+            ],
+            questions: [{ quote: "a", question: "Jak to dopadlo?" }],
+          }
+        : {
+            fixes: [{ quote: "slavily", replacement: "slavili", reason: "r" }],
+            questions: [
+              { quote: "a", question: "Jak to dopadlo?" },
+              { quote: "b", question: "Kdy?" },
+            ],
+          },
+    );
+    const out = await reviewChapter(
+      { aiService: { reviewChapter: fn } },
+      input({ chapterText: text, chronicleText: `# Úvod\n\n${text}` }),
+    );
+    const read = fn.mock.calls[1][1] as unknown as Record<string, string>;
+    expect(read.chapterText).toBe("# K\n\nHasiči slavily výročí.");
+    expect(read.chronicleText).toBe("# Úvod\n\n# K\n\nHasiči slavily výročí.");
+    expect(out.text).toBe("# K\n\nHasiči slavili výročí.");
+    expect(out.fixes).toEqual(["e", "r"]);
+    expect(out.questions).toEqual(["Jak to dopadlo?", "Kdy?"]);
+    // Applied again in order, they give the same text.
+    expect(applyReviewFixes(text, out.applied).text).toBe(out.text);
+  });
+
+  it("keeps one reading's fixes when the other fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const failing of ["edit", "read"]) {
+      const fn = vi.fn(async (_m: string, i: { pass: string }) => {
+        if (i.pass === failing) throw new Error("boom");
+        return {
+          fixes: [{ quote: "2024", replacement: "2025", reason: i.pass }],
+          questions: [],
+        };
+      });
+      const out = await reviewChapter(
+        { aiService: { reviewChapter: fn } },
+        input(),
+      );
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(out.reviewed).toBe(true);
+      expect(out.text).toBe("# K\n\nRozpočet 2025 schválen.");
+      expect(out.fixes).toEqual([failing === "edit" ? "read" : "edit"]);
+    }
   });
 
   it("gives up after the time limit", async () => {

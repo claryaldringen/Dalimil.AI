@@ -477,7 +477,7 @@ describe("writeChronicle sources", () => {
     });
     await writeChronicle(deps, input(), noop);
     expect(calls).toHaveLength(2);
-    expect(reviewChapter).toHaveBeenCalledTimes(2);
+    expect(reviewChapter).toHaveBeenCalledTimes(4);
     // One load: an attempt and its one retry.
     expect(fetchByTitle).toHaveBeenCalledTimes(2);
     const reviewed = reviewChapter.mock.calls.map(([, review]) => review);
@@ -549,7 +549,7 @@ describe("writeChronicle review", () => {
       input({ instructions: "Stručně" }),
       noop,
     );
-    expect(reviewChapter).toHaveBeenCalledTimes(2);
+    expect(reviewChapter).toHaveBeenCalledTimes(4);
     const [, first] = reviewChapter.mock.calls[0];
     expect(first).toMatchObject({
       chapter: "A",

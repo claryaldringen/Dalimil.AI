@@ -2,6 +2,7 @@ import type {
   AiService,
   ChapterTopic,
   ReviewFix,
+  ReviewPass,
   WritingPrefix,
 } from "@/domain/services/ai-service";
 import { czechPlural, type ActivityItem } from "@/lib/activity";
@@ -139,10 +140,16 @@ export interface ChapterReviewOutcome {
   questions: string[];
 }
 
+const PASSES: ReviewPass[] = ["edit", "read"];
+
 /**
- * Has the second reader (Sonnet) review a written chapter and applies the
- * clear fixes. A failed or timed-out review is not repeated: the chapter
- * stays as written. Only the caller's own abort is thrown.
+ * Has Sonnet read a written chapter twice and applies the clear fixes: first
+ * as its editor, who only takes out what a chronicle leaves out, then – on
+ * the edited text – as its second reader, who fixes mistakes and adds what
+ * the chapter's own matters lack. They are two calls, so that the reader's
+ * fixes do not use up the editor's. A reading that fails or runs out of time
+ * is not repeated and the other still counts: the chapter stays as it was
+ * before it. Only the caller's own abort is thrown.
  */
 export async function reviewChapter(
   deps: { aiService: Pick<AiService, "reviewChapter"> },
@@ -156,7 +163,7 @@ export async function reviewChapter(
     /** The year's matters as given to chapters (assign-topics.ts). */
     topics?: ChapterTopic[];
     abortSignal?: AbortSignal;
-    /** Default: reviewTimeoutMs(). */
+    /** For each of the two readings. Default: reviewTimeoutMs(). */
     timeoutMs?: number;
     report?: (item: ActivityItem) => void;
   },
@@ -165,49 +172,56 @@ export async function reviewChapter(
   const label = `Kontrola: ${chapter}`;
   report?.({ label, state: "running" });
 
-  const signals = [AbortSignal.timeout(input.timeoutMs ?? reviewTimeoutMs())];
-  if (input.abortSignal) signals.push(input.abortSignal);
-
-  try {
-    const review = await deps.aiService.reviewChapter(
-      REVIEW_MODEL_ID,
-      {
-        ...input.prefix,
-        chapter,
-        chapterText,
-        chronicleText: input.chronicleText,
-        instructions: input.instructions,
-        facts: input.facts,
-        topics: input.topics,
-      },
-      AbortSignal.any(signals),
-    );
-    const { text, applied } = applyReviewFixes(chapterText, review.fixes);
-    const fixes = applied.map((f) => f.reason);
-    const questions = review.questions.map((q) => q.question);
-    const counts = [
-      fixes.length > 0 &&
-        czechPlural(fixes.length, "oprava", "opravy", "oprav"),
-      questions.length > 0 &&
-        czechPlural(questions.length, "otázka", "otázky", "otázek"),
-    ].filter(Boolean);
-    report?.({
-      label,
-      state: "done",
-      note: counts.length > 0 ? counts.join(", ") : "bez připomínek",
-    });
-    return { chapter, reviewed: true, text, applied, fixes, questions };
-  } catch (error) {
-    if (input.abortSignal?.aborted) throw error;
-    console.warn(`Review of chapter "${chapter}" failed`, error);
-    report?.({ label, state: "failed", note: "nepodařilo se" });
-    return {
-      chapter,
-      reviewed: false,
-      text: chapterText,
-      applied: [],
-      fixes: [],
-      questions: [],
-    };
+  let text = chapterText;
+  let reviewed = false;
+  const applied: ReviewFix[] = [];
+  const questions: string[] = [];
+  for (const pass of PASSES) {
+    const signals = [AbortSignal.timeout(input.timeoutMs ?? reviewTimeoutMs())];
+    if (input.abortSignal) signals.push(input.abortSignal);
+    try {
+      const review = await deps.aiService.reviewChapter(
+        REVIEW_MODEL_ID,
+        {
+          ...input.prefix,
+          chapter,
+          chapterText: text,
+          // The reader sees the chronicle as the editor left it.
+          chronicleText: input.chronicleText.replace(chapterText, () => text),
+          instructions: input.instructions,
+          facts: input.facts,
+          topics: input.topics,
+          pass,
+        },
+        AbortSignal.any(signals),
+      );
+      const fixed = applyReviewFixes(text, review.fixes);
+      text = fixed.text;
+      applied.push(...fixed.applied);
+      for (const { question } of review.questions) {
+        if (!questions.includes(question)) questions.push(question);
+      }
+      reviewed = true;
+    } catch (error) {
+      if (input.abortSignal?.aborted) throw error;
+      console.warn(`Review (${pass}) of chapter "${chapter}" failed`, error);
+    }
   }
+
+  if (!reviewed) {
+    report?.({ label, state: "failed", note: "nepodařilo se" });
+    return { chapter, reviewed, text, applied, fixes: [], questions };
+  }
+  const fixes = applied.map((f) => f.reason);
+  const counts = [
+    fixes.length > 0 && czechPlural(fixes.length, "oprava", "opravy", "oprav"),
+    questions.length > 0 &&
+      czechPlural(questions.length, "otázka", "otázky", "otázek"),
+  ].filter(Boolean);
+  report?.({
+    label,
+    state: "done",
+    note: counts.length > 0 ? counts.join(", ") : "bez připomínek",
+  });
+  return { chapter, reviewed, text, applied, fixes, questions };
 }
