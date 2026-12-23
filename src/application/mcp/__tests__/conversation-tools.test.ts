@@ -4,6 +4,7 @@ import { conversationTools } from "../conversation-tools";
 import { readingTools } from "../reading-tools";
 import { writingTools } from "../writing-tools";
 import { contentVersion } from "@/lib/content-version";
+import { currentUsageScope, type UsageScope } from "@/lib/usage-scope";
 import { call, context, entry, fakeContainer } from "./fake-container";
 
 const text = (m: ChronicleUIMessage) =>
@@ -147,6 +148,24 @@ describe("buildMcpTools", () => {
       mock: { calls: unknown[][] };
     };
     expect(touch.mock.calls).toEqual([["t1", "e1"]]);
+  });
+
+  it("runs a tool for the token's user and the chronicle it names", async () => {
+    const { buildMcpTools } = await import("../tools");
+    const f = fakeContainer();
+    const repo = f.container.chronicleEntryRepository;
+    const findById = repo.findById.bind(repo);
+    const scopes: UsageScope[] = [];
+    repo.findById = async (id) => {
+      scopes.push(currentUsageScope());
+      return findById(id);
+    };
+    const tools = buildMcpTools(context(f.container, "claude-code-plugin"));
+    await call(tools, "read_chronicle", { chronicleId: "e1" });
+    expect(scopes.length).toBeGreaterThan(0);
+    for (const scope of scopes) {
+      expect(scope).toMatchObject({ userId: "u1", chronicleEntryId: "e1" });
+    }
   });
 
   it("does not keep the binding alive when the chronicle is closed", async () => {

@@ -14,6 +14,7 @@ import { isCouncilPage } from "@/infrastructure/scraping/council-page-detector";
 import { pageText } from "@/lib/page-text";
 import { yearMentions } from "@/lib/year-mentions";
 import { createFrontier } from "./crawl-frontier";
+import { withUsageScope } from "@/lib/usage-scope";
 
 interface ExecuteCrawlDeps {
   crawlJobRepository: CrawlJobRepository;
@@ -30,7 +31,15 @@ interface ExecuteCrawlDeps {
 const RATE_LIMIT_MS = 500;
 const CATEGORIZE_BATCH_SIZE = 20;
 
-export async function executeCrawl(
+/** Reads the website of the crawl job's municipality; its model calls are the website's reading. */
+export function executeCrawl(
+  deps: ExecuteCrawlDeps,
+  crawlJobId: string,
+): Promise<void> {
+  return withUsageScope({ purpose: "website" }, () => crawl(deps, crawlJobId));
+}
+
+async function crawl(
   deps: ExecuteCrawlDeps,
   crawlJobId: string,
 ): Promise<void> {

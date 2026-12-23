@@ -5,6 +5,7 @@ import type {
 import type { DocumentProcessorService } from "@/domain/services/document-processor-service";
 import { OLDER_CHRONICLE_DOCUMENT_TYPE } from "@/domain/entities";
 import { HELPER_MODEL_ID } from "@/lib/constants";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * Puts the content of the chronicle the template was taken from among the
@@ -78,14 +79,16 @@ export async function chronicleContentAsMaterials(
     await deps.knowledgeItemRepository.delete(item.id);
   }
 
-  const result = await deps.documentProcessorService.processDocument(
-    HELPER_MODEL_ID,
-    text,
-    upload.fileName,
-    input.municipalityId,
-    upload.id,
-    input.userId,
-    { year: input.year },
+  const result = await withUsageScope({ purpose: "document" }, () =>
+    deps.documentProcessorService.processDocument(
+      HELPER_MODEL_ID,
+      text,
+      upload.fileName,
+      input.municipalityId,
+      upload.id,
+      input.userId,
+      { year: input.year },
+    ),
   );
   const created = await deps.knowledgeItemRepository.createMany(result.items);
   await deps.uploadRepository.update(upload.id, {

@@ -14,6 +14,7 @@ import {
   replaceSection,
 } from "@/lib/markdown-sections";
 import { applyReviewFixes } from "./review-chapter";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * The last read of a chronicle written chapter by chapter: one reader
@@ -114,16 +115,18 @@ export async function readWholeChronicle(
   if (input.abortSignal) signals.push(input.abortSignal);
 
   try {
-    const read = await deps.aiService.readChronicle(
-      REVIEW_MODEL_ID,
-      {
-        ...input.prefix,
-        chronicleText: input.chronicleText,
-        chapters: input.chapters,
-        topics: input.topics,
-        instructions: input.instructions,
-      },
-      AbortSignal.any(signals),
+    const read = await withUsageScope({ purpose: "read-whole" }, () =>
+      deps.aiService.readChronicle(
+        REVIEW_MODEL_ID,
+        {
+          ...input.prefix,
+          chronicleText: input.chronicleText,
+          chapters: input.chapters,
+          topics: input.topics,
+          instructions: input.instructions,
+        },
+        AbortSignal.any(signals),
+      ),
     );
     const applied = await input.save(read.fixes);
     report?.({

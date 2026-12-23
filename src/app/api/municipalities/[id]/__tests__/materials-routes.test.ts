@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { currentUsageScope, type UsageScope } from "@/lib/usage-scope";
 import type { KnowledgeItem } from "@/domain/entities";
 
 let memberOf = ["m1"];
@@ -77,6 +78,7 @@ vi.mock("@/application/use-cases/start-municipality-background-work", () => ({
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
+    usageRecorded: async () => {},
     municipalityMemberRepository: {
       isMember: async (_u: string, m: string) => memberOf.includes(m),
     },
@@ -286,5 +288,19 @@ describe("/api/municipalities/[id] materials", () => {
       "u1",
       expect.any(Function),
     );
+    // Read for the user, for no chronicle.
+    const schedule = (startWebsiteCrawl.mock.calls[0] as unknown[])[3] as (
+      task: () => Promise<void>,
+    ) => void;
+    let readIn: UsageScope | null = null;
+    schedule(async () => {
+      readIn = currentUsageScope();
+    });
+    expect(readIn).toEqual({
+      userId: "u1",
+      municipalityId: "m1",
+      chronicleEntryId: null,
+      purpose: "website",
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { currentUsageScope, type UsageScope } from "@/lib/usage-scope";
 
 let memberOf = ["m1"];
 const municipality = {
@@ -28,6 +29,7 @@ vi.mock("@/application/public-data/load-public-data", () => ({
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
+    usageRecorded: async () => {},
     municipalityRepository: { findById: async () => municipality, update },
     municipalityMemberRepository: {
       isMember: async (_u: string, m: string) => memberOf.includes(m),
@@ -98,6 +100,23 @@ describe("/api/municipalities/[id]", () => {
       "u1",
       expect.any(Function),
     );
+  });
+
+  it("reads the website for the user and no chronicle", async () => {
+    await patch({ websiteUrl: "https://www.testovaci-obec.cz" });
+    const schedule = (startWebsiteCrawl.mock.calls[0] as unknown[])[3] as (
+      task: () => Promise<void>,
+    ) => void;
+    let readIn: UsageScope | null = null;
+    schedule(async () => {
+      readIn = currentUsageScope();
+    });
+    expect(readIn).toEqual({
+      userId: "u1",
+      municipalityId: "m1",
+      chronicleEntryId: null,
+      purpose: "website",
+    });
   });
 
   it("does not read the website again when another field changes", async () => {

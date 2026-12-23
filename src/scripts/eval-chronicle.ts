@@ -47,6 +47,7 @@ import {
 } from "@/application/chronicle/research-year";
 import { applyOutline, listChapters } from "@/lib/chronicle-outline";
 import { mapConcurrent } from "@/lib/concurrent";
+import { withUsageScope } from "@/lib/usage-scope";
 
 const EVAL_USER = "eval@dalimil.local";
 const STAGES = ["setup", "crawl", "documents", "research", "write"] as const;
@@ -105,13 +106,18 @@ async function main() {
   if (!record) throw new Error(`ARES has no municipality with IČO ${ico}`);
   const { municipalityId } = await addMunicipalityForUser(c, user.id, record);
 
+  // Nobody writes here: the model calls are the municipality's, and the
+  // chronicle's where the script works on it – as the app would count them.
+  const usage = <T>(chronicleEntryId: string | null, fn: () => Promise<T>) =>
+    withUsageScope({ userId: null, municipalityId, chronicleEntryId }, fn);
+
   if (stages.includes("setup")) {
     if (website) {
       await c.municipalityRepository.update(municipalityId, {
         websiteUrl: website,
       });
     }
-    await discoverMunicipalityContext(c, municipalityId);
+    await usage(null, () => discoverMunicipalityContext(c, municipalityId));
     const m = await c.municipalityRepository.findById(municipalityId);
     save("setup", {
       municipalityId,
@@ -144,7 +150,7 @@ async function main() {
       maxDepth: 3,
       maxPages,
     });
-    await executeCrawl(c, job.id);
+    await usage(null, () => executeCrawl(c, job.id));
     const done =
       await c.crawlJobRepository.findLatestByMunicipality(municipalityId);
     const items = await c.knowledgeItemRepository.findByMunicipality(
@@ -166,7 +172,14 @@ async function main() {
     });
   }
 
+  const chronicleOfYear = async () =>
+    (await c.chronicleEntryRepository.findByMunicipality(municipalityId)).find(
+      (e) => e.year === year,
+    ) ?? (await createChronicle(c, { municipalityId, userId: user.id, year }));
+
   if (stages.includes("documents")) {
+    // In the app the year's documents are read from the chronicle's chat.
+    const entry = await chronicleOfYear();
     const { documents } = await findYearDocuments(c, municipalityId, year);
     const skipped = documents.filter(
       (d) => excluded(d.url) || excluded(d.label),
@@ -191,14 +204,16 @@ async function main() {
             old.map((i) => i.id),
           );
         }
-        const r = await readWebsiteDocument(c, {
-          municipalityId,
-          userId: user.id,
-          url: d.url,
-          label: d.label,
-          year,
-          page: d.page,
-        });
+        const r = await usage(entry.id, () =>
+          readWebsiteDocument(c, {
+            municipalityId,
+            userId: user.id,
+            url: d.url,
+            label: d.label,
+            year,
+            page: d.page,
+          }),
+        );
         return {
           label: d.label,
           url: d.url,
@@ -215,11 +230,6 @@ async function main() {
     });
   }
 
-  const chronicleOfYear = async () =>
-    (await c.chronicleEntryRepository.findByMunicipality(municipalityId)).find(
-      (e) => e.year === year,
-    ) ?? (await createChronicle(c, { municipalityId, userId: user.id, year }));
-
   if (stages.includes("research")) {
     const entry = await chronicleOfYear();
     // What an earlier run found goes: the stage shows what one research gives.
@@ -233,13 +243,15 @@ async function main() {
       old.map((item) => item.id),
     );
     const started = Date.now();
-    const result = await researchYear(c, {
-      entryId: entry.id,
-      municipalityId,
-      userId: user.id,
-      // The real chronicle must not leak in from another site either.
-      exclude,
-    });
+    const result = await usage(entry.id, () =>
+      researchYear(c, {
+        entryId: entry.id,
+        municipalityId,
+        userId: user.id,
+        // The real chronicle must not leak in from another site either.
+        exclude,
+      }),
+    );
     save("research", {
       minutes: Math.round((Date.now() - started) / 60000),
       ...result,
@@ -264,15 +276,17 @@ async function main() {
       });
     }
     const started = Date.now();
-    const result = await writeChronicle(
-      c,
-      {
-        entryId: entry.id,
-        municipalityId,
-        abortSignal: new AbortController().signal,
-        ...(chapters ? { chapters } : {}),
-      },
-      () => {},
+    const result = await usage(entry.id, () =>
+      writeChronicle(
+        c,
+        {
+          entryId: entry.id,
+          municipalityId,
+          abortSignal: new AbortController().signal,
+          ...(chapters ? { chapters } : {}),
+        },
+        () => {},
+      ),
     );
     const written = await c.chronicleEntryRepository.findById(entry.id);
     // As an export gives it: without the chapters nothing was written in.
@@ -310,26 +324,38 @@ async function main() {
     const before = ctx.entry.content ?? "";
     const chapters = listChapters(before).map((ch) => ch.heading);
     let after = before;
-    const fixes = await readWholeChronicle(c, {
-      prefix: ctx.prefix,
-      chronicleText: before,
-      chapters,
-      save: async (found) => {
-        const { text, applied } = applyWholeReadFixes(before, found, chapters);
-        after = text;
-        await c.chronicleEntryRepository.update(entry.id, { content: text });
-        save("read-found", found);
-        return applied;
-      },
-    });
+    const fixes = await usage(entry.id, () =>
+      readWholeChronicle(c, {
+        prefix: ctx.prefix,
+        chronicleText: before,
+        chapters,
+        save: async (found) => {
+          const { text, applied } = applyWholeReadFixes(
+            before,
+            found,
+            chapters,
+          );
+          after = text;
+          await c.chronicleEntryRepository.update(entry.id, { content: text });
+          save("read-found", found);
+          return applied;
+        },
+      }),
+    );
     writeFileSync(join(out, "chronicle.md"), after);
     save("read", { before: before.length, chars: after.length, fixes });
   }
 }
 
+// A usage row is written after its call: the last ones would be lost.
+const exit = async (code: number) => {
+  await getContainer().usageRecorded();
+  process.exit(code);
+};
+
 main()
-  .then(() => process.exit(0))
+  .then(() => exit(0))
   .catch((e) => {
     console.error("[eval] failed:", e);
-    process.exit(1);
+    return exit(1);
   });

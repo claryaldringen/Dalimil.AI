@@ -192,6 +192,7 @@ export function ChronicleWorkspace({
               uploadsEnabled
               uploadMunicipalityId={entry.municipalityId ?? null}
               uploadYear={entry.year}
+              uploadChronicleId={entry.id}
               toolLabels={TOOL_LABELS}
               startWith={startWith}
               watch={websiteWatch}

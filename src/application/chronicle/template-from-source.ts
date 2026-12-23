@@ -17,6 +17,7 @@ import {
   type TemplateDescription,
   type TemplateTake,
 } from "./template";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * Turns an older chronicle – a file attached in the chat or a link – into the
@@ -152,12 +153,14 @@ export async function createTemplateFromSource(
     return { ok: false, error: "V souboru není čitelný text." };
   }
 
-  const styleText = await deps.styleProfileService.extractStyleProfile(
-    HELPER_MODEL_ID,
-    document.text,
-    undefined,
-    document.html,
-    document.pdfBuffer,
+  const styleText = await withUsageScope({ purpose: "template" }, () =>
+    deps.styleProfileService.extractStyleProfile(
+      HELPER_MODEL_ID,
+      document.text,
+      undefined,
+      document.html,
+      document.pdfBuffer,
+    ),
   );
   // Saved, it would look like no template at all: Dalimil would ask for the
   // older chronicle again and then be refused with "the template exists".

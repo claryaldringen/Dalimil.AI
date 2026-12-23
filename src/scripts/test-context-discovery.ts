@@ -2,6 +2,8 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 import { fetchWikipediaArticle } from "../infrastructure/wikipedia/wikipedia-client";
 import { ContextDiscoveryServiceImpl } from "../infrastructure/ai/context-discovery-service-impl";
+import { usageRecorded } from "../infrastructure/ai/usage-middleware";
+import { withUsageScope } from "../lib/usage-scope";
 
 // Load .env.local
 if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) {
@@ -66,14 +68,17 @@ async function testFullDiscovery() {
   const muni = TEST_MUNICIPALITIES[0]; // Jeseník
   console.log(`--- Discovering context for: ${muni.name} ---`);
 
-  const context = await service.discoverContext(
-    modelId,
-    muni.name,
-    muni.region,
-    muni.district,
-    (progress) => {
-      console.log(`  [${progress.step}] ${progress.detail}`);
-    },
+  // A test of no municipality of the app.
+  const context = await withUsageScope({ purpose: "website" }, () =>
+    service.discoverContext(
+      modelId,
+      muni.name,
+      muni.region,
+      muni.district,
+      (progress) => {
+        console.log(`  [${progress.step}] ${progress.detail}`);
+      },
+    ),
   );
 
   console.log("\nResult:");
@@ -92,7 +97,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("Test failed:", err);
+  // The usage of the calls made so far is written after them.
+  await usageRecorded();
   process.exit(1);
 });

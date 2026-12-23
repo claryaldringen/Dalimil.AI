@@ -1,4 +1,5 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
+import { afterResponse } from "@/app/api/_lib/keep-alive";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@/application/use-cases/website-documents-memory";
 import { getCrawlStatus } from "@/application/use-cases/get-crawl-status";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
+import { withUsageScope } from "@/lib/usage-scope";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -56,6 +58,19 @@ export async function POST(_request: Request, { params }: Params) {
       { status: 400 },
     );
   }
-  await startWebsiteCrawl(container, id, access.userId, (task) => after(task));
+  await startWebsiteCrawl(container, id, access.userId, (task) =>
+    afterResponse(() =>
+      // The user's reading of the website, for no chronicle.
+      withUsageScope(
+        {
+          userId: access.userId,
+          municipalityId: id,
+          chronicleEntryId: null,
+          purpose: "website",
+        },
+        task,
+      ),
+    ),
+  );
   return NextResponse.json({ started: true });
 }

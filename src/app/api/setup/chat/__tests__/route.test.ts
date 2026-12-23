@@ -8,6 +8,7 @@ const runSetupChat = vi.hoisted(() =>
   })),
 );
 const after = vi.hoisted(() => vi.fn());
+const usageRecorded = vi.hoisted(() => vi.fn(async () => {}));
 // What the GET asked, in order.
 const asked = vi.hoisted(() => [] as string[]);
 const setup = vi.hoisted(() => ({
@@ -23,7 +24,7 @@ vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => (signedIn ? { user: { id: "u1" } } : null),
 }));
 vi.mock("@/lib/env", () => ({ env: {} }));
-vi.mock("@/container", () => ({ getContainer: () => ({}) }));
+vi.mock("@/container", () => ({ getContainer: () => ({ usageRecorded }) }));
 vi.mock("@/application/use-cases/run-setup-chat", async (original) => ({
   ...(await original<object>()),
   runSetupChat,
@@ -102,6 +103,7 @@ describe("POST /api/setup/chat", () => {
     signedIn = true;
     runSetupChat.mockClear();
     after.mockClear();
+    usageRecorded.mockClear();
   });
 
   it("does not let a closed page end the turn, and keeps the server on until it ends", async () => {
@@ -116,7 +118,10 @@ describe("POST /api/setup/chat", () => {
     );
     // Only the user's Stop ends a turn, not the request going away.
     expect(runSetupChat.mock.calls[0][1]).not.toHaveProperty("abortSignal");
-    expect(after).toHaveBeenCalledWith(turnDone);
+    // Until the turn has ended and the usage of its model calls is written.
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0];
+    expect(usageRecorded).toHaveBeenCalled();
   });
 
   it("starts background work at once and keeps the server on until it is done", async () => {

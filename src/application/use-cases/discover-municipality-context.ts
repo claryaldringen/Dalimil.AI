@@ -5,6 +5,7 @@ import type { ChmuService } from "@/domain/services/chmu-service";
 import { lookupMunicipalityCode } from "@/infrastructure/csu-elections/lookup-municipality-code";
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import { forgetPublicData } from "../public-data/load-public-data";
+import { withUsageScope } from "@/lib/usage-scope";
 
 interface Dependencies {
   municipalityRepository: MunicipalityRepository;
@@ -33,17 +34,20 @@ export async function discoverMunicipalityContext(
       contextDiscoveryDetail: null,
     });
 
-    const context = await deps.contextDiscoveryService.discoverContext(
-      modelId,
-      municipality.name,
-      municipality.region,
-      municipality.district,
-      async (progress) => {
-        await deps.municipalityRepository.update(municipalityId, {
-          contextDiscoveryStep: progress.step,
-          contextDiscoveryDetail: progress.detail,
-        });
-      },
+    // Getting to know the municipality, like reading its website.
+    const context = await withUsageScope({ purpose: "website" }, () =>
+      deps.contextDiscoveryService.discoverContext(
+        modelId,
+        municipality.name,
+        municipality.region,
+        municipality.district,
+        async (progress) => {
+          await deps.municipalityRepository.update(municipalityId, {
+            contextDiscoveryStep: progress.step,
+            contextDiscoveryDetail: progress.detail,
+          });
+        },
+      ),
     );
 
     // Save discovered context

@@ -1,11 +1,13 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
+import { afterResponse } from "@/app/api/_lib/keep-alive";
 import { sessionMember } from "@/app/api/_lib/session";
 import { getContainer } from "@/container";
 import { startWebsiteCrawl } from "@/application/use-cases/start-municipality-background-work";
 import { forgetPublicData } from "@/application/public-data/load-public-data";
 import { isPrivateUrl } from "@/lib/url-safety";
 import { AI_MODEL_OPTIONS, DEFAULT_WRITING_MODEL_ID } from "@/lib/constants";
+import { withUsageScope } from "@/lib/usage-scope";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -115,7 +117,18 @@ export async function PATCH(request: Request, { params }: Params) {
   // A new website is read right away (in the background).
   if (data.websiteUrl && data.websiteUrl !== before?.websiteUrl) {
     await startWebsiteCrawl(container, id, access.userId, (task) =>
-      after(task),
+      afterResponse(() =>
+        // The user's reading of the website, for no chronicle.
+        withUsageScope(
+          {
+            userId: access.userId,
+            municipalityId: id,
+            chronicleEntryId: null,
+            purpose: "website",
+          },
+          task,
+        ),
+      ),
     );
   }
   return NextResponse.json({ municipality });

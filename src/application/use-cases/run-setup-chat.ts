@@ -15,6 +15,7 @@ import type { Container } from "@/container";
 import { DomainError, NotFoundError } from "@/domain/errors";
 import { CHAT_MODEL_ID } from "@/lib/constants";
 import { isAiConfigured } from "@/lib/ai-models";
+import { withUsageScope } from "@/lib/usage-scope";
 import {
   isHiddenMessage,
   markStoppedTurn,
@@ -168,9 +169,17 @@ export async function runSetupChat(
   if (!turn) throw new TurnInProgressError();
   movedTo.delete(user.id);
   try {
-    return readToEnd(
-      await startSetupTurn(container, input, user, turn),
-      turn.end,
+    // Before the chronicle exists, the turn's model calls are the user's
+    // (and the draft municipality's, see startSetupTurn), no chronicle's.
+    return await withUsageScope(
+      {
+        userId: user.id,
+        municipalityId: null,
+        chronicleEntryId: null,
+        purpose: "setup-chat",
+      },
+      async () =>
+        readToEnd(await startSetupTurn(container, input, user, turn), turn.end),
     );
   } catch (e) {
     turn.end();
@@ -247,17 +256,27 @@ async function startSetupTurn(
         writer,
         scheduleBackground: input.scheduleBackground,
       });
-      const result = streamText({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        model: registry.languageModel(CHAT_MODEL_ID as any),
-        system,
-        messages: await toModelMessages(messages, { tools, describeUploads }),
+      const modelMessages = await toModelMessages(messages, {
         tools,
-        stopWhen: stepCountIs(MAX_SETUP_STEPS),
-        // The turn's own signal: a closed page does not abort it.
-        abortSignal: turn.signal,
-        maxRetries: 2,
+        describeUploads,
       });
+      // The draft's municipality, when the user has settled on one; its
+      // tools run inside, and so does the background work they start.
+      const result = withUsageScope(
+        { municipalityId: state.municipalityId },
+        () =>
+          streamText({
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            model: registry.languageModel(CHAT_MODEL_ID as any),
+            system,
+            messages: modelMessages,
+            tools,
+            stopWhen: stepCountIs(MAX_SETUP_STEPS),
+            // The turn's own signal: a closed page does not abort it.
+            abortSignal: turn.signal,
+            maxRetries: 2,
+          }),
+      );
       writer.merge(result.toUIMessageStream({ sendReasoning: false }));
     },
     onError: (error) => {

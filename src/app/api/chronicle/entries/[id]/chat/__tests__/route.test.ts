@@ -13,6 +13,7 @@ const runChronicleChat = vi.fn(
   }),
 );
 const after = vi.hoisted(() => vi.fn());
+const usageRecorded = vi.hoisted(() => vi.fn(async () => {}));
 // What the GET asked, in order.
 const asked = vi.hoisted(() => [] as string[]);
 vi.mock("next/server", async (original) => ({
@@ -37,6 +38,7 @@ vi.mock("@/application/use-cases/run-chronicle-chat", async (original) => {
 });
 vi.mock("@/container", () => ({
   getContainer: () => ({
+    usageRecorded,
     chronicleEntryRepository: {
       findById: async (id: string) => entries[id] ?? null,
     },
@@ -115,13 +117,17 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
     memberOf = ["m1"];
     runChronicleChat.mockClear();
     after.mockClear();
+    usageRecorded.mockClear();
   });
 
   it("does not let a closed page end the turn, and keeps the server on until it ends", async () => {
     expect((await post("e1")).status).toBe(200);
     // Only the user's Stop ends a turn, not the request going away.
     expect(runChronicleChat.mock.calls[0][1]).not.toHaveProperty("abortSignal");
-    expect(after).toHaveBeenCalledWith(turnDone);
+    // Until the turn has ended and the usage of its model calls is written.
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0];
+    expect(usageRecorded).toHaveBeenCalled();
   });
 
   it("answers 409 while Dalimil is still answering the previous message", async () => {

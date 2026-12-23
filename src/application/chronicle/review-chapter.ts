@@ -8,6 +8,7 @@ import type {
 import { czechPlural, type ActivityItem } from "@/lib/activity";
 import { REVIEW_MODEL_ID } from "@/lib/constants";
 import { reviewTimeoutMs } from "@/lib/ai-models";
+import { withUsageScope } from "@/lib/usage-scope";
 
 const TABLE_ROW = /^\s*\|/;
 
@@ -180,28 +181,30 @@ export async function reviewChapter(
     const signals = [AbortSignal.timeout(input.timeoutMs ?? reviewTimeoutMs())];
     if (input.abortSignal) signals.push(input.abortSignal);
     try {
-      const review = await deps.aiService.reviewChapter(
-        REVIEW_MODEL_ID,
-        {
-          ...input.prefix,
-          chapter,
-          chapterText: text,
-          // The reader sees the chronicle as the editor left it.
-          chronicleText: input.chronicleText.replace(chapterText, () => text),
-          instructions: input.instructions,
-          facts: input.facts,
-          topics: input.topics,
-          pass,
-          ...(pass === "read" && reviewed
-            ? {
-                edited: {
-                  cut: applied.map((f) => f.quote),
-                  asked: [...questions],
-                },
-              }
-            : {}),
-        },
-        AbortSignal.any(signals),
+      const review = await withUsageScope({ purpose: "review" }, () =>
+        deps.aiService.reviewChapter(
+          REVIEW_MODEL_ID,
+          {
+            ...input.prefix,
+            chapter,
+            chapterText: text,
+            // The reader sees the chronicle as the editor left it.
+            chronicleText: input.chronicleText.replace(chapterText, () => text),
+            instructions: input.instructions,
+            facts: input.facts,
+            topics: input.topics,
+            pass,
+            ...(pass === "read" && reviewed
+              ? {
+                  edited: {
+                    cut: applied.map((f) => f.quote),
+                    asked: [...questions],
+                  },
+                }
+              : {}),
+          },
+          AbortSignal.any(signals),
+        ),
       );
       const fixed = applyReviewFixes(text, review.fixes);
       text = fixed.text;

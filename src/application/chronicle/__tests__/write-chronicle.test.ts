@@ -11,6 +11,7 @@ import type {
 } from "@/domain/services/ai-service";
 import { NotFoundError } from "@/domain/errors";
 import type { ChronicleEvent } from "@/lib/chronicle-chat";
+import { currentUsageScope, withUsageScope } from "@/lib/usage-scope";
 import { DEFAULT_CHRONICLE_SECTIONS } from "@/infrastructure/ai/prompts/chronicle-draft";
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import { clearPublicDataCache } from "../../public-data/load-public-data";
@@ -956,5 +957,53 @@ describe("writeChronicle review", () => {
       expect(streamChapter).not.toHaveBeenCalled();
       expect(r.aborted).toBe(true);
     });
+  });
+});
+
+describe("writeChronicle usage", () => {
+  it("records the writer as write, the readings as review, the whole read as read-whole, for the chronicle", async () => {
+    const { deps } = setup("# A\n\n# B\n", { A: "# A\n\nAA", B: "# B\n\nBB" });
+    // Which scope each model call starts in.
+    const calls: {
+      call: string;
+      scope: ReturnType<typeof currentUsageScope>;
+    }[] = [];
+    const ai = (
+      deps as { aiService: Record<string, (...a: never[]) => unknown> }
+    ).aiService;
+    for (const name of Object.keys(ai)) {
+      const real = ai[name];
+      ai[name] = (...args: never[]) => {
+        calls.push({ call: name, scope: currentUsageScope() });
+        return real(...args);
+      };
+    }
+    const chat = {
+      userId: "u1",
+      municipalityId: "m1",
+      chronicleEntryId: "e1",
+      purpose: "chat" as const,
+    };
+
+    await withUsageScope(chat, () => writeChronicle(deps, input(), noop));
+
+    // A chapter is reviewed while the next one is written: in any order.
+    expect(calls.map((c) => `${c.call}: ${c.scope.purpose}`).sort()).toEqual([
+      "assignTopics: assign-topics",
+      "readChronicle: read-whole",
+      "reviewChapter: review",
+      "reviewChapter: review",
+      "reviewChapter: review",
+      "reviewChapter: review",
+      "streamChapter: write",
+      "streamChapter: write",
+    ]);
+    for (const { scope } of calls) {
+      expect(scope).toMatchObject({
+        userId: "u1",
+        municipalityId: "m1",
+        chronicleEntryId: "e1",
+      });
+    }
   });
 });

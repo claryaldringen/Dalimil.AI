@@ -1,4 +1,5 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
+import { afterResponse } from "@/app/api/_lib/keep-alive";
 import { auth } from "@/infrastructure/auth/auth";
 import { getContainer } from "@/container";
 import {
@@ -8,6 +9,7 @@ import {
 import { initiateUpload } from "@/application/use-cases/initiate-upload";
 import { processUpload } from "@/application/use-cases/process-upload";
 import { sessionMember } from "@/app/api/_lib/session";
+import { withUsageScope } from "@/lib/usage-scope";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -48,6 +50,15 @@ export async function POST(request: Request) {
   }
 
   const container = getContainer();
+  // The chronicle the file was attached in: reading it is that chronicle's
+  // cost – only a chronicle of this municipality.
+  const chronicleField = formData.get("chronicleId");
+  const chronicle =
+    typeof chronicleField === "string" && chronicleField
+      ? await container.chronicleEntryRepository.findById(chronicleField)
+      : null;
+  const chronicleEntryId =
+    chronicle?.municipalityId === municipalityId ? chronicle.id : null;
   const buffer = Buffer.from(await file.arrayBuffer());
 
   const upload = await initiateUpload(
@@ -62,20 +73,29 @@ export async function POST(request: Request) {
     parsed.data.mimeType,
   );
 
-  after(async () => {
-    await processUpload(
+  afterResponse(() =>
+    withUsageScope(
       {
-        uploadRepository: container.uploadRepository,
-        knowledgeItemRepository: container.knowledgeItemRepository,
-        municipalityRepository: container.municipalityRepository,
-        documentExtractorService: container.documentExtractorService,
-        documentProcessorService: container.documentProcessorService,
-        fileStorageService: container.fileStorageService,
+        userId: member.userId,
+        municipalityId,
+        chronicleEntryId,
+        purpose: "document",
       },
-      upload.id,
-      year,
-    );
-  });
+      () =>
+        processUpload(
+          {
+            uploadRepository: container.uploadRepository,
+            knowledgeItemRepository: container.knowledgeItemRepository,
+            municipalityRepository: container.municipalityRepository,
+            documentExtractorService: container.documentExtractorService,
+            documentProcessorService: container.documentProcessorService,
+            fileStorageService: container.fileStorageService,
+          },
+          upload.id,
+          year,
+        ),
+    ),
+  );
 
   return NextResponse.json({ upload });
 }

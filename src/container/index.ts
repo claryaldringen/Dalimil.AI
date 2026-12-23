@@ -30,6 +30,7 @@ import { DocumentProcessorServiceImpl } from "@/infrastructure/ai/document-proce
 import { StyleProfileServiceImpl } from "@/infrastructure/ai/style-profile-service-impl";
 import { CouncilExtractorServiceImpl } from "@/infrastructure/ai/council-extractor-service-impl";
 import { ContextDiscoveryServiceImpl } from "@/infrastructure/ai/context-discovery-service-impl";
+import { usageRecorded } from "@/infrastructure/ai/usage-middleware";
 import { ChmuApiServiceImpl } from "@/infrastructure/chmu/chmu-api-service";
 import { StatniPokladnaService } from "@/infrastructure/budget/statni-pokladna-service";
 import { CsuPopulationService } from "@/infrastructure/population/csu-population-service";
@@ -79,6 +80,12 @@ export interface Container {
   sourceEventRepository: SourceEventRepository;
   aiGenerationRepository: AiGenerationRepository;
   aiUsageRepository: AiUsageRepository;
+  /**
+   * Settles once every usage row of the model calls made so far is written
+   * (or failed); never rejects. Recording does not hold up a call, so work
+   * kept alive after a response, and a script before it exits, waits for it.
+   */
+  usageRecorded: () => Promise<void>;
   crawlJobRepository: CrawlJobRepository;
   crawledPageRepository: CrawledPageRepository;
   knowledgeItemRepository: KnowledgeItemRepository;
@@ -121,6 +128,7 @@ export function getContainer(): Container {
       sourceEventRepository: new SourceEventRepositoryImpl(db),
       aiGenerationRepository: new AiGenerationRepositoryImpl(db),
       aiUsageRepository: new AiUsageRepositoryImpl(db),
+      usageRecorded,
       crawlJobRepository: new CrawlJobRepositoryImpl(db),
       crawledPageRepository: new CrawledPageRepositoryImpl(db),
       knowledgeItemRepository: new KnowledgeItemRepositoryImpl(db),

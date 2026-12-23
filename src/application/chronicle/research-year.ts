@@ -6,6 +6,7 @@ import { NotFoundError } from "@/domain/errors";
 import type { ActivityItem } from "@/lib/activity";
 import { REVIEW_MODEL_ID } from "@/lib/constants";
 import { loadYearMaterials, loadYearWebsite } from "./materials";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /** Tag of the facts a year's research saved. */
 export const RESEARCH_TAG = "research";
@@ -114,20 +115,22 @@ export async function researchYear(
 
   let facts: ResearchedFact[];
   try {
-    ({ facts } = await deps.aiService.researchYear(
-      REVIEW_MODEL_ID,
-      {
-        municipalityName: municipality.name,
-        district: municipality.district,
-        region: municipality.region,
-        year,
-        known: [...website, ...materials]
-          .filter((item) => item.type === "event")
-          .map((item) => item.title)
-          .slice(0, MAX_KNOWN),
-        excludeHosts,
-      },
-      input.abortSignal,
+    ({ facts } = await withUsageScope({ purpose: "research" }, () =>
+      deps.aiService.researchYear(
+        REVIEW_MODEL_ID,
+        {
+          municipalityName: municipality.name,
+          district: municipality.district,
+          region: municipality.region,
+          year,
+          known: [...website, ...materials]
+            .filter((item) => item.type === "event")
+            .map((item) => item.title)
+            .slice(0, MAX_KNOWN),
+          excludeHosts,
+        },
+        input.abortSignal,
+      ),
     ));
   } catch (error) {
     input.report?.({ label, state: "failed", note: "nepodařilo se" });

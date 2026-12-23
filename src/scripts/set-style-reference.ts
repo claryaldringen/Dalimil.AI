@@ -6,8 +6,10 @@ import { generateText } from "ai";
 import { PDFParse } from "pdf-parse";
 import * as schema from "../infrastructure/database/schema";
 import { registry } from "../infrastructure/ai/provider-registry";
+import { usageRecorded } from "../infrastructure/ai/usage-middleware";
 import { buildStyleProfilePrompt } from "../infrastructure/ai/prompts/extract-style-profile";
 import { resolveWritingModelId } from "../lib/ai-models";
+import { withUsageScope } from "../lib/usage-scope";
 
 if (!process.env.DATABASE_URL) {
   try {
@@ -56,11 +58,20 @@ async function main() {
   const truncatedText =
     result.text.length > 20000 ? result.text.slice(0, 20000) : result.text;
 
-  const aiResult = await generateText({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    model: registry.languageModel(modelId as any),
-    prompt: buildStyleProfilePrompt(truncatedText),
-  });
+  const aiResult = await withUsageScope(
+    {
+      userId: null,
+      municipalityId: municipality.id,
+      chronicleEntryId: null,
+      purpose: "template",
+    },
+    () =>
+      generateText({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        model: registry.languageModel(modelId as any),
+        prompt: buildStyleProfilePrompt(truncatedText),
+      }),
+  );
 
   const styleProfile = aiResult.text;
   console.log(`\nStyle profile (${styleProfile.length} chars):\n`);
@@ -73,10 +84,13 @@ async function main() {
     .where(eq(schema.municipalities.id, municipality.id));
 
   console.log(`\nSaved style profile for "${municipality.name}"`);
+  // The call's usage row is written after it.
+  await usageRecorded();
   process.exit(0);
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error(err);
+  await usageRecorded();
   process.exit(1);
 });

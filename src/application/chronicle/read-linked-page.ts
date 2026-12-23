@@ -7,6 +7,7 @@ import { HELPER_MODEL_ID } from "@/lib/constants";
 import { isBlockedPage, pageText } from "@/lib/page-text";
 import { MIME_BY_EXTENSION } from "@/application/use-cases/website-documents";
 import { formatDate } from "./search-materials";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /** A page with less text than this has nothing to read (a loader, a login). */
 const MIN_PAGE_TEXT = 200;
@@ -96,21 +97,32 @@ async function linkedText(deps: Deps, url: string): Promise<PageText> {
   return { ok: true, title: name.replace(/\.[^.]+$/, "") || url, text };
 }
 
+type LinkedPageInput = {
+  municipalityId: string;
+  userId: string;
+  url: string;
+  /** The chronicle year the link is read for. */
+  year: number;
+};
+
 /**
  * Reads a page (or document) the user gave as a link the way an attached
  * file is read: the helper model picks out what it says about the
  * municipality, and that is saved as materials from the link – replacing
  * what an earlier reading of the same link saved.
  */
-export async function readLinkedPage(
+export function readLinkedPage(
   deps: Deps,
-  input: {
-    municipalityId: string;
-    userId: string;
-    url: string;
-    /** The chronicle year the link is read for. */
-    year: number;
-  },
+  input: LinkedPageInput,
+): Promise<LinkedPageResult> {
+  return withUsageScope({ purpose: "document" }, () =>
+    readIntoMaterials(deps, input),
+  );
+}
+
+async function readIntoMaterials(
+  deps: Deps,
+  input: LinkedPageInput,
 ): Promise<LinkedPageResult> {
   let page;
   try {

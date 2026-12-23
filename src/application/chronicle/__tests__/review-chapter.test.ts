@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { applyReviewFixes, reviewChapter } from "../review-chapter";
 import type { ChapterReview } from "@/domain/services/ai-service";
 import type { ActivityItem } from "@/lib/activity";
+import { currentUsageScope, withUsageScope } from "@/lib/usage-scope";
 
 const prefix = {
   guide: "guide",
@@ -211,6 +212,29 @@ describe("reviewChapter", () => {
       instructions: "stručně",
       facts: ["fakt"],
     });
+  });
+
+  it("records both readings as review, for the chronicle being written", async () => {
+    const scopes: ReturnType<typeof currentUsageScope>[] = [];
+    const d = {
+      aiService: {
+        reviewChapter: vi.fn(async () => {
+          scopes.push(currentUsageScope());
+          return { fixes: [], questions: [] };
+        }),
+      },
+    };
+    const writing = {
+      userId: "u1",
+      municipalityId: "m1",
+      chronicleEntryId: "e1",
+      purpose: "write" as const,
+    };
+    await withUsageScope(writing, () => reviewChapter(d, input()));
+    expect(scopes).toEqual([
+      { ...writing, purpose: "review" },
+      { ...writing, purpose: "review" },
+    ]);
   });
 
   it("returns the corrected chapter, the reasons and the questions", async () => {

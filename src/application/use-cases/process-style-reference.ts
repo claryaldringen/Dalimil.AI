@@ -1,5 +1,6 @@
 import type { MunicipalityRepository } from "@/domain/repositories/municipality-repository";
 import type { StyleProfileService } from "@/domain/services/style-profile-service";
+import { withUsageScope } from "@/lib/usage-scope";
 
 interface ProcessStyleReferenceDeps {
   municipalityRepository: MunicipalityRepository;
@@ -15,17 +16,21 @@ export async function processStyleReference(
   pdfBuffer?: Buffer | null,
 ): Promise<void> {
   try {
-    const styleProfile = await deps.styleProfileService.extractStyleProfile(
-      modelId,
-      rawText,
-      async (progress) => {
-        await deps.municipalityRepository.update(municipalityId, {
-          styleProcessingStep: progress.step,
-          styleProcessingDetail: progress.detail,
-        });
-      },
-      html,
-      pdfBuffer,
+    const styleProfile = await withUsageScope(
+      { municipalityId, purpose: "template" },
+      () =>
+        deps.styleProfileService.extractStyleProfile(
+          modelId,
+          rawText,
+          async (progress) => {
+            await deps.municipalityRepository.update(municipalityId, {
+              styleProcessingStep: progress.step,
+              styleProcessingDetail: progress.detail,
+            });
+          },
+          html,
+          pdfBuffer,
+        ),
     );
 
     await deps.municipalityRepository.update(municipalityId, {

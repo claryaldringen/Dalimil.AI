@@ -6,6 +6,7 @@ import type {
 import type { ActivityItem } from "@/lib/activity";
 import { reviewTimeoutMs } from "@/lib/ai-models";
 import { normalizeHeading } from "@/lib/markdown-sections";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * Before a chronicle is written chapter by chapter, one call to the writing
@@ -40,15 +41,17 @@ export async function assignTopics(
   if (input.abortSignal) signals.push(input.abortSignal);
 
   try {
-    const { topics } = await deps.aiService.assignTopics(
-      input.modelId,
-      {
-        ...input.prefix,
-        chapters: input.chapters,
-        currentText: input.currentText,
-        instructions: input.instructions,
-      },
-      AbortSignal.any(signals),
+    const { topics } = await withUsageScope({ purpose: "assign-topics" }, () =>
+      deps.aiService.assignTopics(
+        input.modelId,
+        {
+          ...input.prefix,
+          chapters: input.chapters,
+          currentText: input.currentText,
+          instructions: input.instructions,
+        },
+        AbortSignal.any(signals),
+      ),
     );
     // Only chapters the chronicle has, under their own headings.
     const assigned = topics.flatMap((t) => {

@@ -1,8 +1,10 @@
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
+import { afterResponse } from "@/app/api/_lib/keep-alive";
 import { getContainer } from "@/container";
 import { startCrawl } from "@/application/use-cases/start-crawl";
 import { executeCrawl } from "@/application/use-cases/execute-crawl";
 import { env } from "@/lib/env";
+import { withUsageScope } from "@/lib/usage-scope";
 
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");
@@ -31,22 +33,32 @@ export async function GET(request: Request) {
 
       jobs.push(job.id);
 
-      after(async () => {
-        await executeCrawl(
+      afterResponse(() =>
+        // The weekly reading is the system's: no user, no chronicle.
+        withUsageScope(
           {
-            crawlJobRepository: container.crawlJobRepository,
-            crawledPageRepository: container.crawledPageRepository,
-            municipalityRepository: container.municipalityRepository,
-            knowledgeItemRepository: container.knowledgeItemRepository,
-            userRepository: container.userRepository,
-            crawlerService: container.crawlerService,
-            contentExtractorService: container.contentExtractorService,
-            categorizerService: container.categorizerService,
-            councilExtractorService: container.councilExtractorService,
+            userId: null,
+            municipalityId: municipality.id,
+            chronicleEntryId: null,
+            purpose: "website",
           },
-          job.id,
-        );
-      });
+          () =>
+            executeCrawl(
+              {
+                crawlJobRepository: container.crawlJobRepository,
+                crawledPageRepository: container.crawledPageRepository,
+                municipalityRepository: container.municipalityRepository,
+                knowledgeItemRepository: container.knowledgeItemRepository,
+                userRepository: container.userRepository,
+                crawlerService: container.crawlerService,
+                contentExtractorService: container.contentExtractorService,
+                categorizerService: container.categorizerService,
+                councilExtractorService: container.councilExtractorService,
+              },
+              job.id,
+            ),
+        ),
+      );
     } catch {
       // Skip municipalities with running crawls
     }

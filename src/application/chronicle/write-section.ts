@@ -13,6 +13,7 @@ import {
   outlineOf,
   type WritingContextDeps,
 } from "./writing-context";
+import { withUsageScope } from "@/lib/usage-scope";
 
 export interface DraftSectionInput {
   entryId: string;
@@ -67,17 +68,19 @@ export async function draftSection(
     ? `\n\nFacts the text must contain:\n${input.facts.map((f) => `- ${f}`).join("\n")}`
     : "";
 
-  const { finalResult } = deps.aiService.streamChapter(
-    ctx.modelId,
-    {
-      ...ctx.prefix,
-      outline: outlineOf(current),
-      currentText: current,
-      chapter: input.heading,
-      level,
-      instructions: `${input.instructions}${facts}`,
-    },
-    input.abortSignal,
+  const { finalResult } = withUsageScope({ purpose: "write" }, () =>
+    deps.aiService.streamChapter(
+      ctx.modelId,
+      {
+        ...ctx.prefix,
+        outline: outlineOf(current),
+        currentText: current,
+        chapter: input.heading,
+        level,
+        instructions: `${input.instructions}${facts}`,
+      },
+      input.abortSignal,
+    ),
   );
   const generated = (await finalResult).content.trim();
   if (!generated) throw new Error("The writer returned no text.");

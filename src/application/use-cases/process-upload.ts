@@ -5,6 +5,7 @@ import type { DocumentExtractorService } from "@/domain/services/document-extrac
 import type { DocumentProcessorService } from "@/domain/services/document-processor-service";
 import type { FileStorageService } from "@/domain/services/file-storage-service";
 import { HELPER_MODEL_ID } from "@/lib/constants";
+import { withUsageScope } from "@/lib/usage-scope";
 
 interface ProcessUploadDeps {
   uploadRepository: UploadRepository;
@@ -19,10 +20,20 @@ interface ProcessUploadDeps {
  * Reads an attached file into materials. `year` is the chronicle year it was
  * attached for (null before the chronicle has one).
  */
-export async function processUpload(
+export function processUpload(
   deps: ProcessUploadDeps,
   uploadId: string,
   year: number | null = null,
+): Promise<void> {
+  return withUsageScope({ purpose: "document" }, () =>
+    readIntoMaterials(deps, uploadId, year),
+  );
+}
+
+async function readIntoMaterials(
+  deps: ProcessUploadDeps,
+  uploadId: string,
+  year: number | null,
 ): Promise<void> {
   const upload = await deps.uploadRepository.findById(uploadId);
   if (!upload) throw new Error("Upload not found");

@@ -21,6 +21,7 @@ import {
   withoutEmptyReplies,
 } from "@/lib/chat-parts";
 import { resolveWritingModelId } from "@/lib/ai-models";
+import { withUsageScope } from "@/lib/usage-scope";
 import { registry } from "@/infrastructure/ai/provider-registry";
 import { webTools } from "@/infrastructure/ai/web-search";
 import { describeTemplate } from "@/application/chronicle/template";
@@ -115,6 +116,8 @@ export function stopChronicleTurn(
 /**
  * Starts a turn. It runs to its end – and saves the conversation – whether
  * or not the page reads its stream; only `stopChronicleTurn` ends it early.
+ * Every model call of the turn – its tools' and the background work they
+ * start included – is recorded for the chronicle and the user.
  */
 export async function runChronicleChat(
   container: Container,
@@ -128,9 +131,18 @@ export async function runChronicleChat(
   const turn = chronicleTurns.begin(entry.id, input.message.id);
   if (!turn) throw new TurnInProgressError();
   try {
-    return readToEnd(
-      await startChronicleTurn(container, input, entry, turn),
-      turn.end,
+    return await withUsageScope(
+      {
+        userId: input.userId,
+        municipalityId: entry.municipalityId,
+        chronicleEntryId: entry.id,
+        purpose: "chat",
+      },
+      async () =>
+        readToEnd(
+          await startChronicleTurn(container, input, entry, turn),
+          turn.end,
+        ),
     );
   } catch (e) {
     turn.end();

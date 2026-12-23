@@ -7,6 +7,7 @@ import {
   outlineOf,
   type WritingContextDeps,
 } from "./writing-context";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * Plans this year's chronicle in one call to the writing model: extra
@@ -35,10 +36,12 @@ export async function planChronicle(
     input.municipalityId,
     publicData,
   );
-  const plan = await deps.aiService.planChronicle(
-    ctx.modelId,
-    { ...ctx.prefix, outline: outlineOf(ctx.entry.content ?? "") },
-    input.abortSignal,
+  const plan = await withUsageScope({ purpose: "plan" }, () =>
+    deps.aiService.planChronicle(
+      ctx.modelId,
+      { ...ctx.prefix, outline: outlineOf(ctx.entry.content ?? "") },
+      input.abortSignal,
+    ),
   );
   return {
     ...plan,

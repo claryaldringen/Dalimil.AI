@@ -31,6 +31,7 @@ import {
   outlineOf,
   type WritingContextDeps,
 } from "./writing-context";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * Writes the chronicle chapter by chapter: each chapter is one call to the
@@ -258,17 +259,21 @@ export async function writeChronicle(
       totalSteps: toWrite.length,
     });
     const fresh = await currentText();
-    const { textStream, finalResult } = deps.aiService.streamChapter(
-      ctx.modelId,
-      {
-        ...ctx.prefix,
-        outline: outlineOf(fresh),
-        currentText: fresh,
-        chapter: heading,
-        instructions: input.instructions,
-        topics,
-      },
-      input.abortSignal,
+    const { textStream, finalResult } = withUsageScope(
+      { purpose: "write" },
+      () =>
+        deps.aiService.streamChapter(
+          ctx.modelId,
+          {
+            ...ctx.prefix,
+            outline: outlineOf(fresh),
+            currentText: fresh,
+            chapter: heading,
+            instructions: input.instructions,
+            topics,
+          },
+          input.abortSignal,
+        ),
     );
     try {
       for await (const chunk of textStream) {

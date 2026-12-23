@@ -11,6 +11,7 @@ import type { DocumentProcessorService } from "@/domain/services/document-proces
 import { HELPER_MODEL_ID } from "@/lib/constants";
 import { isBlockedPage, pageText } from "@/lib/page-text";
 import { normalize } from "@/lib/text-passages";
+import { withUsageScope } from "@/lib/usage-scope";
 
 /**
  * What the municipality's website says about a chronicle year: its documents
@@ -317,33 +318,47 @@ async function saveExtracts(
   return items.length;
 }
 
+type ReadDocumentDeps = ReadDeps & {
+  crawlerService: Pick<CrawlerService, "fetchFile" | "fetchPage">;
+  documentExtractorService: Pick<
+    DocumentExtractorService,
+    "extractText" | "supportsMimeType"
+  >;
+};
+
+type ReadDocumentInput = {
+  municipalityId: string;
+  userId: string;
+  url: string;
+  label: string;
+  /** The chronicle year the document is read for. */
+  year: number;
+  /** A page of the website, not a file. */
+  page?: boolean;
+};
+
+type ReadDocumentResult =
+  | { ok: true; items: number; hash: string }
+  | { ok: false; error: string; unsupported?: true };
+
 /**
  * Downloads one document (or page of the website) and saves what it says as
  * the municipality website's extracts, with its address as their source;
  * returns the hash of what it read.
  */
-export async function readWebsiteDocument(
-  deps: ReadDeps & {
-    crawlerService: Pick<CrawlerService, "fetchFile" | "fetchPage">;
-    documentExtractorService: Pick<
-      DocumentExtractorService,
-      "extractText" | "supportsMimeType"
-    >;
-  },
-  input: {
-    municipalityId: string;
-    userId: string;
-    url: string;
-    label: string;
-    /** The chronicle year the document is read for. */
-    year: number;
-    /** A page of the website, not a file. */
-    page?: boolean;
-  },
-): Promise<
-  | { ok: true; items: number; hash: string }
-  | { ok: false; error: string; unsupported?: true }
-> {
+export function readWebsiteDocument(
+  deps: ReadDocumentDeps,
+  input: ReadDocumentInput,
+): Promise<ReadDocumentResult> {
+  return withUsageScope({ purpose: "website" }, () =>
+    readDocument(deps, input),
+  );
+}
+
+async function readDocument(
+  deps: ReadDocumentDeps,
+  input: ReadDocumentInput,
+): Promise<ReadDocumentResult> {
   if (input.page) {
     const page = await readPage(deps, input.url);
     if (!page) return { ok: false, error: "Stránku se nepodařilo přečíst." };
