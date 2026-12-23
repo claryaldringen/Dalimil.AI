@@ -9,6 +9,10 @@ import {
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { formatKc } from "@/lib/money";
 import type { PurchaseView } from "@/application/billing/purchase-chronicle";
+import {
+  InvalidChatMessageError,
+  mergeIncomingMessage,
+} from "@/application/chat/merge-incoming-message";
 import { TURN_POLL_MS } from "../chat-panel";
 
 /**
@@ -127,6 +131,7 @@ type Answer = () => Response | Promise<Response>;
 let chatPostAnswers: Answer[] = [];
 let chatGetAnswers: Answer[] = [];
 let purchaseAnswers: Answer[] = [];
+let checkAnswers: Answer[] = [];
 
 function next(queue: Answer[]): Response | Promise<Response> {
   const answer = queue.length > 1 ? queue.shift()! : queue[0];
@@ -160,6 +165,7 @@ beforeEach(() => {
   purchaseAnswers = [
     () => Response.json({ access: "free", priceHaler: 19900, purchase: null }),
   ];
+  checkAnswers = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -168,6 +174,7 @@ beforeEach(() => {
         return method === "POST" ? next(chatPostAnswers) : next(chatGetAnswers);
       }
       if (url === PURCHASE && method === "GET") return next(purchaseAnswers);
+      if (url === `${PURCHASE}/check`) return next(checkAnswers);
       if (url === "/api/chronicle/entries/e1/website") {
         return Response.json({ status: "completed", pages: 40 });
       }
@@ -396,5 +403,60 @@ describe("ChronicleWorkspace with payments", () => {
     expect(triggerPosts("website-read")).toHaveLength(1);
     expect(screen.getAllByText(UNPAID)).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes on after a payment in a chronicle without a conversation", async () => {
+    // Written only over MCP or by the eval script: nothing stored to chat
+    // about, the chronicle needs paying, and paying has begun.
+    const waiting: PurchaseView = {
+      ...paidView,
+      status: "pending",
+      account: "2803462929/2010",
+      qrUrl: "/api/chronicle/entries/e1/purchase/qr?vs=2100000007",
+      access: "needs-payment",
+      continue: false,
+    };
+    purchaseAnswers = [
+      () =>
+        Response.json({
+          access: "needs-payment",
+          priceHaler: 19900,
+          purchase: waiting,
+        }),
+    ];
+    checkAnswers = [() => Response.json(paidView)];
+    // The chat route takes the message as the server merges it into the
+    // stored conversation – here none.
+    const routeOthers = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (input !== CHAT || init?.method !== "POST") {
+        return routeOthers(input, init);
+      }
+      try {
+        mergeIncomingMessage([], JSON.parse(String(init.body)).message, {
+          clientTools: ["offerChoices"],
+        });
+      } catch (error) {
+        if (!(error instanceof InvalidChatMessageError)) throw error;
+        return Response.json({ error: "Neplatná zpráva" }, { status: 400 });
+      }
+      return answer("Děkuji. Co chcete s kronikou dělat dál?");
+    });
+
+    renderWorkspace([]);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText(UNPAID)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Ověřit platbu/ }));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(triggerPosts("payment-received")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      await screen.findByText("Děkuji. Co chcete s kronikou dělat dál?"),
+    ).toBeTruthy();
+    expect(screen.queryByText(UNPAID)).toBeNull();
   });
 });

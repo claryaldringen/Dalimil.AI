@@ -141,11 +141,6 @@ function checkUserParts(parts: unknown, history: UIMessage[]): UserPart[] {
     // A chronicle starts once, after the new-chronicle conversation moved in.
     throw new InvalidChatMessageError();
   }
-  if (trigger?.kind === "payment-received" && history.length === 0) {
-    // Dalimil goes on with what the user asked for, so something was asked.
-    // Whether the chronicle is paid is checked by the chat route's gate.
-    throw new InvalidChatMessageError();
-  }
   if (trigger?.kind === "website-read" && !awaitsWebsiteRead(history)) {
     // Only an unfinished read is reported, once.
     throw new InvalidChatMessageError();

@@ -365,7 +365,7 @@ describe("mergeIncomingMessage", () => {
     ).toThrow(InvalidChatMessageError);
   });
 
-  it("accepts payment-received in a conversation, not in an empty one", () => {
+  it("accepts payment-received in a conversation and in an empty one", () => {
     const paid = {
       id: "p",
       role: "user",
@@ -379,9 +379,11 @@ describe("mergeIncomingMessage", () => {
     const merged = mergeIncomingMessage(asked, paid, options);
     expect(merged).toHaveLength(3);
     expect(merged[2].parts).toEqual(paid.parts);
-    expect(() => mergeIncomingMessage([], paid, options)).toThrow(
-      InvalidChatMessageError,
-    );
+    // A chronicle written only over MCP or by the eval script has no stored
+    // conversation: Dalimil thanks and asks what next.
+    const alone = mergeIncomingMessage([], paid, options);
+    expect(alone).toHaveLength(1);
+    expect(alone[0].parts).toEqual(paid.parts);
   });
 
   it("reports processed uploads only for attached files, once", () => {
