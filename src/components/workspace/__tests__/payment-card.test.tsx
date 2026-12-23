@@ -35,7 +35,8 @@ const pending: PurchaseView = {
   variableSymbol: "2100000007",
   account: "2803462929/2010",
   iban: "CZ6520100000002803462929",
-  qrUrl: "https://uctarna.test/api/v1/payment-requests/r1/qr.png",
+  // The app serves the QR; the browser never talks to the payment service.
+  qrUrl: "/api/chronicle/entries/e1/purchase/qr",
   cardUrl: null,
   retryAfterSeconds: null,
   access: "free",
@@ -281,10 +282,12 @@ describe("PaymentCard", () => {
   });
 
   it("keeps the payment data when a poll could not get it", async () => {
+    posts = [view({ ...pending, cardUrl: "https://uctarna.test/karta" })];
     renderCard();
     await settle();
     await clickPay();
-    // Účtárna did not answer: the stored purchase comes without payment data.
+    // Účtárna did not answer: the stored purchase comes without payment
+    // data (the QR stays: the app asks Účtárna for it when it is loaded).
     gets = [
       status({
         access: "free",
@@ -293,7 +296,6 @@ describe("PaymentCard", () => {
           ...pending,
           account: null,
           iban: null,
-          qrUrl: null,
           cardUrl: null,
         },
       }),
@@ -305,6 +307,7 @@ describe("PaymentCard", () => {
     );
     expect(screen.getByText("2803462929/2010")).toBeTruthy();
     expect(screen.getByRole("img", { name: /QR/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Zaplatit kartou" })).toBeTruthy();
   });
 
   it("follows the chronicle's state when it turns out paid already", async () => {

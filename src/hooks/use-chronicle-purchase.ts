@@ -125,7 +125,8 @@ function pendingOf(status: PurchaseStatus | null): PurchaseView | null {
 /**
  * `next`, with the payment data of `previous` when it is the same pending
  * purchase and came without any: the payment service did not answer this
- * time, and the account and QR are still the same.
+ * time, and the account and card payment are still the same. (The QR is
+ * this app's address, there either way.)
  */
 function withPaymentData(
   next: PurchaseView | null,
@@ -137,13 +138,12 @@ function withPaymentData(
     previous.variableSymbol !== next.variableSymbol ||
     next.account ||
     next.iban ||
-    next.qrUrl ||
     next.cardUrl
   ) {
     return next;
   }
-  const { account, iban, qrUrl, cardUrl } = previous;
-  return { ...next, account, iban, qrUrl, cardUrl };
+  const { account, iban, cardUrl } = previous;
+  return { ...next, account, iban, cardUrl };
 }
 
 /**

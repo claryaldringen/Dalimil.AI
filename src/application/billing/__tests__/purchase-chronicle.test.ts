@@ -79,7 +79,8 @@ describe("purchaseChronicle", () => {
       variableSymbol: "1100000001",
       account: "2000000000/2010",
       iban: "CZ6520100000002000000000",
-      qrUrl: "https://uctarna.test/api/v1/payment-requests/pr1/qr.png",
+      // Through the app: the browser never talks to Účtárna.
+      qrUrl: "/api/chronicle/entries/e1/purchase/qr",
       cardUrl: "https://uctarna.test/platba/pr1/karta",
       retryAfterSeconds: null,
       access: "free",
@@ -255,6 +256,16 @@ describe("purchaseChronicle", () => {
     });
   });
 
+  it("shows the QR through the app while the purchase waits, and none after", async () => {
+    const world = purchaseWorld();
+    const pending = await buy(world);
+    expect(pending.qrUrl).toBe("/api/chronicle/entries/e1/purchase/qr");
+    expect(JSON.stringify(pending)).not.toContain("uctarna.test/api");
+
+    world.paymentGateway.pay("pr1");
+    expect((await status(world)).purchase?.qrUrl).toBeNull();
+  });
+
   it("fails when Účtárna does not answer", async () => {
     const world = purchaseWorld();
     world.paymentGateway.create.mockRejectedValueOnce(
@@ -313,7 +324,8 @@ describe("purchaseStatus", () => {
         variableSymbol: "1100000001",
         account: null,
         iban: null,
-        qrUrl: null,
+        // The app asks Účtárna for the QR itself, when the page loads it.
+        qrUrl: "/api/chronicle/entries/e1/purchase/qr",
         cardUrl: null,
         retryAfterSeconds: null,
         access: "free",

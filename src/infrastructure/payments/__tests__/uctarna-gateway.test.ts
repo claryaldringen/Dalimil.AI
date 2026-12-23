@@ -152,6 +152,56 @@ describe("UctarnaGateway", () => {
     expect(payment.retryAfterSeconds).toBe(20);
   });
 
+  describe("qr", () => {
+    const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+    function serving(response: Response) {
+      const fetchFn = vi.fn(async (..._args: unknown[]) => response);
+      const gateway = new UctarnaGateway(
+        { url: URL_, apiKey: "key" },
+        fetchFn as unknown as typeof fetch,
+      );
+      return { gateway, fetchFn };
+    }
+
+    it("fetches the QR image with the bearer key and a timeout", async () => {
+      const { gateway, fetchFn } = serving(
+        new Response(PNG, { headers: { "Content-Type": "image/png" } }),
+      );
+      const qr = await gateway.qr("p1");
+      const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${URL_}/api/v1/payment-requests/p1/qr.png`);
+      expect(init.method ?? "GET").toBe("GET");
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        "Bearer key",
+      );
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(qr?.contentType).toBe("image/png");
+      expect(new Uint8Array(qr!.body)).toEqual(PNG);
+    });
+
+    it("is null when Účtárna does not know the request", async () => {
+      const { gateway } = serving(new Response("{}", { status: 404 }));
+      await expect(gateway.qr("p1")).resolves.toBeNull();
+    });
+
+    it("throws on an HTTP error and on an answer that is not an image", async () => {
+      await expect(
+        serving(new Response("{}", { status: 502 })).gateway.qr("p1"),
+      ).rejects.toThrow("502");
+      await expect(
+        serving(
+          new Response("<html></html>", {
+            headers: { "Content-Type": "text/html" },
+          }),
+        ).gateway.qr("p1"),
+      ).rejects.toThrow();
+      await expect(
+        serving(new Response(PNG)).gateway.qr("p1"),
+      ).rejects.toThrow();
+    });
+  });
+
   describe("verifySignature", () => {
     const raw = '{"event":"payment_request.paid"}';
     const sign = (secret: string, text: string) =>

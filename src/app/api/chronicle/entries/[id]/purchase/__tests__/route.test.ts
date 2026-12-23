@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   purchase,
   purchaseWorld,
+  QR_PNG,
 } from "@/application/billing/__tests__/fake-billing";
 import { CHRONICLE_PRICE_HALER } from "@/lib/pricing";
 
@@ -14,6 +15,7 @@ vi.mock("@/container", () => ({ getContainer: () => world }));
 
 const { GET, POST } = await import("../route");
 const { POST: CHECK } = await import("../check/route");
+const { GET: QR } = await import("../qr/route");
 
 const url = (id: string, path = "purchase") =>
   `https://dalimilai.cz/api/chronicle/entries/${id}/${path}`;
@@ -28,6 +30,8 @@ const routes = {
       new Request(url(id, "purchase/check"), { method: "POST" }),
       context(id),
     ),
+  "GET purchase/qr": (id: string) =>
+    QR(new Request(url(id, "purchase/qr")), context(id)),
 };
 
 beforeEach(() => {
@@ -136,6 +140,59 @@ describe("POST /api/chronicle/entries/[id]/purchase/check", () => {
     );
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await routes["POST purchase/check"]("e1")).status).toBe(503);
+    error.mockRestore();
+  });
+});
+
+describe("GET /api/chronicle/entries/[id]/purchase/qr", () => {
+  it("serves the QR of the pending purchase, asked for by its stored request", async () => {
+    await routes["POST purchase"]("e1");
+    const res = await QR(
+      // Whatever the page asks for, the chronicle's own purchase is served.
+      new Request(`${url("e1", "purchase/qr")}?id=pr9`),
+      context("e1"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/png");
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(QR_PNG);
+    expect(world.paymentGateway.qr).toHaveBeenCalledWith("pr1");
+  });
+
+  it("answers 404 when nothing is being paid", async () => {
+    expect((await routes["GET purchase/qr"]("e1")).status).toBe(404);
+    world = purchaseWorld({ purchases: [purchase()] });
+    expect((await routes["GET purchase/qr"]("e1")).status).toBe(404);
+    expect(world.paymentGateway.qr).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when Účtárna has no QR for it", async () => {
+    await routes["POST purchase"]("e1");
+    world.paymentGateway.qr.mockResolvedValueOnce(null);
+    expect((await routes["GET purchase/qr"]("e1")).status).toBe(404);
+  });
+
+  it("does not ask Účtárna for another municipality's chronicle", async () => {
+    world = purchaseWorld({
+      purchases: [
+        purchase({
+          chronicleEntryId: "e2",
+          status: "pending",
+          paymentRequestId: "pr1",
+        }),
+      ],
+    });
+    expect((await routes["GET purchase/qr"]("e2")).status).toBe(404);
+    expect(world.paymentGateway.qr).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when Účtárna does not answer", async () => {
+    await routes["POST purchase"]("e1");
+    world.paymentGateway.qr.mockRejectedValueOnce(
+      new Error("Účtárna answered 502."),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await routes["GET purchase/qr"]("e1")).status).toBe(503);
     error.mockRestore();
   });
 });

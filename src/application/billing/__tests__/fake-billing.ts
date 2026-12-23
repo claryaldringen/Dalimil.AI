@@ -112,6 +112,9 @@ export function memoryPurchases(initial: ChroniclePurchase[] = []) {
   };
 }
 
+/** The QR image the gateway in memory serves (the start of a PNG). */
+export const QR_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
 /**
  * Účtárna in memory: `create` is idempotent on `reference` as the real one
  * is; `pay` and `refund` are what happens on its side.
@@ -163,6 +166,14 @@ export function memoryGateway() {
       if (!request) throw new Error("Účtárna answered 404.");
       return { ...request, retryAfterSeconds: 31 };
     }),
+    qr: vi.fn(
+      async (
+        id: string,
+      ): Promise<{ body: ArrayBuffer; contentType: string } | null> =>
+        find(id)
+          ? { body: QR_PNG.slice().buffer, contentType: "image/png" }
+          : null,
+    ),
     verifySignature: vi.fn((_rawBody: string, _header: string | null) => true),
     pay(id: string, change: Partial<RemotePayment> = {}) {
       const request = find(id)!;

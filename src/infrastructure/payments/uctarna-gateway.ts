@@ -75,6 +75,21 @@ export class UctarnaGateway implements PaymentGateway {
     return this.parse(await response.json());
   }
 
+  async qr(
+    id: string,
+  ): Promise<{ body: ArrayBuffer; contentType: string } | null> {
+    const response = await this.call(
+      `/api/v1/payment-requests/${encodeURIComponent(id)}/qr.png`,
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Účtárna answered ${response.status}.`);
+    const contentType = response.headers.get("Content-Type") ?? "";
+    if (!contentType.startsWith("image/")) {
+      throw new Error(`Účtárna: QR is not an image (${contentType}).`);
+    }
+    return { body: await response.arrayBuffer(), contentType };
+  }
+
   verifySignature(rawBody: string, header: string | null): boolean {
     const secret = this.config.webhookSecret;
     if (!secret || !header) return false;

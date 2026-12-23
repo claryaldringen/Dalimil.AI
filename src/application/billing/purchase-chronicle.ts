@@ -34,6 +34,11 @@ export interface PurchaseView {
   /** How to pay; only while the purchase waits and Účtárna answered. */
   account: string | null;
   iban: string | null;
+  /**
+   * The QR image while the purchase waits: this app's address
+   * (`purchaseQrPath`), which asks Účtárna with the key – the browser never
+   * talks to Účtárna.
+   */
   qrUrl: string | null;
   cardUrl: string | null;
   /** After a check: how long until the bank may be asked again. */
@@ -46,8 +51,16 @@ export interface PurchaseView {
   continue: boolean;
 }
 
+/** Where the page loads the QR of a chronicle's pending purchase. */
+export function purchaseQrPath(chronicleEntryId: string): string {
+  return `/api/chronicle/entries/${encodeURIComponent(chronicleEntryId)}/purchase/qr`;
+}
+
 export interface PurchaseDeps {
-  paymentGateway: Pick<PaymentGateway, "enabled" | "create" | "get" | "check">;
+  paymentGateway: Pick<
+    PaymentGateway,
+    "enabled" | "create" | "get" | "check" | "qr"
+  >;
   chronicleEntryRepository: Pick<ChronicleEntryRepository, "findById">;
   municipalityMemberRepository: Pick<MunicipalityMemberRepository, "isMember">;
   municipalityRepository: Pick<MunicipalityRepository, "findById">;
@@ -87,14 +100,15 @@ async function viewOf(
     purchase.continuedAt === null &&
     purchaseCounts(purchase) &&
     (await deps.chroniclePurchaseRepository.markContinued(purchase.id));
-  const paying = purchase.status === "pending" ? remote : null;
+  const pending = purchase.status === "pending";
+  const paying = pending ? remote : null;
   return {
     status: purchase.status,
     amountHaler: purchase.amountHaler,
     variableSymbol: purchase.variableSymbol,
     account: paying?.account ?? null,
     iban: paying?.iban ?? null,
-    qrUrl: paying?.qrUrl ?? null,
+    qrUrl: pending ? purchaseQrPath(purchase.chronicleEntryId) : null,
     cardUrl: paying?.cardUrl ?? null,
     retryAfterSeconds: remote?.retryAfterSeconds ?? null,
     access: access.state,
@@ -282,4 +296,23 @@ export async function checkPurchase(
   const latest = await latestPurchase(deps, entry.id);
   if (!latest) return null;
   return viewOf(deps, latest, null, await chronicleAccess(deps, entry.id));
+}
+
+/**
+ * The QR image of the chronicle's pending purchase, fetched from Účtárna by
+ * the purchase's stored payment request; null when nothing is being paid or
+ * Účtárna has no QR for it.
+ */
+export async function purchaseQr(
+  deps: PurchaseDeps,
+  input: ChronicleOfUser,
+): Promise<{ body: ArrayBuffer; contentType: string } | null> {
+  const entry = await requireChronicleAccess(
+    deps,
+    input.userId,
+    input.chronicleEntryId,
+  );
+  const pending = await deps.chroniclePurchaseRepository.findPending(entry.id);
+  if (!pending) return null;
+  return deps.paymentGateway.qr(pending.paymentRequestId);
 }

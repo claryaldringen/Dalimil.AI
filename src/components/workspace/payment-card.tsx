@@ -67,7 +67,7 @@ export function PaymentCard({
         <>
           <div className="mt-3 flex flex-wrap items-start gap-4">
             {qrUrl && (
-              // eslint-disable-next-line @next/next/no-img-element -- served by the payment service, not by this app
+              // eslint-disable-next-line @next/next/no-img-element -- a private API image: the image optimizer would fetch it without the session
               <img
                 src={qrUrl}
                 alt="QR kód pro platbu převodem"
