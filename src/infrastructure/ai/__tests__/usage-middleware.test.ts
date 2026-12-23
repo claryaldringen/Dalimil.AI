@@ -11,7 +11,7 @@ import type {
 import type { NewAiUsage } from "@/domain/entities/ai-usage";
 import { costHaler } from "@/lib/model-prices";
 import { withUsageScope } from "@/lib/usage-scope";
-import { usageMiddleware } from "../usage-middleware";
+import { usageMiddleware, usageRecorded } from "../usage-middleware";
 
 const scope = {
   userId: "u1",
@@ -398,5 +398,37 @@ describe("usageMiddleware with the Anthropic provider", () => {
       ...sonnetCall,
       costHaler: costHaler(sonnetCall),
     });
+  });
+});
+
+describe("usageRecorded", () => {
+  it("resolves once every record started so far is written, without holding up the calls", async () => {
+    const written: string[] = [];
+    const slow = vi.fn(async (row: NewAiUsage) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      written.push(row.purpose);
+    });
+    const model = metered(fakeModel().model, slow);
+
+    await withUsageScope({ purpose: "write" }, () => model.doGenerate(params));
+    await withUsageScope({ purpose: "review" }, () => model.doGenerate(params));
+    expect(slow).toHaveBeenCalledTimes(2);
+    expect(written).toEqual([]);
+
+    await usageRecorded();
+    expect(written.sort()).toEqual(["review", "write"]);
+  });
+
+  it("does not reject when a record fails", async () => {
+    const rejecting = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      throw new Error("database down");
+    });
+    await withUsageScope(scope, () =>
+      metered(fakeModel().model, rejecting).doGenerate(params),
+    );
+
+    await expect(usageRecorded()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledTimes(1);
   });
 });

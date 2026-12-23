@@ -92,9 +92,12 @@ function rowOf(
   return { ...scope, ...call, costHaler: simulated ? 0 : costHaler(call) };
 }
 
+/** Records still being written; each one settles without rejecting. */
+const pending = new Set<Promise<void>>();
+
 /** Records a finished call without waiting for it; never throws. */
 function save(record: UsageRecorder, scoped: boolean, row: () => NewAiUsage) {
-  void (async () => {
+  const write = (async () => {
     try {
       const value = row();
       if (!scoped) {
@@ -107,6 +110,17 @@ function save(record: UsageRecorder, scoped: boolean, row: () => NewAiUsage) {
       console.error("Could not record the usage of a model call:", error);
     }
   })();
+  pending.add(write);
+  void write.then(() => pending.delete(write));
+}
+
+/**
+ * Resolves once every record started so far has been written or has failed;
+ * never rejects. Recording does not hold up the model call, so a script
+ * awaits this before it exits, or it may lose the last rows.
+ */
+export async function usageRecorded(): Promise<void> {
+  await Promise.allSettled([...pending]);
 }
 
 /**
@@ -139,6 +153,8 @@ export function usageMiddleware(
         LanguageModelV3StreamPart,
         LanguageModelV3StreamPart
       >({
+        // Only the finish part carries usage, so a stream cancelled or broken
+        // off before it records nothing.
         transform(part, controller) {
           if (part.type === "finish") {
             save(record, scoped, () =>
