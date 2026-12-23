@@ -124,6 +124,55 @@ describe("purchaseChronicle", () => {
     expect(a.variableSymbol).toBe("1100000001");
   });
 
+  it("makes one purchase when the other request stores its purchase while this one looks for a pending one", async () => {
+    const world = purchaseWorld();
+    const repo = world.chroniclePurchaseRepository;
+    let accessChecked = false;
+    let holding = true;
+    let held!: () => void;
+    const lookedUp = new Promise<void>((resolve) => (held = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    // The gate (the only caller of spentHaler) runs first; the next read of
+    // the purchases is the look for a pending purchase. That read sees the
+    // purchases as they are now, and everything after it waits.
+    world.aiUsageRepository.spentHaler.mockImplementation(async () => {
+      accessChecked = true;
+      return 0;
+    });
+    function holdAfterLookup<A extends unknown[], R>(
+      read: (...args: A) => Promise<R>,
+    ) {
+      return async (...args: A) => {
+        const lookup = holding && accessChecked;
+        const seen = await read(...args);
+        if (lookup) {
+          holding = false;
+          held();
+          await released;
+        }
+        return seen;
+      };
+    }
+    repo.findPending.mockImplementation(
+      holdAfterLookup(repo.findPending.getMockImplementation()!),
+    );
+    repo.listByChronicle.mockImplementation(
+      holdAfterLookup(repo.listByChronicle.getMockImplementation()!),
+    );
+
+    // B looks and finds nothing pending; A then buys and stores its purchase;
+    // only then does B go on (and count the purchases, if it does).
+    const b = buy(world);
+    await lookedUp;
+    const a = await buy(world);
+    release();
+
+    expect(await b).toEqual(a);
+    expect(repo.rows).toHaveLength(1);
+    expect(world.paymentGateway.requests).toHaveLength(1);
+  });
+
   it("asks the price of another part once the paid part is spent", async () => {
     const world = purchaseWorld({
       purchases: [purchase({ continuedAt: new Date() })],

@@ -57,7 +57,6 @@ export interface PurchaseDeps {
     | "findPending"
     | "findByReference"
     | "listByChronicle"
-    | "countByChronicle"
     | "apply"
     | "markContinued"
   >;
@@ -162,7 +161,13 @@ export async function purchaseChronicle(
   const access = await chronicleAccess(deps, entry.id);
   if (access.state === "paid") throw new ChronicleAlreadyPaidError(entry.id);
 
-  const pending = await deps.chroniclePurchaseRepository.findPending(entry.id);
+  // The pending purchase and the number of the next one come from one read:
+  // a purchase stored by another request in between would otherwise be
+  // missed as pending yet counted, and a second payment request made.
+  const purchases = await deps.chroniclePurchaseRepository.listByChronicle(
+    entry.id,
+  );
+  const pending = purchases.find((p) => p.status === "pending");
   if (pending) {
     const remote = await deps.paymentGateway.get(pending.paymentRequestId);
     if (!remote) {
@@ -185,9 +190,7 @@ export async function purchaseChronicle(
   const amountHaler = access.priceHaler;
   const allowanceHaler =
     access.state === "exhausted" ? EXTRA_ALLOWANCE_HALER : PAID_ALLOWANCE_HALER;
-  const n =
-    (await deps.chroniclePurchaseRepository.countByChronicle(entry.id)) + 1;
-  const reference = `chronicle-${entry.id}-${n}`;
+  const reference = `chronicle-${entry.id}-${purchases.length + 1}`;
   const remote = await deps.paymentGateway.create({
     reference,
     amountHaler,
