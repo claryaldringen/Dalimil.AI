@@ -18,6 +18,7 @@
     "db:seed": "npx tsx src/scripts/seed.ts",
     "db:reset-password": "npx tsx src/scripts/reset-password.ts",
     "db:remove-public-data": "npx tsx src/scripts/remove-stored-public-data.ts",
+    "db:grandfather-chronicles": "npx tsx src/scripts/grandfather-chronicles.ts",
     "usage:report": "npx tsx src/scripts/usage-report.ts",
     "prepare": "husky"
   },

@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { contentVersion } from "@/lib/content-version";
+import {
+  PAYMENTS_OFF,
+  billingIn,
+} from "@/application/billing/__tests__/fake-billing";
+import {
+  chronicleAccess,
+  type AccessState,
+} from "@/application/billing/chronicle-access";
 
 const entry = {
   id: "e1",
@@ -13,12 +21,14 @@ const update = vi.fn(async (_id: string, data: Record<string, unknown>) => ({
 }));
 
 let memberOf = ["m1"];
+let billing: object = PAYMENTS_OFF;
 const remove = vi.fn(async () => {});
 vi.mock("@/infrastructure/auth/auth", () => ({
   auth: async () => ({ user: { id: "u1" } }),
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
+    ...billing,
     chronicleEntryRepository: {
       findById: async () => entry,
       update,
@@ -115,4 +125,30 @@ describe("PATCH /api/chronicle/entries/[id]", () => {
     const res = await patch({ title: "Kronika obce 2025" });
     expect(res.status).toBe(200);
   });
+});
+
+describe("PATCH /api/chronicle/entries/[id] and payment", () => {
+  beforeEach(() => {
+    memberOf = ["m1"];
+    update.mockClear();
+  });
+
+  it.each(["free", "needs-payment", "paid", "exhausted"] as const)(
+    "saves the user's own text when the chronicle is %s",
+    async (state: AccessState) => {
+      billing = billingIn(state);
+      const { getContainer } = await import("@/container");
+      expect(
+        (await chronicleAccess(getContainer(), "e1", "production")).state,
+      ).toBe(state);
+      const res = await patch({
+        content: "# Úvod\n\nRuční úprava.",
+        baseVersion: contentVersion(entry.content),
+      });
+      expect(res.status).toBe(200);
+      expect(update).toHaveBeenCalledWith("e1", {
+        content: "# Úvod\n\nRuční úprava.",
+      });
+    },
+  );
 });

@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  PAYMENTS_OFF,
+  billingIn,
+} from "@/application/billing/__tests__/fake-billing";
+import { CHRONICLE_PRICE_HALER, EXTRA_PART_PRICE_HALER } from "@/lib/pricing";
+import { formatKc } from "@/lib/money";
 
 const entries: Record<string, { id: string; municipalityId: string }> = {
   e1: { id: "e1", municipalityId: "m1" },
   e2: { id: "e2", municipalityId: "m2" },
 };
 let memberOf = ["m1"];
+let billing: object = PAYMENTS_OFF;
 const turnDone = Promise.resolve();
 const runChronicleChat = vi.fn(
   async (_container: unknown, _input: Record<string, unknown>) => ({
@@ -38,6 +45,7 @@ vi.mock("@/application/use-cases/run-chronicle-chat", async (original) => {
 });
 vi.mock("@/container", () => ({
   getContainer: () => ({
+    ...billing,
     usageRecorded,
     chronicleEntryRepository: {
       findById: async (id: string) => entries[id] ?? null,
@@ -115,6 +123,7 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
 
   beforeEach(() => {
     memberOf = ["m1"];
+    billing = PAYMENTS_OFF;
     runChronicleChat.mockClear();
     after.mockClear();
     usageRecorded.mockClear();
@@ -157,5 +166,57 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
     expect(runChronicleChat.mock.calls[0][1]).not.toHaveProperty(
       "municipalityId",
     );
+  });
+
+  it.each([
+    [
+      "needs-payment",
+      "unpaid",
+      CHRONICLE_PRICE_HALER,
+      `Kronika je připravená k napsání. Napsání kroniky stojí ${formatKc(CHRONICLE_PRICE_HALER)}.`,
+    ],
+    [
+      "exhausted",
+      "exhausted",
+      EXTRA_PART_PRICE_HALER,
+      `Úpravy kroniky vyčerpaly, co zaplacená cena pokrývá. Další úpravy stojí ${formatKc(EXTRA_PART_PRICE_HALER)}.`,
+    ],
+  ] as const)(
+    "answers 402 when the chronicle is %s, and starts no turn",
+    async (state, reason, priceHaler, error) => {
+      billing = billingIn(state);
+      const res = await post("e1");
+      expect(res.status).toBe(402);
+      const body = await res.json();
+      // The page shows the payment from it without asking again.
+      expect(body).toMatchObject({
+        code: "payment-required",
+        reason,
+        priceHaler,
+      });
+      // Shown as it is until the page knows the code.
+      expect(body.error).toBe(error);
+      // Nothing is saved, no turn begins, nothing is kept alive.
+      expect(runChronicleChat).not.toHaveBeenCalled();
+      expect(after).not.toHaveBeenCalled();
+      const { isChronicleTurnRunning } =
+        await import("@/application/use-cases/run-chronicle-chat");
+      expect(isChronicleTurnRunning("e1")).toBe(false);
+    },
+  );
+
+  it.each(["free", "paid"] as const)(
+    "runs the chat when the chronicle is %s",
+    async (state) => {
+      billing = billingIn(state);
+      expect((await post("e1")).status).toBe(200);
+      expect(runChronicleChat).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not tell a non-member whether the chronicle is paid", async () => {
+    memberOf = [];
+    billing = billingIn("needs-payment");
+    expect((await post("e1")).status).toBe(404);
   });
 });

@@ -253,3 +253,101 @@ describe("MCP writing tools", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("MCP writing tools and payment", () => {
+  const PAYMENT =
+    "Psaní kroniky je placené – zaplaťte ji prosím v aplikaci Dalimil.";
+  const unpaid = ["free", "needs-payment", "exhausted"] as const;
+
+  function setupIn(billing: (typeof unpaid)[number] | "paid") {
+    const f = fakeContainer({
+      entries: [entry({ content: CONTENT })],
+      billing,
+    });
+    return { f, tools: writingTools(context(f.container)) };
+  }
+
+  it.each(unpaid)(
+    "does not write the text of a chronicle that is %s",
+    async (state) => {
+      const { f, tools } = setupIn(state);
+      const section = await call(tools, "save_section", {
+        chronicleId: "e1",
+        version: VERSION,
+        heading: "Úvod",
+        content: "# Úvod\n\nNový úvod.",
+      });
+      const whole = await call(tools, "save_chronicle", {
+        chronicleId: "e1",
+        version: VERSION,
+        content: "# Úvod\n\nNový text.",
+      });
+      for (const result of [section, whole]) {
+        expect(result).toEqual({ ok: false, error: PAYMENT });
+      }
+      expect(f.entries[0].content).toBe(CONTENT);
+      expect(
+        f.container.chronicleEntryRepository.update,
+      ).not.toHaveBeenCalled();
+      expect(f.messages()).toHaveLength(0);
+    },
+  );
+
+  it("writes the text of a paid chronicle", async () => {
+    const { f, tools } = setupIn("paid");
+    const result = await call(tools, "save_section", {
+      chronicleId: "e1",
+      version: VERSION,
+      heading: "Úvod",
+      content: "# Úvod\n\nNový úvod.",
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(f.entries[0].content).toContain("Nový úvod.");
+  });
+
+  it("does not tell a non-member whether a chronicle is paid", async () => {
+    const { tools } = setupIn("needs-payment");
+    await expect(
+      call(tools, "save_section", {
+        chronicleId: "e-other",
+        version: VERSION,
+        heading: "Úvod",
+        content: "x",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("lays out chapters, template and materials of an unpaid chronicle", async () => {
+    // What the free part of the app does too: the outline, the template
+    // and the materials of the year. Only the writing is paid.
+    const { f, tools } = setupIn("needs-payment");
+    expect(
+      await call(tools, "set_chapters", {
+        chronicleId: "e1",
+        version: VERSION,
+        outline: [{ heading: "Úvod" }, { heading: "Povodeň" }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await call(tools, "save_template", {
+        template,
+        replaceExisting: false,
+        chronicleId: "e1",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await call(tools, "add_document", {
+        chronicleId: "e1",
+        title: "Zápis",
+        text: "Zastupitelstvo schválilo rozpočet.",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await call(tools, "save_facts", {
+        chronicleId: "e1",
+        items: [{ title: "Pouť", content: "Pouť se konala.", type: "event" }],
+      }),
+    ).toMatchObject({ success: true });
+    expect(notes(f.messages())).toHaveLength(4);
+  });
+});

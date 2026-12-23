@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import mammoth from "mammoth";
+import {
+  PAYMENTS_OFF,
+  billingIn,
+} from "@/application/billing/__tests__/fake-billing";
+import {
+  chronicleAccess,
+  type AccessState,
+} from "@/application/billing/chronicle-access";
 
 const CONTENT = `# Hospodaření obce
 
@@ -25,8 +33,13 @@ vi.mock("@/app/api/_lib/session", () => ({
     },
   }),
 }));
+let billing: object = PAYMENTS_OFF;
 vi.mock("@/container", () => ({
   getContainer: () => ({
+    ...billing,
+    chronicleEntryRepository: {
+      findById: async () => ({ grandfathered: false }),
+    },
     municipalityRepository: { findById: async () => ({ name: "Račice" }) },
   }),
 }));
@@ -83,4 +96,21 @@ describe("GET /api/chronicle/entries/[id]/export", () => {
     expect(html).toContain("<p>1 883 773 Kč</p>");
     expect(html).toContain("<h1>Hospodaření obce</h1>");
   });
+});
+
+describe("GET /api/chronicle/entries/[id]/export and payment", () => {
+  it.each(["free", "needs-payment", "paid", "exhausted"] as const)(
+    "exports the chronicle when it is %s",
+    async (state: AccessState) => {
+      billing = billingIn(state);
+      const { getContainer } = await import("@/container");
+      expect(
+        (await chronicleAccess(getContainer(), "e1234567890", "production"))
+          .state,
+      ).toBe(state);
+      for (const format of ["md", "txt", "docx"]) {
+        expect((await download(format)).status).toBe(200);
+      }
+    },
+  );
 });

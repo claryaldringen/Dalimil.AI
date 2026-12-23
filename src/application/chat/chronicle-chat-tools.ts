@@ -65,6 +65,12 @@ import {
   createSaveKnowledgeItemsTool,
 } from "@/infrastructure/ai/agent-tools";
 import { buildLegacyToolContext } from "@/application/chronicle/tool-deps";
+import {
+  canWrite,
+  chronicleAccess,
+  paymentRequired,
+} from "@/application/billing/chronicle-access";
+import type { PaymentRequired } from "@/lib/chronicle-chat";
 
 export interface ChronicleChatToolContext {
   entryId: string;
@@ -98,6 +104,21 @@ const AFTER_REVIEW =
 /** What Dalimil says when a public source did not answer the writer or the planner. */
 export const FAILED_SOURCES =
   "When `failedSources` is not empty, say in one sentence which chapter stayed without data because the source is not responding now, and offer to try again later with offerChoices; never ask the user for what a public source gives.";
+
+/** What Dalimil says when writing waits for a payment; the app shows the payment itself. */
+export const PAYMENT_REQUIRED =
+  'When the result is `paymentRequired`, nothing was written: say in one sentence that the chronicle is ready to be written and that writing it is paid (with `reason` "exhausted": that further writing is paid). The app shows the price and how to pay, so say nothing more about it, and do not call the tool again until the user has paid.';
+
+/**
+ * What writing this chronicle has to be paid with first, or null when it may
+ * be written. Asked once, before writing: writing that has started finishes.
+ */
+async function writingPayment(
+  ctx: ChronicleChatToolContext,
+): Promise<PaymentRequired | null> {
+  const access = await chronicleAccess(ctx.container, ctx.entryId);
+  return canWrite(access) ? null : paymentRequired(access);
+}
 
 /** `failedSources` for a tool's result, only when a source did not answer. */
 function failedSourcesOf(failedSources: string[]) {
@@ -635,7 +656,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeChronicle: tool({
-      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which failed and which were left as they were. Always name the chapters in \`empty\`: they have only their heading, because nothing is known about them for this year – never pass over them. Ask what happened in the municipality in those areas; when the user knows nothing either, offer with offerChoices to leave the chapter out of this year's chronicle (setChapters) or to keep its heading. Never remove a chapter on your own. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. ${AFTER_REVIEW}. After writing the whole chronicle ask at most three and offer the rest. Say nothing about the reader for a chapter whose \`reviewed\` is false. After several chapters are written, the whole chronicle is read once more: \`wholeRead.fixes\` lists what was removed or shortened because another chapter tells it – say so in one sentence, without listing them; say nothing when it is null or empty. ${FAILED_SOURCES}`,
+      description: `Writes the chronicle chapter by chapter from all materials. Without \`chapters\` fills every chapter that has no text yet; with \`chapters\` rewrites those chapters. ${WORKFLOW_RULES.writeOnlyWhenAsked} ${WORKFLOW_RULES.fillEmptyChapters} When the plan's questions are still open, say briefly what is unknown and ask first with offerChoices: { "id": "ask", "label": "Nejdřív se zeptejte" } and { "id": "write", "label": "Napište to s tím, co je" }. Before writing say it takes a few minutes and they can watch it on the right; afterwards say which chapters were written, which failed and which were left as they were. Always name the chapters in \`empty\`: they have only their heading, because nothing is known about them for this year – never pass over them. Ask what happened in the municipality in those areas; when the user knows nothing either, offer with offerChoices to leave the chapter out of this year's chronicle (setChapters) or to keep its heading. Never remove a chapter on your own. Each written chapter is read by a second reader: \`reviews\` lists per chapter what it corrected (\`fixes\`) and \`questions\` only the user can answer. ${AFTER_REVIEW}. After writing the whole chronicle ask at most three and offer the rest. Say nothing about the reader for a chapter whose \`reviewed\` is false. After several chapters are written, the whole chronicle is read once more: \`wholeRead.fixes\` lists what was removed or shortened because another chapter tells it – say so in one sentence, without listing them; say nothing when it is null or empty. ${FAILED_SOURCES} ${PAYMENT_REQUIRED}`,
       inputSchema: z.object({
         chapters: z
           .array(z.string().max(120))
@@ -652,6 +673,8 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         { chapters, instructions },
         { abortSignal, toolCallId },
       ) => {
+        const payment = await writingPayment(ctx);
+        if (payment) return payment;
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
           await waitForContextDiscovery(ctx, activity, abortSignal);
@@ -717,7 +740,7 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
     }),
 
     writeSection: tool({
-      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. It takes names, numbers and dates from the materials itself: never tell it to keep or copy names, numbers or dates from the current text, which may be older than the materials. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false. ${FAILED_SOURCES}`,
+      description: `Has the chronicle writer write one section anew, or a new one at the end when the heading does not exist. The writer sees all the year's materials and the whole current text; pass what should change and the facts the user told you. It takes names, numbers and dates from the materials itself: never tell it to keep or copy names, numbers or dates from the current text, which may be older than the materials. Returns the new text of the section – tell the user from it what the section now says. Use for edits the user asked for. The new text is read by a second reader before it is saved: \`fixes\` lists what it corrected, \`questions\` what only the user can answer. ${AFTER_REVIEW}. Say nothing about the reader when \`reviewed\` is false. ${FAILED_SOURCES} ${PAYMENT_REQUIRED}`,
       inputSchema: z.object({
         heading: z
           .string()
@@ -738,6 +761,8 @@ export function buildChronicleChatTools(ctx: ChronicleChatToolContext) {
         { heading, instructions, facts },
         { abortSignal, toolCallId },
       ) => {
+        const payment = await writingPayment(ctx);
+        if (payment) return payment;
         const activity = createActivityReporter(ctx.writer, toolCallId);
         try {
           await waitForContextDiscovery(ctx, activity, abortSignal);

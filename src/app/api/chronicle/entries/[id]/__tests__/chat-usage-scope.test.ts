@@ -7,6 +7,7 @@ import type {
   LanguageModelV3StreamPart,
 } from "@ai-sdk/provider";
 import type { NewAiUsage } from "@/domain/entities/ai-usage";
+import { PAYMENTS_OFF } from "@/application/billing/__tests__/fake-billing";
 
 /*
  * A chat turn runs on after the route handler has returned, kept alive by
@@ -137,6 +138,7 @@ const entry = {
 };
 const container = {
   ...fakePublicDataDeps(),
+  ...PAYMENTS_OFF,
   usageRecorded,
   aiService: new AiServiceImpl(),
   chronicleEntryRepository: {

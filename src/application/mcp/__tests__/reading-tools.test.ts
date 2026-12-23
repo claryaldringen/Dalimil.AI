@@ -470,4 +470,22 @@ describe("MCP reading tools", () => {
     }
     expect(all).not.toContain("Wimbledon");
   });
+
+  it.each(["needs-payment", "exhausted"] as const)(
+    "reads a chronicle that is %s",
+    async (state) => {
+      // Without a weather station, so the public data loads quietly.
+      const f = fakeContainer({ billing: state, weatherStation: false });
+      const tools = readingTools(context(f.container));
+      expect(
+        await call(tools, "open_chronicle", { chronicleId: "e1" }),
+      ).toMatchObject({ chronicleId: "e1", content: entry().content });
+      expect(
+        await call(tools, "read_chronicle", { chronicleId: "e1" }),
+      ).toMatchObject({ ok: true });
+      expect(
+        await call(tools, "read_materials", { chronicleId: "e1" }),
+      ).toMatchObject({ page: 1 });
+    },
+  );
 });

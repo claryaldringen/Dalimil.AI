@@ -8,6 +8,11 @@ import type {
 } from "@/domain/entities";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
 import { planMessageSave } from "@/application/chat/plan-message-save";
+import type { AccessState } from "@/application/billing/chronicle-access";
+import {
+  PAYMENTS_OFF,
+  billingIn,
+} from "@/application/billing/__tests__/fake-billing";
 import type { McpContext, McpToolDef } from "../mcp-context";
 
 type Row = { id: string; role: string; message: unknown; position: number };
@@ -76,6 +81,8 @@ export function fakeContainer(
      * no ČHMÚ service.
      */
     weatherStation?: boolean;
+    /** With payments on, the state every chronicle is in; default payments off. */
+    billing?: AccessState;
   } = {},
 ) {
   const entries = init.entries ?? [
@@ -102,6 +109,7 @@ export function fakeContainer(
   const memberOf = [...(init.memberOf ?? ["m1"])];
 
   const container = {
+    ...(init.billing ? billingIn(init.billing) : PAYMENTS_OFF),
     chronicleEntryRepository: {
       findById: async (id: string) => entries.find((e) => e.id === id) ?? null,
       findByMunicipality: async (municipalityId: string) =>

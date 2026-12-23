@@ -3,6 +3,7 @@ import { MockLanguageModelV3 } from "ai/test";
 import { readUIMessageStream, simulateReadableStream } from "ai";
 import type { Container } from "@/container";
 import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
+import { PAYMENTS_OFF } from "@/application/billing/__tests__/fake-billing";
 
 const usage = {
   inputTokens: {
@@ -108,6 +109,7 @@ function fakeContainer() {
 
   const container = {
     ...fakePublicDataDeps(),
+    ...PAYMENTS_OFF,
     knowledgeItemRepository: {
       findByMunicipality: vi.fn(async () => []),
       delete: vi.fn(async () => {}),

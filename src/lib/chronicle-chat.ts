@@ -6,6 +6,7 @@
  */
 import type { UIMessage } from "ai";
 import type { ChatDataParts, StoppedTurnMetadata } from "./chat-parts";
+import { formatKc } from "./money";
 
 export type ChronicleEvent =
   /** The AI started (re)generating the chronicle or some of its sections. */
@@ -20,6 +21,33 @@ export type ChronicleEvent =
   | { kind: "content-updated"; content: string }
   /** Chronicle text corrected by the review while writing goes on; the live chapter stays. */
   | { kind: "content-revised"; content: string };
+
+/** Why writing waits for a payment: the chronicle is not paid, or its paid part is used up. */
+export type PaymentReason = "unpaid" | "exhausted";
+
+/**
+ * What `writeChronicle` and `writeSection` return instead of writing; the
+ * chronicle chat's 402 carries the same reason and price.
+ */
+export interface PaymentRequired {
+  paymentRequired: true;
+  reason: PaymentReason;
+  /** What the payment that is due costs, in haléře. */
+  priceHaler: number;
+}
+
+/** `code` of the 402 the chronicle chat answers when the chronicle has to be paid first. */
+export const PAYMENT_REQUIRED_CODE = "payment-required";
+
+/** The sentence the chat shows when writing waits for a payment. */
+export function paymentRequiredText({
+  reason,
+  priceHaler,
+}: Pick<PaymentRequired, "reason" | "priceHaler">): string {
+  return reason === "exhausted"
+    ? `Úpravy kroniky vyčerpaly, co zaplacená cena pokrývá. Další úpravy stojí ${formatKc(priceHaler)}.`
+    : `Kronika je připravená k napsání. Napsání kroniky stojí ${formatKc(priceHaler)}.`;
+}
 
 /** Tool outside the app that wrote a message (absent: written in the app). */
 export type ExternalSource = "claude-code" | "mcp";

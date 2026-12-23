@@ -15,8 +15,20 @@ import { fakePublicDataDeps } from "@/application/public-data/__tests__/fake-pub
 import { fetchByTitle } from "@/infrastructure/wikipedia/wikipedia-client";
 import {
   FAILED_SOURCES,
+  PAYMENT_REQUIRED,
   buildChronicleChatTools,
 } from "../chronicle-chat-tools";
+import { chronicleAccess } from "@/application/billing/chronicle-access";
+import {
+  PAYMENTS_OFF,
+  billingIn,
+} from "@/application/billing/__tests__/fake-billing";
+import {
+  CHRONICLE_PRICE_HALER,
+  EXTRA_PART_PRICE_HALER,
+  FREE_ALLOWANCE_HALER,
+  PAID_ALLOWANCE_HALER,
+} from "@/lib/pricing";
 
 vi.mock("@/infrastructure/wikipedia/wikipedia-client", () => ({
   fetchByTitle: vi.fn(),
@@ -106,6 +118,15 @@ function setup(
   } as unknown as UIMessageStreamWriter<ChronicleUIMessage>;
 
   const publicData = fakePublicDataDeps();
+  // Payments are off unless a test puts the billing of a state in.
+  const container: Record<string, unknown> = {
+    ...publicData,
+    ...PAYMENTS_OFF,
+    chronicleEntryRepository,
+    aiService,
+    municipalityRepository,
+    knowledgeItemRepository,
+  };
   const tools = buildChronicleChatTools({
     entryId: "e1",
     municipalityId: "m1",
@@ -114,13 +135,7 @@ function setup(
     period: null,
     writingModelId: "anthropic:claude-sonnet-5-5",
     municipalityName: "Testov",
-    container: {
-      ...publicData,
-      chronicleEntryRepository,
-      aiService,
-      municipalityRepository,
-      knowledgeItemRepository,
-    } as unknown as Container,
+    container: container as unknown as Container,
     writer,
   });
   return {
@@ -130,6 +145,7 @@ function setup(
     aiService,
     municipalityRepository,
     publicData,
+    container,
   };
 }
 
@@ -1391,4 +1407,111 @@ describe("writing waits for the municipality's data", () => {
       }
     },
   );
+});
+
+describe("writing a chronicle that is not paid", () => {
+  type Fn = ReturnType<typeof vi.fn>;
+  const MODEL_CALLS = [
+    "streamChapter",
+    "reviewChapter",
+    "assignTopics",
+    "readChronicle",
+    "planChronicle",
+  ];
+  const expectNoModelCall = (aiService: unknown) => {
+    for (const name of MODEL_CALLS) {
+      expect((aiService as Record<string, Fn>)[name]).not.toHaveBeenCalled();
+    }
+  };
+  const writeSection = { heading: "Úvod", instructions: "Napiš úvod" };
+
+  it("writes nothing and asks for the price while the chronicle is unpaid", async () => {
+    // Even with free allowance left: writing needs a paid chronicle.
+    for (const state of ["free", "needs-payment"] as const) {
+      const { tools, entry, written, aiService, container } = setup(
+        "# Úvod\n\n# Různé\n",
+      );
+      Object.assign(container, billingIn(state));
+      const due = {
+        paymentRequired: true,
+        reason: "unpaid",
+        priceHaler: CHRONICLE_PRICE_HALER,
+      };
+      expect(await tools.writeChronicle.execute!({}, callOptions)).toEqual(due);
+      expect(
+        await tools.writeSection.execute!(writeSection, callOptions),
+      ).toEqual(due);
+      expectNoModelCall(aiService);
+      expect(entry.content).toBe("# Úvod\n\n# Různé\n");
+      // The chronicle column shows no writing.
+      expect(written).toEqual([]);
+    }
+  });
+
+  it("asks for another part once the paid part is spent", async () => {
+    const { tools, aiService, container } = setup("# Úvod\n");
+    Object.assign(container, billingIn("exhausted"));
+    const due = {
+      paymentRequired: true,
+      reason: "exhausted",
+      priceHaler: EXTRA_PART_PRICE_HALER,
+    };
+    expect(await tools.writeChronicle.execute!({}, callOptions)).toEqual(due);
+    expect(
+      await tools.writeSection.execute!(writeSection, callOptions),
+    ).toEqual(due);
+    expectNoModelCall(aiService);
+  });
+
+  it("finishes writing when its own spending passes the cap, and the next writing asks for another part", async () => {
+    const { tools, entry, aiService, container } = setup("# Úvod\n\n# Různé\n");
+    const cap = FREE_ALLOWANCE_HALER + PAID_ALLOWANCE_HALER;
+    let spent = cap - 100;
+    const billing = billingIn("paid");
+    billing.aiUsageRepository.spentHaler.mockImplementation(async () => spent);
+    Object.assign(container, billing);
+    // Every chapter written costs more than what was left.
+    const streamChapter = (aiService as { streamChapter: Fn }).streamChapter;
+    const write = streamChapter.getMockImplementation() as (
+      ...args: unknown[]
+    ) => unknown;
+    streamChapter.mockImplementation((...args: unknown[]) => {
+      spent += 1000;
+      return write(...args);
+    });
+
+    const result = await tools.writeChronicle.execute!({}, callOptions);
+
+    expect(result).toMatchObject({ written: ["Úvod", "Různé"] });
+    expect(entry.content).toContain("# Úvod\n\nNapsáno.");
+    expect(entry.content).toContain("# Různé\n\nNapsáno.");
+    // Asked once, before writing; never in the middle.
+    expect(billing.aiUsageRepository.spentHaler).toHaveBeenCalledTimes(1);
+    expect(
+      (await chronicleAccess(container as never, "e1", "production")).state,
+    ).toBe("exhausted");
+    expect(
+      await tools.writeSection.execute!(writeSection, callOptions),
+    ).toMatchObject({ paymentRequired: true, reason: "exhausted" });
+  });
+
+  it("writes with payments off", async () => {
+    const { tools, entry } = setup("# Úvod\n");
+    expect(await tools.writeChronicle.execute!({}, callOptions)).toMatchObject({
+      written: ["Úvod"],
+    });
+    expect(entry.content).toContain("Napsáno.");
+  });
+
+  it("tells Dalimil to say in one sentence that writing is paid", async () => {
+    const { tools } = setup();
+    expect(PAYMENT_REQUIRED).toContain("`paymentRequired`");
+    expect(PAYMENT_REQUIRED).toContain("ready to be written");
+    expect(PAYMENT_REQUIRED).toMatch(/one sentence/);
+    // Dalimil never talks about what the models cost.
+    expect(PAYMENT_REQUIRED).not.toMatch(/token|budget|limit|cost/i);
+    for (const name of ["writeChronicle", "writeSection"] as const) {
+      expect(tools[name].description).toContain(PAYMENT_REQUIRED);
+    }
+  });
 });

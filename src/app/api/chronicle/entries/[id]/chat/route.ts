@@ -13,7 +13,16 @@ import {
 import { NotFoundError } from "@/domain/errors";
 import { InvalidChatMessageError } from "@/application/chat/merge-incoming-message";
 import { TurnInProgressError } from "@/application/chat/running-turns";
-import type { ChronicleUIMessage } from "@/lib/chronicle-chat";
+import {
+  canChat,
+  chronicleAccess,
+  paymentRequired,
+} from "@/application/billing/chronicle-access";
+import {
+  PAYMENT_REQUIRED_CODE,
+  paymentRequiredText,
+  type ChronicleUIMessage,
+} from "@/lib/chronicle-chat";
 
 // Writing the whole chronicle runs inside a tool call and can take long.
 export const maxDuration = 3600;
@@ -68,6 +77,22 @@ export async function POST(
     return NextResponse.json(
       { error: "Chybí zpráva pro asistenta" },
       { status: 400 },
+    );
+  }
+
+  // Asked before the turn begins: a refused message starts no turn and is
+  // not saved, and a turn already running finishes whatever it spends.
+  const billing = await chronicleAccess(getContainer(), id);
+  if (!canChat(billing)) {
+    const payment = paymentRequired(billing);
+    return NextResponse.json(
+      {
+        error: paymentRequiredText(payment),
+        code: PAYMENT_REQUIRED_CODE,
+        reason: payment.reason,
+        priceHaler: payment.priceHaler,
+      },
+      { status: 402 },
     );
   }
 

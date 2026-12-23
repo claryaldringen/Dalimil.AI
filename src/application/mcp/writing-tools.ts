@@ -21,6 +21,10 @@ import {
 } from "@/lib/chronicle-outline";
 import { contentVersion } from "@/lib/content-version";
 import { replaceSection } from "@/lib/markdown-sections";
+import {
+  canWrite,
+  chronicleAccess,
+} from "@/application/billing/chronicle-access";
 import { loadOwnChronicle } from "./chronicle-access";
 import type { McpContext, McpToolDef } from "./mcp-context";
 import { runAiSdkTool } from "./run-ai-sdk-tool";
@@ -33,6 +37,14 @@ import { runAiSdkTool } from "./run-ai-sdk-tool";
 
 const STALE_VERSION =
   "Kronika se mezitím změnila. Načtěte ji znovu (read_chronicle) a změnu udělejte znovu.";
+
+/**
+ * Writing the text needs a paid chronicle, as in the app: otherwise MCP
+ * would be a free way around the price. The outline, the template and the
+ * materials are the free part.
+ */
+const PAYMENT_REQUIRED =
+  "Psaní kroniky je placené – zaplaťte ji prosím v aplikaci Dalimil.";
 
 const chronicleId = z
   .string()
@@ -75,6 +87,12 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
     return { ok: true as const, version: contentVersion(content) };
   };
 
+  /** The refusal when the chronicle's text may not be written now, else null. */
+  const paymentDue = async (entry: ChronicleEntry) =>
+    canWrite(await chronicleAccess(c, entry.id))
+      ? null
+      : { ok: false as const, error: PAYMENT_REQUIRED };
+
   const legacyContext = async (entry: ChronicleEntry) =>
     buildLegacyToolContext(c, {
       municipalityId: entry.municipalityId,
@@ -100,6 +118,8 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
         content: string;
       }) => {
         const entry = await loadOwnChronicle(ctx, input.chronicleId);
+        const refused = await paymentDue(entry);
+        if (refused) return refused;
         return saveText(
           entry,
           input.version,
@@ -134,6 +154,8 @@ export function writingTools(ctx: McpContext): McpToolDef[] {
         content: string;
       }) => {
         const entry = await loadOwnChronicle(ctx, input.chronicleId);
+        const refused = await paymentDue(entry);
+        if (refused) return refused;
         return saveText(
           entry,
           input.version,
