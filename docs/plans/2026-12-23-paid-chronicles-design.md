@@ -1,6 +1,6 @@
 # Paid chronicles – design
 
-Date: 2026-12-23. Status: draft for Martin's approval.
+Date: 2026-12-23. Status: implemented (2026-12-23).
 
 ## Intent
 
@@ -221,3 +221,14 @@ a village, but the cap bounds the loss, and bands are easy to add once
    Účtárna, or nothing for now?
 3. Refund policy: is a refund only manual in Stripe / by transfer, with the
    app just reacting to `payment_request.refunded`?
+
+## Built differently
+
+- No drizzle migrations folder: the schema goes through `yarn db:push`, and production gets hand-written `docs/sql/2026-12-23-ai-usage.sql` and `docs/sql/2026-12-23-chronicle-purchases.sql`.
+- The payment QR is served through an app route (`GET /api/chronicle/entries/[id]/purchase/qr`), because Účtárna's `qr.png` needs the API key and the browser cannot send it.
+- `PurchaseView.continue` stays true while a purchase is paid and not yet continued; the chat route marks it when it accepts the `payment-received` trigger, so it survives a reload or closing the page.
+- MCP `set_chapters` is not gated (headings only, the twin of the free plan step); `save_section` and `save_chronicle` are.
+- `PaymentCard` is always mounted with the props `chronicleId`, `request` and `onContinue` instead of `(chronicleId, priceHaler, reason)`; one hook covers the load check, paying and polling.
+- `USD_CZK` is 25 and Haiku has a higher price tier for calls with a prompt over 100k tokens; the cost of each call is rounded up.
+- A stream stopped before its finish part records no usage (providers report it only there), so stopped turns are under-counted; scripts and kept-alive work wait for `usageRecorded()`.
+- Uploads carry the chronicle id, so reading a file counts toward its chronicle.
