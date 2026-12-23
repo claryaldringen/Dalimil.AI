@@ -3,16 +3,22 @@
  *
  *   yarn usage:report [--since YYYY-MM-DD]
  *
- * Per chronicle (title, year, municipality) its cost by purpose and in total,
- * then the calls of no chronicle by municipality and purpose, then the median
- * and maximum of the chronicle totals. Costs are the models' prices without
- * margin, in Kč. Reads DATABASE_URL from .env.local when it is not set.
+ * Per chronicle (title, year, municipality, whether it is paid,
+ * grandfathered or unpaid) its cost by purpose and in total, then the calls
+ * of no chronicle by municipality and purpose, then the median and maximum
+ * of the totals of the chronicles that were written (have a `write` call) –
+ * one abandoned before writing would pull the median down. Paid counts as
+ * in production: a test payment does not pay. Costs are the models' prices
+ * without margin, in Kč. Reads DATABASE_URL from .env.local when it is not
+ * set.
  */
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import type { ChronicleEntry, ChroniclePurchase } from "@/domain/entities";
 import type { UsagePurpose } from "@/domain/entities/ai-usage";
 import type { UsageReportRow } from "@/domain/repositories/ai-usage-repository";
 import { halerToKc } from "@/lib/money";
+import { purchaseCounts } from "@/application/billing/chronicle-access";
 
 /** The order purposes are listed in: the conversation, then the work. */
 const PURPOSES: UsagePurpose[] = [
@@ -30,10 +36,24 @@ const PURPOSES: UsagePurpose[] = [
   "other",
 ];
 
+export type ReportPayment = "paid" | "grandfathered" | "unpaid";
+
 export interface ReportChronicle {
   title: string;
   year: number;
   municipalityId: string;
+  payment: ReportPayment;
+}
+
+/** Whether a chronicle is paid as production counts it: test payments do not. */
+export function paymentOf(
+  entry: Pick<ChronicleEntry, "grandfathered">,
+  purchases: Pick<ChroniclePurchase, "status" | "test">[],
+): ReportPayment {
+  if (entry.grandfathered) return "grandfathered";
+  return purchases.some((p) => purchaseCounts(p, "production"))
+    ? "paid"
+    : "unpaid";
 }
 
 /** Columns padded to their widest cell; numbers aligned right. */
@@ -106,6 +126,7 @@ export function usageReportText(
     id,
     list: list.sort(byPurpose),
     costHaler: sum(list, "costHaler"),
+    written: list.some((row) => row.purpose === "write"),
   }));
   totals.sort((a, b) => b.costHaler - a.costHaler);
 
@@ -118,19 +139,19 @@ export function usageReportText(
         chronicle?.title ?? `(deleted chronicle ${id})`,
         chronicle ? String(chronicle.year) : "",
         municipalityName(chronicle?.municipalityId ?? list[0].municipalityId),
+        chronicle?.payment ?? "",
       ];
+      const blank = name.map(() => "");
       list.forEach((row, i) =>
         lines.push([
-          ...(i === 0 ? name : ["", "", ""]),
+          ...(i === 0 ? name : blank),
           row.purpose,
           String(row.calls),
           halerToKc(row.costHaler),
         ]),
       );
       lines.push([
-        "",
-        "",
-        "",
+        ...blank,
         "total",
         String(sum(list, "calls")),
         halerToKc(costHaler),
@@ -139,9 +160,17 @@ export function usageReportText(
     out.push(
       "",
       table(
-        ["Chronicle", "Year", "Municipality", "Purpose", "Calls", "Kč"],
+        [
+          "Chronicle",
+          "Year",
+          "Municipality",
+          "Payment",
+          "Purpose",
+          "Calls",
+          "Kč",
+        ],
         lines,
-        [false, false, false, false, true, true],
+        [false, false, false, false, false, true, true],
       ),
     );
   } else {
@@ -184,10 +213,15 @@ export function usageReportText(
   }
 
   if (totals.length > 0) {
-    const sorted = totals.map((t) => t.costHaler).sort((a, b) => a - b);
+    const sorted = totals
+      .filter((t) => t.written)
+      .map((t) => t.costHaler)
+      .sort((a, b) => a - b);
     out.push(
       "",
-      `Chronicles: ${totals.length}, median ${halerToKc(median(sorted))} Kč, maximum ${halerToKc(sorted[sorted.length - 1])} Kč`,
+      sorted.length > 0
+        ? `Chronicles: ${totals.length}. Over the ${sorted.length} written ones (with a write call): median ${halerToKc(median(sorted))} Kč, maximum ${halerToKc(sorted[sorted.length - 1])} Kč`
+        : `Chronicles: ${totals.length}. None written yet (no write call): no median or maximum.`,
     );
   }
   return out.join("\n");
@@ -241,7 +275,14 @@ async function main() {
   for (const entry of await Promise.all(
     ids.map((id) => c.chronicleEntryRepository.findById(id)),
   )) {
-    if (entry) chronicles.set(entry.id, entry);
+    if (!entry) continue;
+    const purchases = await c.chroniclePurchaseRepository.listByChronicle(
+      entry.id,
+    );
+    chronicles.set(entry.id, {
+      ...entry,
+      payment: paymentOf(entry, purchases),
+    });
   }
   const municipalityIds = [
     ...new Set([
