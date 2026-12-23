@@ -29,6 +29,16 @@ function noticeOf(rawBody: string): PaymentNotice | null {
 }
 
 /**
+ * A notice that is not Účtárna's, or cannot be told to be. Logged with the
+ * reason only – never what the notice says –, so a missing or wrong secret
+ * is noticed: until it is fixed, payments are learnt only when a page asks.
+ */
+function refused(reason: string) {
+  console.error(`[uctarna webhook] refused a notice: ${reason}`);
+  return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+}
+
+/**
  * Účtárna's notice that a payment request was paid or refunded. Signed by
  * Účtárna, needs no session; the body only names the purchase, whose state
  * is then read from Účtárna. Anything but 2xx makes Účtárna deliver again.
@@ -40,13 +50,16 @@ export async function POST(request: Request) {
   }
   // The signature covers the body exactly as sent: read before parsing.
   const rawBody = await request.text();
-  if (
-    !container.paymentGateway.verifySignature(
-      rawBody,
-      request.headers.get("x-uctarna-signature"),
-    )
-  ) {
-    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  const signature = request.headers.get("x-uctarna-signature");
+  if (!container.paymentGateway.webhookConfigured) {
+    return refused(
+      "UCTARNA_WEBHOOK_SECRET is not set, so no signature can be checked",
+    );
+  }
+  if (!container.paymentGateway.verifySignature(rawBody, signature)) {
+    return refused(
+      signature ? "its signature does not match" : "it has no signature",
+    );
   }
 
   const notice = noticeOf(rawBody);

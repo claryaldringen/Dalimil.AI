@@ -121,6 +121,19 @@ describe("syncPurchase", () => {
     expect(cancelled.status).toBe("cancelled");
   });
 
+  it("marks an expired purchase paid when the money arrives late", async () => {
+    const expired = purchase({
+      status: "expired",
+      paidAmountHaler: null,
+      paidAt: null,
+    });
+    const { repo, deps } = store(expired);
+    const synced = await syncPurchase(deps, expired, paid());
+    expect(synced).toMatchObject({ status: "paid", paidAmountHaler: 19900 });
+    expect(synced.paidAt).toBeInstanceOf(Date);
+    expect(repo.rows[0].status).toBe("paid");
+  });
+
   it("never takes a paid purchase back to pending, expired or cancelled", async () => {
     for (const status of ["pending", "expired", "cancelled"] as const) {
       const { repo, deps } = store(purchase());

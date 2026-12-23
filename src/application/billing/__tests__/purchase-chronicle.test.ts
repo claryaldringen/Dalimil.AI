@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import type { ChroniclePurchase } from "@/domain/entities";
 import { DomainError, NotFoundError } from "@/domain/errors";
+import type { RemotePayment } from "@/domain/services";
 import {
   CHRONICLE_PRICE_HALER,
   EXTRA_ALLOWANCE_HALER,
@@ -39,6 +41,29 @@ function barrier(count: number) {
     waiting += 1;
     if (waiting === count) release();
     return all;
+  };
+}
+
+/** Účtárna's payment request of a stored purchase, in `status`. */
+function requestOf(
+  stored: ChroniclePurchase,
+  status: RemotePayment["status"],
+): RemotePayment {
+  return {
+    id: stored.paymentRequestId,
+    reference: stored.reference,
+    status,
+    amountHaler: stored.amountHaler,
+    paidAmountHaler: null,
+    refundedAmountHaler: 0,
+    variableSymbol: stored.variableSymbol,
+    test: false,
+    account: null,
+    iban: null,
+    spayd: null,
+    qrUrl: null,
+    cardUrl: null,
+    pageUrl: null,
   };
 }
 
@@ -453,26 +478,101 @@ describe("purchaseStatus", () => {
   });
 
   it("shows the latest purchase when none is pending", async () => {
+    const expired = purchase({
+      id: "p2",
+      reference: "chronicle-e1-2",
+      paymentRequestId: "pr2",
+      variableSymbol: "1000002",
+      status: "expired",
+      amountHaler: EXTRA_PART_PRICE_HALER,
+      paidAmountHaler: null,
+      paidAt: null,
+    });
     const world = purchaseWorld({
-      purchases: [
-        purchase({ id: "p1", continuedAt: new Date() }),
-        purchase({
-          id: "p2",
-          reference: "chronicle-e1-2",
-          status: "expired",
-          amountHaler: EXTRA_PART_PRICE_HALER,
-          paidAmountHaler: null,
-          paidAt: null,
-        }),
-      ],
+      purchases: [purchase({ id: "p1", continuedAt: new Date() }), expired],
       spentHaler: FREE_ALLOWANCE_HALER + PAID_ALLOWANCE_HALER,
     });
+    world.paymentGateway.requests.push(requestOf(expired, "expired"));
+
     expect(await status(world)).toMatchObject({
       access: "exhausted",
       priceHaler: EXTRA_PART_PRICE_HALER,
       purchase: { status: "expired", continue: false, account: null },
     });
-    expect(world.paymentGateway.get).not.toHaveBeenCalled();
+    // An expired request may still be paid late: Účtárna is asked, once.
+    expect(world.paymentGateway.get.mock.calls).toEqual([["pr2"]]);
+    expect(world.chroniclePurchaseRepository.apply).not.toHaveBeenCalled();
+  });
+
+  it("learns of a late payment of an expired request", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.requests[0].status = "expired";
+    expect((await status(world)).purchase?.status).toBe("expired");
+    world.paymentGateway.get.mockClear();
+
+    // The money arrives after the request expired; Účtárna takes it anyway.
+    world.paymentGateway.pay("pr1");
+    const answer = await status(world);
+
+    expect(world.paymentGateway.get.mock.calls).toEqual([["pr1"]]);
+    expect(answer).toMatchObject({
+      access: "paid",
+      priceHaler: null,
+      purchase: { status: "paid", access: "paid", continue: true },
+    });
+    expect(world.chroniclePurchaseRepository.rows[0].status).toBe("paid");
+  });
+
+  it("answers with the expired purchase when Účtárna does not answer about it", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.requests[0].status = "expired";
+    await status(world);
+    world.paymentGateway.get.mockRejectedValueOnce(
+      new Error("Účtárna answered 502."),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await status(world)).toMatchObject({
+      access: "free",
+      priceHaler: CHRONICLE_PRICE_HALER,
+      purchase: { status: "expired", continue: false },
+    });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("asks Účtárna nothing about a purchase that did not expire, or for a paid chronicle", async () => {
+    const cancelled = purchaseWorld({
+      purchases: [
+        purchase({ status: "cancelled", paidAmountHaler: null, paidAt: null }),
+      ],
+    });
+    expect((await status(cancelled)).purchase?.status).toBe("cancelled");
+    expect(cancelled.paymentGateway.get).not.toHaveBeenCalled();
+
+    const paid = purchaseWorld({
+      purchases: [
+        purchase({
+          id: "p1",
+          paymentRequestId: "pr0",
+          continuedAt: new Date(),
+        }),
+        purchase({
+          id: "p2",
+          reference: "chronicle-e1-2",
+          status: "expired",
+          paidAmountHaler: null,
+          paidAt: null,
+        }),
+      ],
+    });
+    expect(await status(paid)).toMatchObject({
+      access: "paid",
+      purchase: { status: "expired" },
+    });
+    expect(paid.paymentGateway.get).not.toHaveBeenCalled();
   });
 
   it("does not continue a chronicle on a test payment in production", async () => {

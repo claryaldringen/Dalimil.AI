@@ -90,6 +90,10 @@ export class UctarnaGateway implements PaymentGateway {
     return { body: await response.arrayBuffer(), contentType };
   }
 
+  get webhookConfigured(): boolean {
+    return Boolean(this.config.webhookSecret);
+  }
+
   verifySignature(rawBody: string, header: string | null): boolean {
     const secret = this.config.webhookSecret;
     if (!secret || !header) return false;

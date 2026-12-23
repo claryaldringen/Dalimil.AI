@@ -120,6 +120,43 @@ describe("POST /api/payments/uctarna-webhook", () => {
     ).not.toHaveBeenCalled();
   });
 
+  it("logs every refused notice and why, without what it says", async () => {
+    for (const signature of [sign("{}"), "sha256=00", null]) {
+      await deliver(PAID_NOTICE, signature);
+    }
+    expect(error.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      "[uctarna webhook] refused a notice: its signature does not match",
+      "[uctarna webhook] refused a notice: its signature does not match",
+      "[uctarna webhook] refused a notice: it has no signature",
+    ]);
+    for (const call of error.mock.calls) {
+      expect(call).toHaveLength(1);
+      expect(String(call[0])).not.toContain("chronicle-e1-1");
+    }
+  });
+
+  it("refuses every notice and says so when no webhook secret is set", async () => {
+    // Účtárna configured with URL and key, but without the webhook secret.
+    const unsigned = new UctarnaGateway(
+      { url: "https://uctarna.test", apiKey: "key" },
+      vi.fn(),
+    );
+    world.paymentGateway.webhookConfigured = unsigned.webhookConfigured;
+    world.paymentGateway.verifySignature.mockImplementation((raw, header) =>
+      unsigned.verifySignature(raw, header),
+    );
+    world.paymentGateway.pay("pr1");
+
+    const res = await deliver(PAID_NOTICE);
+
+    expect(res.status).toBe(401);
+    expect(error).toHaveBeenCalledWith(
+      "[uctarna webhook] refused a notice: UCTARNA_WEBHOOK_SECRET is not set, so no signature can be checked",
+    );
+    expect(world.paymentGateway.get).not.toHaveBeenCalled();
+    expect(stored().status).toBe("pending");
+  });
+
   it("does not take a payment from the body while Účtárna says pending", async () => {
     const res = await deliver(PAID_NOTICE);
     expect(res.status).toBe(200);

@@ -174,6 +174,7 @@ export function memoryGateway() {
           ? { body: QR_PNG.slice().buffer, contentType: "image/png" }
           : null,
     ),
+    webhookConfigured: true,
     verifySignature: vi.fn((_rawBody: string, _header: string | null) => true),
     pay(id: string, change: Partial<RemotePayment> = {}) {
       const request = find(id)!;

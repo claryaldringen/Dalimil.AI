@@ -6,6 +6,7 @@ import { SourceEventRepositoryImpl } from "@/infrastructure/database/repositorie
 import { AiGenerationRepositoryImpl } from "@/infrastructure/database/repositories/ai-generation-repository-impl";
 import { ChroniclePurchaseRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-purchase-repository-impl";
 import { UctarnaGateway } from "@/infrastructure/payments/uctarna-gateway";
+import { warnAboutPaymentSetup } from "./payment-warnings";
 import { env } from "@/lib/env";
 import { AiUsageRepositoryImpl } from "@/infrastructure/database/repositories/ai-usage-repository-impl";
 import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/crawl-job-repository-impl";
@@ -128,6 +129,15 @@ let container: Container | null = null;
 
 export function getContainer(): Container {
   if (!container) {
+    const paymentGateway = new UctarnaGateway(
+      {
+        url: env.UCTARNA_URL,
+        apiKey: env.UCTARNA_API_KEY,
+        webhookSecret: env.UCTARNA_WEBHOOK_SECRET,
+      },
+      fetch,
+    );
+    warnAboutPaymentSetup(paymentGateway);
     container = {
       userRepository: new UserRepositoryImpl(db),
       municipalityRepository: new MunicipalityRepositoryImpl(db),
@@ -136,14 +146,7 @@ export function getContainer(): Container {
       aiGenerationRepository: new AiGenerationRepositoryImpl(db),
       aiUsageRepository: new AiUsageRepositoryImpl(db),
       chroniclePurchaseRepository: new ChroniclePurchaseRepositoryImpl(db),
-      paymentGateway: new UctarnaGateway(
-        {
-          url: env.UCTARNA_URL,
-          apiKey: env.UCTARNA_API_KEY,
-          webhookSecret: env.UCTARNA_WEBHOOK_SECRET,
-        },
-        fetch,
-      ),
+      paymentGateway,
       usageRecorded,
       crawlJobRepository: new CrawlJobRepositoryImpl(db),
       crawledPageRepository: new CrawledPageRepositoryImpl(db),

@@ -223,6 +223,15 @@ describe("UctarnaGateway", () => {
       const { gateway } = setup({}, { webhookSecret: undefined });
       expect(gateway.verifySignature(raw, sign(SECRET, raw))).toBe(false);
     });
+
+    it("says whether it has a secret to check signatures with", () => {
+      expect(setup().gateway.webhookConfigured).toBe(true);
+      for (const webhookSecret of [undefined, ""]) {
+        expect(setup({}, { webhookSecret }).gateway.webhookConfigured).toBe(
+          false,
+        );
+      }
+    });
   });
 
   it("is disabled without URL or key and then create throws", async () => {

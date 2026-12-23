@@ -237,9 +237,35 @@ export async function purchaseChronicle(
 }
 
 /**
- * What the page polls: the chronicle's state, the price due, and its
- * purchase – the pending one, kept in step with Účtárna, or else the latest.
- * When Účtárna does not answer, the stored purchase is answer enough.
+ * The purchase in step with what Účtárna says about it now, and that
+ * answer. When Účtárna does not answer, the stored purchase is answer
+ * enough: nothing fails.
+ */
+async function askUctarna(
+  deps: PurchaseDeps,
+  purchase: ChroniclePurchase,
+): Promise<{ purchase: ChroniclePurchase; remote: RemotePayment | null }> {
+  try {
+    const remote = await deps.paymentGateway.get(purchase.paymentRequestId);
+    if (remote) {
+      return { purchase: await syncPurchase(deps, purchase, remote), remote };
+    }
+    console.warn(
+      `[purchase] Účtárna does not know payment request ${purchase.paymentRequestId}`,
+    );
+  } catch (error) {
+    console.error("[purchase] could not ask Účtárna about a payment", error);
+  }
+  return { purchase, remote: null };
+}
+
+/**
+ * What the page asks on load and polls: the chronicle's state, the price
+ * due, and its purchase – the pending one, kept in step with Účtárna, or
+ * else the latest. Účtárna takes money that arrives after a request
+ * expired, so an unpaid chronicle whose latest purchase expired asks about
+ * it once more on every call: a late payment it missed the webhook of
+ * turns the purchase paid.
  */
 export async function purchaseStatus(
   deps: PurchaseDeps,
@@ -254,30 +280,30 @@ export async function purchaseStatus(
     input.userId,
     input.chronicleEntryId,
   );
-  let purchase = await deps.chroniclePurchaseRepository.findPending(entry.id);
-  let remote: RemotePayment | null = null;
-  if (purchase) {
-    try {
-      const answer = await deps.paymentGateway.get(purchase.paymentRequestId);
-      if (answer) {
-        purchase = await syncPurchase(deps, purchase, answer);
-        remote = answer;
-      } else {
-        console.warn(
-          `[purchase] Účtárna does not know payment request ${purchase.paymentRequestId}`,
-        );
-      }
-    } catch (error) {
-      console.error("[purchase] could not ask Účtárna about a payment", error);
-    }
-  } else {
-    purchase = await latestPurchase(deps, entry.id);
+  const pending = await deps.chroniclePurchaseRepository.findPending(entry.id);
+  if (pending) {
+    const { purchase, remote } = await askUctarna(deps, pending);
+    const access = await chronicleAccess(deps, entry.id);
+    return {
+      access: access.state,
+      priceHaler: access.priceHaler,
+      purchase: viewOf(purchase, remote, access),
+    };
   }
-  const access = await chronicleAccess(deps, entry.id);
+
+  let purchase = await latestPurchase(deps, entry.id);
+  let access = await chronicleAccess(deps, entry.id);
+  if (purchase?.status === "expired" && access.state !== "paid") {
+    const latest = (await askUctarna(deps, purchase)).purchase;
+    if (latest.status !== purchase.status) {
+      access = await chronicleAccess(deps, entry.id);
+    }
+    purchase = latest;
+  }
   return {
     access: access.state,
     priceHaler: access.priceHaler,
-    purchase: purchase && viewOf(purchase, remote, access),
+    purchase: purchase && viewOf(purchase, null, access),
   };
 }
 

@@ -41,5 +41,10 @@ export interface PaymentGateway {
    * know the request.
    */
   qr(id: string): Promise<{ body: ArrayBuffer; contentType: string } | null>;
+  /**
+   * False when no webhook secret is set: then no signature can be checked
+   * and every webhook notice is refused.
+   */
+  webhookConfigured: boolean;
   verifySignature(rawBody: string, header: string | null): boolean;
 }
