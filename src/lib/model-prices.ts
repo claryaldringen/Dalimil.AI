@@ -10,7 +10,7 @@ export interface CallUsage {
 }
 
 /** CZK per USD, set a little above the market rate on purpose. */
-export const USD_CZK = 23;
+export const USD_CZK = 25;
 
 /** Anthropic web search: $10 per 1,000 searches (OpenAI's is the same $10 per 1,000). Web fetch is free. */
 export const WEB_SEARCH_USD = 0.01;
@@ -20,13 +20,15 @@ export interface ModelPrice {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** Prices for a call whose prompt (input + cache reads + cache writes) exceeds `promptTokens`. */
+  over?: { promptTokens: number; price: Omit<ModelPrice, "over"> };
 }
 
 /**
  * USD per million tokens.
  * Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (fetched 2026-12-23);
- *   cacheWrite is the 5-minute write price. Haiku 5.5 is priced for prompts up to 100k tokens
- *   (over 100k it is $0.50 in / $2.50 out; a call's size is not tracked here).
+ *   cacheWrite is the 5-minute write price. Haiku 5.5 costs more for a whole call whose prompt
+ *   (input + cache reads + cache writes) is over 100k tokens (`over`).
  * OpenAI: https://developers.openai.com/api/docs/pricing (fetched 2026-12-23);
  *   OpenAI has no cache write fee, so cacheWrite equals input.
  */
@@ -48,6 +50,10 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
     output: 0.5,
     cacheRead: 0.01,
     cacheWrite: 0.125,
+    over: {
+      promptTokens: 100_000,
+      price: { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 },
+    },
   },
   "openai:gpt-4o": { input: 2.5, output: 10, cacheRead: 1.25, cacheWrite: 2.5 },
   "openai:gpt-4o-mini": {
@@ -79,7 +85,11 @@ function priceOf(modelId: string): ModelPrice {
 
 /** Cost of one model call in whole haléře, rounded up. */
 export function costHaler(usage: CallUsage): number {
-  const p = priceOf(usage.modelId);
+  const base = priceOf(usage.modelId);
+  const prompt =
+    usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+  const p =
+    base.over && prompt > base.over.promptTokens ? base.over.price : base;
   const usd =
     (usage.inputTokens * p.input +
       usage.outputTokens * p.output +

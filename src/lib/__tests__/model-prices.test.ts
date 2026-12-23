@@ -75,4 +75,41 @@ describe("costHaler", () => {
       expect(MODEL_PRICES[id]).toBeDefined();
     }
   });
+
+  describe("Haiku long-prompt tier", () => {
+    const haiku = "anthropic:claude-haiku-5-5";
+    const over = MODEL_PRICES[haiku].over;
+    const cost = (u: Partial<CallUsage>) =>
+      costHaler(usage({ modelId: haiku, outputTokens: 1e6, ...u }));
+    const outputHaler = (usd: number) => Math.ceil(usd * USD_CZK * 100);
+
+    it("declares the tier on the model entry", () => {
+      expect(over?.promptTokens).toBe(100_000);
+      expect(over?.price.output).toBe(2.5);
+    });
+
+    it("uses base prices for a 100 000-token prompt", () => {
+      expect(cost({ inputTokens: 100_000 })).toBe(
+        Math.ceil((100_000 * 0.1 + 1e6 * 0.5) * 1e-6 * USD_CZK * 100),
+      );
+    });
+
+    it("uses the higher prices from 100 001 tokens", () => {
+      expect(cost({ inputTokens: 100_001 })).toBe(
+        Math.ceil((100_001 * 0.5 + 1e6 * 2.5) * 1e-6 * USD_CZK * 100),
+      );
+      expect(cost({ inputTokens: 0, outputTokens: 1e6 })).toBe(
+        outputHaler(0.5),
+      );
+    });
+
+    it("counts cache reads and writes towards the prompt size", () => {
+      expect(
+        cost({ inputTokens: 1, cacheReadTokens: 100_000, outputTokens: 0 }),
+      ).toBe(Math.ceil((1 * 0.5 + 100_000 * 0.05) * 1e-6 * USD_CZK * 100));
+      expect(
+        cost({ inputTokens: 1, cacheWriteTokens: 100_000, outputTokens: 0 }),
+      ).toBe(Math.ceil((1 * 0.5 + 100_000 * 0.625) * 1e-6 * USD_CZK * 100));
+    });
+  });
 });
