@@ -22,6 +22,7 @@ export function entry(overrides: Partial<ChronicleEntry> = {}): ChronicleEntry {
     period: null,
     status: "draft",
     generatingStatus: null,
+    grandfathered: false,
     createdBy: "u1",
     approvedBy: null,
     createdAt: new Date(),

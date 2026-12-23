@@ -3,6 +3,7 @@ export type {
   GenerateSectionInput,
   GenerateDraftResult,
 } from "./ai-service";
+export type { PaymentGateway, RemotePayment } from "./payment-gateway";
 export type { AresService, AresSearchResult } from "./ares-service";
 export type {
   PlaceInfo,

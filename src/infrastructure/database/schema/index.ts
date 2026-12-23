@@ -6,6 +6,7 @@ export { chronicleEntrySourceEvents } from "./chronicle-entry-source-events";
 export { chronicleEntryKnowledgeItems } from "./chronicle-entry-knowledge-items";
 export { aiGenerations } from "./ai-generations";
 export { aiUsage } from "./ai-usage";
+export { chroniclePurchases } from "./chronicle-purchases";
 export { crawlJobs } from "./crawl-jobs";
 export { crawledPages } from "./crawled-pages";
 export { knowledgeItems } from "./knowledge-items";

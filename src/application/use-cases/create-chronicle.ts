@@ -33,6 +33,7 @@ export async function createChronicle(
     period: null,
     status: "draft",
     generatingStatus: null,
+    grandfathered: false,
     createdBy: input.userId,
     approvedBy: null,
   });

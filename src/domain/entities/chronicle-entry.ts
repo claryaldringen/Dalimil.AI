@@ -11,6 +11,8 @@ export interface ChronicleEntry {
   createdBy: string;
   approvedBy: string | null;
   generatingStatus: "generating" | "failed" | null;
+  /** Created before payments: free, with no spending cap. */
+  grandfathered: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

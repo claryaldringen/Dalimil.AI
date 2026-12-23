@@ -3,6 +3,11 @@ export type { User } from "./user";
 export type { SourceEvent } from "./source-event";
 export type { ChronicleEntry } from "./chronicle-entry";
 export type { AiGeneration } from "./ai-generation";
+export type {
+  ChroniclePurchase,
+  NewChroniclePurchase,
+  PurchaseStatus,
+} from "./chronicle-purchase";
 export type { AiUsage, NewAiUsage, UsagePurpose } from "./ai-usage";
 export type { CrawlJob } from "./crawl-job";
 export type { CrawledPage } from "./crawled-page";

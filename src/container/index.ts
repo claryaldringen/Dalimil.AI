@@ -4,6 +4,9 @@ import { MunicipalityRepositoryImpl } from "@/infrastructure/database/repositori
 import { ChronicleEntryRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-entry-repository-impl";
 import { SourceEventRepositoryImpl } from "@/infrastructure/database/repositories/source-event-repository-impl";
 import { AiGenerationRepositoryImpl } from "@/infrastructure/database/repositories/ai-generation-repository-impl";
+import { ChroniclePurchaseRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-purchase-repository-impl";
+import { UctarnaGateway } from "@/infrastructure/payments/uctarna-gateway";
+import { env } from "@/lib/env";
 import { AiUsageRepositoryImpl } from "@/infrastructure/database/repositories/ai-usage-repository-impl";
 import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/crawl-job-repository-impl";
 import { CrawledPageRepositoryImpl } from "@/infrastructure/database/repositories/crawled-page-repository-impl";
@@ -40,6 +43,8 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
 import type { SourceEventRepository } from "@/domain/repositories/source-event-repository";
 import type { AiGenerationRepository } from "@/domain/repositories/ai-generation-repository";
+import type { ChroniclePurchaseRepository } from "@/domain/repositories/chronicle-purchase-repository";
+import type { PaymentGateway } from "@/domain/services/payment-gateway";
 import type { AiUsageRepository } from "@/domain/repositories/ai-usage-repository";
 import type { CrawlJobRepository } from "@/domain/repositories/crawl-job-repository";
 import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-repository";
@@ -80,6 +85,8 @@ export interface Container {
   sourceEventRepository: SourceEventRepository;
   aiGenerationRepository: AiGenerationRepository;
   aiUsageRepository: AiUsageRepository;
+  chroniclePurchaseRepository: ChroniclePurchaseRepository;
+  paymentGateway: PaymentGateway;
   /**
    * Settles once every usage row of the model calls made so far is written
    * (or failed); never rejects. Recording does not hold up a call, so work
@@ -128,6 +135,15 @@ export function getContainer(): Container {
       sourceEventRepository: new SourceEventRepositoryImpl(db),
       aiGenerationRepository: new AiGenerationRepositoryImpl(db),
       aiUsageRepository: new AiUsageRepositoryImpl(db),
+      chroniclePurchaseRepository: new ChroniclePurchaseRepositoryImpl(db),
+      paymentGateway: new UctarnaGateway(
+        {
+          url: env.UCTARNA_URL,
+          apiKey: env.UCTARNA_API_KEY,
+          webhookSecret: env.UCTARNA_WEBHOOK_SECRET,
+        },
+        fetch,
+      ),
       usageRecorded,
       crawlJobRepository: new CrawlJobRepositoryImpl(db),
       crawledPageRepository: new CrawledPageRepositoryImpl(db),

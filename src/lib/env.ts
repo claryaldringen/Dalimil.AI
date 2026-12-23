@@ -8,6 +8,10 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: z.string().optional(),
     OPENAI_API_KEY: z.string().optional(),
     CRON_SECRET: z.string().optional(),
+    /** Payments are off unless both URL and key are set. */
+    UCTARNA_URL: z.string().url().optional(),
+    UCTARNA_API_KEY: z.string().optional(),
+    UCTARNA_WEBHOOK_SECRET: z.string().optional(),
     /** Shown to users who hit a limit; optional. */
     SUPPORT_EMAIL: z.string().optional(),
     /** "1" in development: models are answered from files (docs/dev/simulated-models.md). */
@@ -35,6 +39,9 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     CRON_SECRET: process.env.CRON_SECRET,
+    UCTARNA_URL: process.env.UCTARNA_URL || undefined,
+    UCTARNA_API_KEY: process.env.UCTARNA_API_KEY || undefined,
+    UCTARNA_WEBHOOK_SECRET: process.env.UCTARNA_WEBHOOK_SECRET || undefined,
     SUPPORT_EMAIL: process.env.SUPPORT_EMAIL,
     SIMULATE_MODELS: process.env.SIMULATE_MODELS,
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,

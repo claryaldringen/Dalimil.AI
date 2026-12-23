@@ -16,6 +16,7 @@ export async function createEntry(
     createdBy: input.createdBy,
     approvedBy: null,
     generatingStatus: null,
+    grandfathered: false,
   });
 
   if (input.sourceEventIds?.length) {

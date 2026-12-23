@@ -1,4 +1,10 @@
-import { pgTable, text, timestamp, integer } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  pgTable,
+  text,
+  timestamp,
+  integer,
+} from "drizzle-orm/pg-core";
 import { municipalities } from "./municipalities";
 import { users } from "./users";
 import { createId } from "../utils";
@@ -25,6 +31,8 @@ export const chronicleEntries = pgTable("chronicle_entries", {
     .notNull()
     .defaultNow(),
   generatingStatus: text("generating_status"),
+  /** Created before payments: free, with no spending cap. */
+  grandfathered: boolean("grandfathered").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow()

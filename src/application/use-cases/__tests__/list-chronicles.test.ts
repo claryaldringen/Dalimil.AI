@@ -16,6 +16,7 @@ const entry = (
     period: null,
     status: "draft",
     generatingStatus: null,
+    grandfathered: false,
     updatedAt: new Date(updatedAt),
   }) as unknown as ChronicleEntry;
 

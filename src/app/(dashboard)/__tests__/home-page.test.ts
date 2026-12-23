@@ -17,6 +17,7 @@ const entries = [
   period: null,
   status: "draft",
   generatingStatus: null,
+  grandfathered: false,
 }));
 vi.mock("@/container", () => ({
   getContainer: () => ({
