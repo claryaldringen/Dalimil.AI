@@ -2,6 +2,13 @@
 -- usage middleware of the provider registry). A ledger, only ever appended
 -- to: the ids carry no foreign keys, so a row keeps counting after its user,
 -- municipality or chronicle is deleted.
+--
+-- Deploy order: apply this file and 2026-12-23-chronicle-purchases.sql
+-- BEFORE deploying the code that reads them – the Drizzle schema reads
+-- chronicle_entries.grandfathered (added by the other file), so without the
+-- column every read of a chronicle fails, payments on or off. Then deploy;
+-- then run `yarn db:grandfather-chronicles --before <ISO timestamp>`; only
+-- then set UCTARNA_URL, UCTARNA_API_KEY and UCTARNA_WEBHOOK_SECRET together.
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS ai_usage (

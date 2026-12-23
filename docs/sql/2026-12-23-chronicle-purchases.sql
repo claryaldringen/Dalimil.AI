@@ -1,6 +1,13 @@
 -- Payments for chronicles (via Účtárna). A ledger like ai_usage: the ids carry
 -- no foreign keys, so a payment stays on record after its chronicle or user is
 -- deleted. Also marks chronicles that predate payments.
+--
+-- Deploy order: apply this file and 2026-12-23-ai-usage.sql BEFORE deploying
+-- the code that reads them – the Drizzle schema reads
+-- chronicle_entries.grandfathered, so without the column every read of a
+-- chronicle fails, payments on or off. Then deploy; then run
+-- `yarn db:grandfather-chronicles --before <ISO timestamp>`; only then set
+-- UCTARNA_URL, UCTARNA_API_KEY and UCTARNA_WEBHOOK_SECRET together.
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS chronicle_purchases (
