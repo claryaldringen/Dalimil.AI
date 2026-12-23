@@ -204,8 +204,8 @@ export async function purchaseChronicle(
   const amountHaler = access.priceHaler;
   // Work that started always finishes, so a chronicle often ends past its
   // cap. The purchase covers that overshoot as well, so the user gets the
-  // whole part they pay for. Fixed now: what work still finishing spends
-  // after this comes out of the part.
+  // whole part they pay for. The allowance is fixed here: what work still
+  // finishing spends after the purchase is made comes out of the part.
   const overshootHaler = Math.max(0, access.spentHaler - access.allowanceHaler);
   const allowanceHaler =
     (access.state === "exhausted"
