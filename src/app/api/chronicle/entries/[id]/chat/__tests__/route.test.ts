@@ -14,6 +14,10 @@ const entries: Record<string, { id: string; municipalityId: string }> = {
 };
 let memberOf = ["m1"];
 let billing: object = PAYMENTS_OFF;
+type Entry = (typeof entries)[string];
+const storedEntry = async (id: string): Promise<Entry | null> =>
+  entries[id] ?? null;
+let findEntry = storedEntry;
 const turnDone = Promise.resolve();
 const runChronicleChat = vi.fn(
   async (_container: unknown, _input: Record<string, unknown>) => ({
@@ -50,7 +54,7 @@ vi.mock("@/container", () => ({
     ...billing,
     usageRecorded,
     chronicleEntryRepository: {
-      findById: async (id: string) => entries[id] ?? null,
+      findById: (id: string) => findEntry(id),
     },
     municipalityMemberRepository: {
       isMember: async (_u: string, m: string) => memberOf.includes(m),
@@ -137,6 +141,7 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
   beforeEach(() => {
     memberOf = ["m1"];
     billing = PAYMENTS_OFF;
+    findEntry = storedEntry;
     runChronicleChat.mockClear();
     after.mockClear();
     usageRecorded.mockClear();
@@ -226,6 +231,18 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
       expect(runChronicleChat).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("answers 404 when the chronicle is deleted before its payment is checked", async () => {
+    billing = billingIn("paid");
+    // The session still found it; when the gate looks, it is gone.
+    let lookups = 0;
+    findEntry = async (id) => (lookups++ === 0 ? storedEntry(id) : null);
+    const res = await post("e1");
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe("Kronika nenalezena");
+    expect(lookups).toBe(2);
+    expect(runChronicleChat).not.toHaveBeenCalled();
+  });
 
   it("does not tell a non-member whether the chronicle is paid", async () => {
     memberOf = [];

@@ -82,23 +82,23 @@ export async function POST(
     );
   }
 
-  // Asked before the turn begins: a refused message starts no turn and is
-  // not saved, and a turn already running finishes whatever it spends.
-  const billing = await chronicleAccess(getContainer(), id);
-  if (!canChat(billing)) {
-    const payment = paymentRequired(billing);
-    return NextResponse.json(
-      {
-        error: paymentRequiredText(payment),
-        code: PAYMENT_REQUIRED_CODE,
-        reason: payment.reason,
-        priceHaler: payment.priceHaler,
-      },
-      { status: 402 },
-    );
-  }
-
   try {
+    // Asked before the turn begins: a refused message starts no turn and is
+    // not saved, and a turn already running finishes whatever it spends.
+    const billing = await chronicleAccess(getContainer(), id);
+    if (!canChat(billing)) {
+      const payment = paymentRequired(billing);
+      return NextResponse.json(
+        {
+          error: paymentRequiredText(payment),
+          code: PAYMENT_REQUIRED_CODE,
+          reason: payment.reason,
+          priceHaler: payment.priceHaler,
+        },
+        { status: 402 },
+      );
+    }
+
     // The turn is not tied to this request: it runs on when the page
     // closes, and only the Stop button (`chat/stop`) ends it early.
     const turn = await runChronicleChat(getContainer(), {

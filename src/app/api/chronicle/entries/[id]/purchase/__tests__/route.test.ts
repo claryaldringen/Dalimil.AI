@@ -156,6 +156,8 @@ describe("GET /api/chronicle/entries/[id]/purchase/qr", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
+    // The browser takes it as the PNG it says it is, never as anything else.
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(QR_PNG);
     expect(world.paymentGateway.qr).toHaveBeenCalledWith("pr1");
   });

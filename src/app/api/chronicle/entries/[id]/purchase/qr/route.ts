@@ -36,6 +36,7 @@ export async function GET(
       headers: {
         "Content-Type": qr.contentType,
         "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (error) {

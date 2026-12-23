@@ -200,6 +200,16 @@ describe("UctarnaGateway", () => {
         serving(new Response(PNG)).gateway.qr("p1"),
       ).rejects.toThrow();
     });
+
+    it("serves only a PNG, never another image type", async () => {
+      for (const contentType of ["image/svg+xml", "image/gif", "image/"]) {
+        await expect(
+          serving(
+            new Response(PNG, { headers: { "Content-Type": contentType } }),
+          ).gateway.qr("p1"),
+        ).rejects.toThrow(contentType);
+      }
+    });
   });
 
   describe("verifySignature", () => {

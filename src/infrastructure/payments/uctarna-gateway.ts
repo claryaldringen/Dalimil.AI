@@ -83,11 +83,13 @@ export class UctarnaGateway implements PaymentGateway {
     );
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`Účtárna answered ${response.status}.`);
+    // Served as is from the app's own address: only a PNG, never an image
+    // type that can carry script (SVG).
     const contentType = response.headers.get("Content-Type") ?? "";
-    if (!contentType.startsWith("image/")) {
-      throw new Error(`Účtárna: QR is not an image (${contentType}).`);
+    if (contentType.split(";")[0].trim().toLowerCase() !== "image/png") {
+      throw new Error(`Účtárna: QR is not a PNG (${contentType}).`);
     }
-    return { body: await response.arrayBuffer(), contentType };
+    return { body: await response.arrayBuffer(), contentType: "image/png" };
   }
 
   get webhookConfigured(): boolean {

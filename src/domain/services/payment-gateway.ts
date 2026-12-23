@@ -36,9 +36,9 @@ export interface PaymentGateway {
   get(id: string): Promise<RemotePayment | null>;
   check(id: string): Promise<RemotePayment>;
   /**
-   * The QR image of a payment request, fetched with the service's key (the
-   * browser never asks the service itself); null when the service does not
-   * know the request.
+   * The QR image (a PNG) of a payment request, fetched with the service's
+   * key (the browser never asks the service itself); null when the service
+   * does not know the request.
    */
   qr(id: string): Promise<{ body: ArrayBuffer; contentType: string } | null>;
   /**
