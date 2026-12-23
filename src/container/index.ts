@@ -4,6 +4,7 @@ import { MunicipalityRepositoryImpl } from "@/infrastructure/database/repositori
 import { ChronicleEntryRepositoryImpl } from "@/infrastructure/database/repositories/chronicle-entry-repository-impl";
 import { SourceEventRepositoryImpl } from "@/infrastructure/database/repositories/source-event-repository-impl";
 import { AiGenerationRepositoryImpl } from "@/infrastructure/database/repositories/ai-generation-repository-impl";
+import { AiUsageRepositoryImpl } from "@/infrastructure/database/repositories/ai-usage-repository-impl";
 import { CrawlJobRepositoryImpl } from "@/infrastructure/database/repositories/crawl-job-repository-impl";
 import { CrawledPageRepositoryImpl } from "@/infrastructure/database/repositories/crawled-page-repository-impl";
 import { KnowledgeItemRepositoryImpl } from "@/infrastructure/database/repositories/knowledge-item-repository-impl";
@@ -38,6 +39,7 @@ import type { MunicipalityRepository } from "@/domain/repositories/municipality-
 import type { ChronicleEntryRepository } from "@/domain/repositories/chronicle-entry-repository";
 import type { SourceEventRepository } from "@/domain/repositories/source-event-repository";
 import type { AiGenerationRepository } from "@/domain/repositories/ai-generation-repository";
+import type { AiUsageRepository } from "@/domain/repositories/ai-usage-repository";
 import type { CrawlJobRepository } from "@/domain/repositories/crawl-job-repository";
 import type { CrawledPageRepository } from "@/domain/repositories/crawled-page-repository";
 import type { KnowledgeItemRepository } from "@/domain/repositories/knowledge-item-repository";
@@ -76,6 +78,7 @@ export interface Container {
   chronicleEntryRepository: ChronicleEntryRepository;
   sourceEventRepository: SourceEventRepository;
   aiGenerationRepository: AiGenerationRepository;
+  aiUsageRepository: AiUsageRepository;
   crawlJobRepository: CrawlJobRepository;
   crawledPageRepository: CrawledPageRepository;
   knowledgeItemRepository: KnowledgeItemRepository;
@@ -117,6 +120,7 @@ export function getContainer(): Container {
       chronicleEntryRepository: new ChronicleEntryRepositoryImpl(db),
       sourceEventRepository: new SourceEventRepositoryImpl(db),
       aiGenerationRepository: new AiGenerationRepositoryImpl(db),
+      aiUsageRepository: new AiUsageRepositoryImpl(db),
       crawlJobRepository: new CrawlJobRepositoryImpl(db),
       crawledPageRepository: new CrawledPageRepositoryImpl(db),
       knowledgeItemRepository: new KnowledgeItemRepositoryImpl(db),

@@ -6,6 +6,7 @@ export type {
 export type { ChronicleEntryRepository } from "./chronicle-entry-repository";
 export type { SourceEventRepository } from "./source-event-repository";
 export type { AiGenerationRepository } from "./ai-generation-repository";
+export type { AiUsageRepository, UsageReportRow } from "./ai-usage-repository";
 export type { CrawlJobRepository } from "./crawl-job-repository";
 export type { CrawledPageRepository } from "./crawled-page-repository";
 export type { KnowledgeItemRepository } from "./knowledge-item-repository";
