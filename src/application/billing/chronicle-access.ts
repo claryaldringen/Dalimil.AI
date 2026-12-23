@@ -70,9 +70,9 @@ const NO_CAP: PaidAccess = {
 };
 
 /** A paid purchase counts; a test payment only outside production. */
-function counts(
+export function purchaseCounts(
   purchase: Pick<ChroniclePurchase, "status" | "test">,
-  nodeEnv: string | undefined,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
 ): boolean {
   return (
     purchase.status === "paid" && (!purchase.test || nodeEnv !== "production")
@@ -99,7 +99,7 @@ export async function chronicleAccess(
   if (!entry) throw new NotFoundError("ChronicleEntry", chronicleEntryId);
   if (entry.grandfathered) return { ...NO_CAP };
 
-  const paidFor = purchases.filter((p) => counts(p, nodeEnv));
+  const paidFor = purchases.filter((p) => purchaseCounts(p, nodeEnv));
   const allowanceHaler = paidFor.reduce(
     (sum, p) => sum + p.allowanceHaler,
     FREE_ALLOWANCE_HALER,

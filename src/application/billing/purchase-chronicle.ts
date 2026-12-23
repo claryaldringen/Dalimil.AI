@@ -1,0 +1,282 @@
+import type {
+  ChroniclePurchase,
+  NewChroniclePurchase,
+} from "@/domain/entities";
+import { DomainError, NotFoundError } from "@/domain/errors";
+import type {
+  AiUsageRepository,
+  ChronicleEntryRepository,
+  ChroniclePurchaseRepository,
+  MunicipalityMemberRepository,
+  MunicipalityRepository,
+} from "@/domain/repositories";
+import type { PaymentGateway, RemotePayment } from "@/domain/services";
+import { plainMunicipalityName } from "@/lib/municipality-name";
+import { EXTRA_ALLOWANCE_HALER, PAID_ALLOWANCE_HALER } from "@/lib/pricing";
+import { requireChronicleAccess } from "@/application/access/require-member";
+import {
+  chronicleAccess,
+  purchaseCounts,
+  type AccessState,
+  type ChronicleAccess,
+} from "./chronicle-access";
+import { syncPurchase } from "./sync-purchase";
+
+/** How long a payment request waits for the money. */
+const PAYMENT_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A purchase as the payment card shows it; money in haléře. */
+export interface PurchaseView {
+  status: ChroniclePurchase["status"];
+  amountHaler: number;
+  variableSymbol: string;
+  /** How to pay; only while the purchase waits and Účtárna answered. */
+  account: string | null;
+  iban: string | null;
+  qrUrl: string | null;
+  cardUrl: string | null;
+  /** After a check: how long until the bank may be asked again. */
+  retryAfterSeconds: number | null;
+  access: AccessState;
+  /**
+   * The money arrived and the chat should go on with what the user asked.
+   * True for one answer only per paid purchase, whichever request learns it.
+   */
+  continue: boolean;
+}
+
+export interface PurchaseDeps {
+  paymentGateway: Pick<PaymentGateway, "enabled" | "create" | "get" | "check">;
+  chronicleEntryRepository: Pick<ChronicleEntryRepository, "findById">;
+  municipalityMemberRepository: Pick<MunicipalityMemberRepository, "isMember">;
+  municipalityRepository: Pick<MunicipalityRepository, "findById">;
+  chroniclePurchaseRepository: Pick<
+    ChroniclePurchaseRepository,
+    | "create"
+    | "findPending"
+    | "findByReference"
+    | "listByChronicle"
+    | "countByChronicle"
+    | "apply"
+    | "markContinued"
+  >;
+  aiUsageRepository: Pick<AiUsageRepository, "spentHaler">;
+}
+
+interface ChronicleOfUser {
+  chronicleEntryId: string;
+  userId: string;
+}
+
+export class ChronicleAlreadyPaidError extends DomainError {
+  constructor(chronicleEntryId: string) {
+    super(`Chronicle ${chronicleEntryId} is paid`, "CHRONICLE_PAID");
+    this.name = "ChronicleAlreadyPaidError";
+  }
+}
+
+async function viewOf(
+  deps: PurchaseDeps,
+  purchase: ChroniclePurchase,
+  remote: RemotePayment | null,
+  access: ChronicleAccess,
+): Promise<PurchaseView> {
+  // `markContinued` is the atomic step: of all requests that see the
+  // payment, only the one that sets `continuedAt` continues the chat.
+  const continues =
+    purchase.continuedAt === null &&
+    purchaseCounts(purchase) &&
+    (await deps.chroniclePurchaseRepository.markContinued(purchase.id));
+  const paying = purchase.status === "pending" ? remote : null;
+  return {
+    status: purchase.status,
+    amountHaler: purchase.amountHaler,
+    variableSymbol: purchase.variableSymbol,
+    account: paying?.account ?? null,
+    iban: paying?.iban ?? null,
+    qrUrl: paying?.qrUrl ?? null,
+    cardUrl: paying?.cardUrl ?? null,
+    retryAfterSeconds: remote?.retryAfterSeconds ?? null,
+    access: access.state,
+    continue: continues,
+  };
+}
+
+/** Stores what Účtárna says and shows the purchase in the chronicle's new state. */
+async function settle(
+  deps: PurchaseDeps,
+  purchase: ChroniclePurchase,
+  remote: RemotePayment,
+): Promise<PurchaseView> {
+  const synced = await syncPurchase(deps, purchase, remote);
+  const access = await chronicleAccess(deps, synced.chronicleEntryId);
+  return viewOf(deps, synced, remote, access);
+}
+
+async function latestPurchase(
+  deps: PurchaseDeps,
+  chronicleEntryId: string,
+): Promise<ChroniclePurchase | null> {
+  const purchases =
+    await deps.chroniclePurchaseRepository.listByChronicle(chronicleEntryId);
+  return purchases.at(-1) ?? null;
+}
+
+/**
+ * Stores a new purchase. Two requests for the same chronicle at once both
+ * get here with the same reference (Účtárna gives both the same payment
+ * request); the reference is unique, so the second insert fails and the
+ * purchase stored by the first is the one.
+ */
+async function storePurchase(
+  deps: PurchaseDeps,
+  row: NewChroniclePurchase,
+): Promise<ChroniclePurchase> {
+  try {
+    return await deps.chroniclePurchaseRepository.create(row);
+  } catch (error) {
+    const stored = await deps.chroniclePurchaseRepository.findByReference(
+      row.reference,
+    );
+    if (stored) return stored;
+    throw error;
+  }
+}
+
+/**
+ * The payment for a chronicle: the pending one when there is one (with
+ * Účtárna's current payment data), otherwise a new payment request – the
+ * chronicle's price, or the price of another part once a paid part is
+ * spent. A paid chronicle has nothing to buy.
+ */
+export async function purchaseChronicle(
+  deps: PurchaseDeps,
+  input: ChronicleOfUser & { origin: string },
+): Promise<PurchaseView> {
+  const entry = await requireChronicleAccess(
+    deps,
+    input.userId,
+    input.chronicleEntryId,
+  );
+  const access = await chronicleAccess(deps, entry.id);
+  if (access.state === "paid") throw new ChronicleAlreadyPaidError(entry.id);
+
+  const pending = await deps.chroniclePurchaseRepository.findPending(entry.id);
+  if (pending) {
+    const remote = await deps.paymentGateway.get(pending.paymentRequestId);
+    if (!remote) {
+      throw new Error(
+        `Účtárna does not know payment request ${pending.paymentRequestId}.`,
+      );
+    }
+    return settle(deps, pending, remote);
+  }
+
+  const municipality = await deps.municipalityRepository.findById(
+    entry.municipalityId,
+  );
+  if (!municipality) {
+    throw new NotFoundError("Municipality", entry.municipalityId);
+  }
+  // The price the gate asks, so the card and the payment never differ. It
+  // is the extra part's price exactly when a counted purchase exists – the
+  // chronicle is `exhausted` – and then the allowance is the extra part's too.
+  const amountHaler = access.priceHaler;
+  const allowanceHaler =
+    access.state === "exhausted" ? EXTRA_ALLOWANCE_HALER : PAID_ALLOWANCE_HALER;
+  const n =
+    (await deps.chroniclePurchaseRepository.countByChronicle(entry.id)) + 1;
+  const reference = `chronicle-${entry.id}-${n}`;
+  const remote = await deps.paymentGateway.create({
+    reference,
+    amountHaler,
+    description: `Kronika obce ${plainMunicipalityName(municipality.name)} za rok ${entry.year}`,
+    expiresAt: new Date(Date.now() + PAYMENT_DAYS * DAY_MS),
+    returnUrl: `${input.origin}/chronicle/${entry.id}`,
+    metadata: { chronicleEntryId: entry.id, userId: input.userId },
+  });
+  const purchase = await storePurchase(deps, {
+    chronicleEntryId: entry.id,
+    userId: input.userId,
+    reference,
+    paymentRequestId: remote.id,
+    variableSymbol: remote.variableSymbol,
+    amountHaler,
+    paidAmountHaler: null,
+    refundedAmountHaler: 0,
+    allowanceHaler,
+    status: "pending",
+    test: false,
+  });
+  return settle(deps, purchase, remote);
+}
+
+/**
+ * What the page polls: the chronicle's state, the price due, and its
+ * purchase – the pending one, kept in step with Účtárna, or else the latest.
+ * When Účtárna does not answer, the stored purchase is answer enough.
+ */
+export async function purchaseStatus(
+  deps: PurchaseDeps,
+  input: ChronicleOfUser,
+): Promise<{
+  access: AccessState;
+  priceHaler: number | null;
+  purchase: PurchaseView | null;
+}> {
+  const entry = await requireChronicleAccess(
+    deps,
+    input.userId,
+    input.chronicleEntryId,
+  );
+  let purchase = await deps.chroniclePurchaseRepository.findPending(entry.id);
+  let remote: RemotePayment | null = null;
+  if (purchase) {
+    try {
+      const answer = await deps.paymentGateway.get(purchase.paymentRequestId);
+      if (answer) {
+        purchase = await syncPurchase(deps, purchase, answer);
+        remote = answer;
+      } else {
+        console.warn(
+          `[purchase] Účtárna does not know payment request ${purchase.paymentRequestId}`,
+        );
+      }
+    } catch (error) {
+      console.error("[purchase] could not ask Účtárna about a payment", error);
+    }
+  } else {
+    purchase = await latestPurchase(deps, entry.id);
+  }
+  const access = await chronicleAccess(deps, entry.id);
+  return {
+    access: access.state,
+    priceHaler: access.priceHaler,
+    purchase: purchase && (await viewOf(deps, purchase, remote, access)),
+  };
+}
+
+/**
+ * "Ověřit platbu": Účtárna reads the bank now. Without a pending purchase
+ * there is nothing to check and the latest purchase is shown as it is;
+ * null when the chronicle has none.
+ */
+export async function checkPurchase(
+  deps: PurchaseDeps,
+  input: ChronicleOfUser,
+): Promise<PurchaseView | null> {
+  const entry = await requireChronicleAccess(
+    deps,
+    input.userId,
+    input.chronicleEntryId,
+  );
+  const pending = await deps.chroniclePurchaseRepository.findPending(entry.id);
+  if (pending) {
+    const remote = await deps.paymentGateway.check(pending.paymentRequestId);
+    return settle(deps, pending, remote);
+  }
+  const latest = await latestPurchase(deps, entry.id);
+  if (!latest) return null;
+  return viewOf(deps, latest, null, await chronicleAccess(deps, entry.id));
+}

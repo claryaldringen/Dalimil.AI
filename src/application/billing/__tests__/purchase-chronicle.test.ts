@@ -1,0 +1,420 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { DomainError, NotFoundError } from "@/domain/errors";
+import {
+  CHRONICLE_PRICE_HALER,
+  EXTRA_ALLOWANCE_HALER,
+  EXTRA_PART_PRICE_HALER,
+  FREE_ALLOWANCE_HALER,
+  PAID_ALLOWANCE_HALER,
+} from "@/lib/pricing";
+import {
+  checkPurchase,
+  purchaseChronicle,
+  purchaseStatus,
+} from "../purchase-chronicle";
+import { learnOfPayment } from "../sync-purchase";
+import { purchase, purchaseWorld } from "./fake-billing";
+
+type World = ReturnType<typeof purchaseWorld>;
+
+const buy = (world: World, userId = "u1", chronicleEntryId = "e1") =>
+  purchaseChronicle(world, {
+    chronicleEntryId,
+    userId,
+    origin: "https://dalimilai.cz",
+  });
+const status = (world: World, userId = "u1", chronicleEntryId = "e1") =>
+  purchaseStatus(world, { chronicleEntryId, userId });
+const check = (world: World, userId = "u1", chronicleEntryId = "e1") =>
+  checkPurchase(world, { chronicleEntryId, userId });
+
+/** Resolves once `count` callers wait on it: they all got this far. */
+function barrier(count: number) {
+  let release!: () => void;
+  const all = new Promise<void>((resolve) => (release = resolve));
+  let waiting = 0;
+  return () => {
+    waiting += 1;
+    if (waiting === count) release();
+    return all;
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+describe("purchaseChronicle", () => {
+  it("asks Účtárna for the payment of a chronicle", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T10:00:00Z") });
+    const world = purchaseWorld();
+
+    const view = await buy(world);
+
+    expect(world.paymentGateway.create).toHaveBeenCalledWith({
+      reference: "chronicle-e1-1",
+      amountHaler: CHRONICLE_PRICE_HALER,
+      description: "Kronika obce Kaliště za rok 2024",
+      expiresAt: new Date("2027-01-06T10:00:00Z"),
+      returnUrl: "https://dalimilai.cz/chronicle/e1",
+      metadata: { chronicleEntryId: "e1", userId: "u1" },
+    });
+    expect(world.chroniclePurchaseRepository.rows).toEqual([
+      expect.objectContaining({
+        chronicleEntryId: "e1",
+        userId: "u1",
+        reference: "chronicle-e1-1",
+        paymentRequestId: "pr1",
+        variableSymbol: "1100000001",
+        amountHaler: CHRONICLE_PRICE_HALER,
+        allowanceHaler: PAID_ALLOWANCE_HALER,
+        status: "pending",
+        test: false,
+      }),
+    ]);
+    expect(view).toEqual({
+      status: "pending",
+      amountHaler: CHRONICLE_PRICE_HALER,
+      variableSymbol: "1100000001",
+      account: "2000000000/2010",
+      iban: "CZ6520100000002000000000",
+      qrUrl: "https://uctarna.test/api/v1/payment-requests/pr1/qr.png",
+      cardUrl: "https://uctarna.test/platba/pr1/karta",
+      retryAfterSeconds: null,
+      access: "free",
+      continue: false,
+    });
+  });
+
+  it("gives the pending purchase again, with Účtárna's current payment data", async () => {
+    const world = purchaseWorld();
+    const first = await buy(world);
+    world.paymentGateway.requests[0].cardUrl = null;
+
+    const again = await buy(world);
+
+    expect(world.paymentGateway.create).toHaveBeenCalledTimes(1);
+    expect(world.paymentGateway.get).toHaveBeenCalledWith("pr1");
+    expect(world.chroniclePurchaseRepository.rows).toHaveLength(1);
+    expect(again).toEqual({ ...first, cardUrl: null });
+  });
+
+  it("makes one purchase of two simultaneous requests", async () => {
+    const world = purchaseWorld();
+    // Účtárna answers neither request before both asked it, so both have
+    // looked for a pending purchase and found none.
+    const bothAsked = barrier(2);
+    const create = world.paymentGateway.create.getMockImplementation()!;
+    world.paymentGateway.create.mockImplementation(async (input) => {
+      await bothAsked();
+      return create(input);
+    });
+
+    const [a, b] = await Promise.all([buy(world), buy(world)]);
+
+    expect(world.paymentGateway.create).toHaveBeenCalledTimes(2);
+    expect(
+      world.paymentGateway.create.mock.calls.map(([input]) => input.reference),
+    ).toEqual(["chronicle-e1-1", "chronicle-e1-1"]);
+    // Both tried to store it; the unique reference let one in.
+    expect(world.chroniclePurchaseRepository.create).toHaveBeenCalledTimes(2);
+    expect(world.chroniclePurchaseRepository.rows).toHaveLength(1);
+    expect(a).toEqual(b);
+    expect(a.variableSymbol).toBe("1100000001");
+  });
+
+  it("asks the price of another part once the paid part is spent", async () => {
+    const world = purchaseWorld({
+      purchases: [purchase({ continuedAt: new Date() })],
+      spentHaler: FREE_ALLOWANCE_HALER + PAID_ALLOWANCE_HALER,
+    });
+
+    const view = await buy(world);
+
+    expect(world.paymentGateway.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference: "chronicle-e1-2",
+        amountHaler: EXTRA_PART_PRICE_HALER,
+      }),
+    );
+    expect(world.chroniclePurchaseRepository.rows[1]).toMatchObject({
+      reference: "chronicle-e1-2",
+      amountHaler: EXTRA_PART_PRICE_HALER,
+      allowanceHaler: EXTRA_ALLOWANCE_HALER,
+      status: "pending",
+    });
+    expect(view).toMatchObject({
+      amountHaler: EXTRA_PART_PRICE_HALER,
+      access: "exhausted",
+    });
+  });
+
+  it("asks the full price again after a payment that never came", async () => {
+    const world = purchaseWorld({
+      purchases: [purchase({ status: "expired", paidAmountHaler: null })],
+    });
+    await buy(world);
+    expect(world.paymentGateway.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference: "chronicle-e1-2",
+        amountHaler: CHRONICLE_PRICE_HALER,
+      }),
+    );
+  });
+
+  it("asks the full price after a test payment in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const world = purchaseWorld({ purchases: [purchase({ test: true })] });
+    await buy(world);
+    expect(world.paymentGateway.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amountHaler: CHRONICLE_PRICE_HALER }),
+    );
+  });
+
+  it("sells nothing for a chronicle that is paid", async () => {
+    const world = purchaseWorld({ purchases: [purchase()] });
+    const refused = buy(world);
+    await expect(refused).rejects.toBeInstanceOf(DomainError);
+    await expect(refused).rejects.not.toBeInstanceOf(NotFoundError);
+    expect(world.paymentGateway.create).not.toHaveBeenCalled();
+    expect(world.chroniclePurchaseRepository.rows).toHaveLength(1);
+  });
+
+  it("sells nothing to someone outside the municipality", async () => {
+    const world = purchaseWorld();
+    await expect(buy(world, "u2")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(buy(world, "u1", "e2")).rejects.toBeInstanceOf(NotFoundError);
+    expect(world.paymentGateway.create).not.toHaveBeenCalled();
+  });
+
+  it("learns of a payment while giving the pending purchase", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.pay("pr1");
+
+    const view = await buy(world);
+
+    expect(view).toMatchObject({
+      status: "paid",
+      access: "paid",
+      continue: true,
+      // Nothing more to pay.
+      account: null,
+      qrUrl: null,
+      cardUrl: null,
+    });
+  });
+
+  it("fails when Účtárna does not answer", async () => {
+    const world = purchaseWorld();
+    world.paymentGateway.create.mockRejectedValueOnce(
+      new Error("Účtárna answered 502."),
+    );
+    await expect(buy(world)).rejects.toThrow("502");
+    expect(world.chroniclePurchaseRepository.rows).toHaveLength(0);
+  });
+});
+
+describe("purchaseStatus", () => {
+  it("says the price while nothing was bought", async () => {
+    const world = purchaseWorld();
+    expect(await status(world)).toEqual({
+      access: "free",
+      priceHaler: CHRONICLE_PRICE_HALER,
+      purchase: null,
+    });
+    expect(world.paymentGateway.get).not.toHaveBeenCalled();
+  });
+
+  it("asks Účtárna about the pending purchase and says once that the money arrived", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.pay("pr1");
+
+    const first = await status(world);
+    expect(world.paymentGateway.get).toHaveBeenCalledWith("pr1");
+    expect(first).toMatchObject({
+      access: "paid",
+      priceHaler: null,
+      purchase: { status: "paid", access: "paid", continue: true },
+    });
+
+    // The next poll (or another tab) sees the payment, but does not continue again.
+    const second = await status(world);
+    expect(second.purchase).toMatchObject({ status: "paid", continue: false });
+  });
+
+  it("answers with the stored purchase when Účtárna does not answer", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.get.mockRejectedValueOnce(
+      new Error("Účtárna answered 502."),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const answer = await status(world);
+
+    expect(answer).toEqual({
+      access: "free",
+      priceHaler: CHRONICLE_PRICE_HALER,
+      purchase: {
+        status: "pending",
+        amountHaler: CHRONICLE_PRICE_HALER,
+        variableSymbol: "1100000001",
+        account: null,
+        iban: null,
+        qrUrl: null,
+        cardUrl: null,
+        retryAfterSeconds: null,
+        access: "free",
+        continue: false,
+      },
+    });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("shows the latest purchase when none is pending", async () => {
+    const world = purchaseWorld({
+      purchases: [
+        purchase({ id: "p1", continuedAt: new Date() }),
+        purchase({
+          id: "p2",
+          reference: "chronicle-e1-2",
+          status: "expired",
+          amountHaler: EXTRA_PART_PRICE_HALER,
+          paidAmountHaler: null,
+          paidAt: null,
+        }),
+      ],
+      spentHaler: FREE_ALLOWANCE_HALER + PAID_ALLOWANCE_HALER,
+    });
+    expect(await status(world)).toMatchObject({
+      access: "exhausted",
+      priceHaler: EXTRA_PART_PRICE_HALER,
+      purchase: { status: "expired", continue: false, account: null },
+    });
+    expect(world.paymentGateway.get).not.toHaveBeenCalled();
+  });
+
+  it("does not continue a chronicle on a test payment in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.pay("pr1", { test: true });
+
+    expect(await status(world)).toMatchObject({
+      access: "free",
+      priceHaler: CHRONICLE_PRICE_HALER,
+      purchase: { status: "paid", continue: false },
+    });
+  });
+
+  it("tells nothing to someone outside the municipality", async () => {
+    const world = purchaseWorld();
+    await expect(status(world, "u2")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(status(world, "u1", "e2")).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+});
+
+describe("checkPurchase", () => {
+  it("has Účtárna read the bank now and says when it may be asked again", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+
+    const view = await check(world);
+
+    expect(world.paymentGateway.check).toHaveBeenCalledWith("pr1");
+    expect(view).toMatchObject({
+      status: "pending",
+      retryAfterSeconds: 31,
+      account: "2000000000/2010",
+      continue: false,
+    });
+  });
+
+  it("learns of the payment it finds", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.pay("pr1");
+    expect(await check(world)).toMatchObject({
+      status: "paid",
+      access: "paid",
+      continue: true,
+    });
+  });
+
+  it("gives the latest purchase without asking Účtárna when none is pending", async () => {
+    const world = purchaseWorld();
+    expect(await check(world)).toBeNull();
+
+    await buy(world);
+    world.paymentGateway.pay("pr1");
+    // The webhook stored the payment; the page has not learnt of it yet.
+    await learnOfPayment(world, {
+      reference: "chronicle-e1-1",
+      paymentRequestId: "pr1",
+    });
+
+    expect(await check(world)).toMatchObject({
+      status: "paid",
+      continue: true,
+    });
+    expect(world.paymentGateway.check).not.toHaveBeenCalled();
+  });
+
+  it("checks nothing for someone outside the municipality", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    await expect(check(world, "u2")).rejects.toBeInstanceOf(NotFoundError);
+    expect(world.paymentGateway.check).not.toHaveBeenCalled();
+  });
+});
+
+describe("continuing after a payment", () => {
+  it("continues exactly once, whichever request learns of the payment first", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.pay("pr1");
+    // The webhook stores the payment but does not continue the chat.
+    await learnOfPayment(world, {
+      reference: "chronicle-e1-1",
+      paymentRequestId: "pr1",
+    });
+    expect(world.chroniclePurchaseRepository.rows[0].continuedAt).toBeNull();
+
+    const views = await Promise.all([
+      status(world),
+      status(world),
+      check(world),
+      check(world),
+    ]);
+    const continues = [
+      views[0].purchase!.continue,
+      views[1].purchase!.continue,
+      views[2]!.continue,
+      views[3]!.continue,
+    ];
+    expect(continues.filter(Boolean)).toHaveLength(1);
+    expect(world.chroniclePurchaseRepository.markContinued).toHaveBeenCalled();
+  });
+
+  it("continues on a pending purchase found paid by simultaneous requests only once", async () => {
+    const world = purchaseWorld();
+    await buy(world);
+    world.paymentGateway.pay("pr1");
+
+    const [a, b, c] = await Promise.all([
+      status(world),
+      check(world),
+      status(world),
+    ]);
+    expect(
+      [a.purchase!.continue, b!.continue, c.purchase!.continue].filter(Boolean),
+    ).toHaveLength(1);
+    expect(world.chroniclePurchaseRepository.rows[0].status).toBe("paid");
+  });
+});
