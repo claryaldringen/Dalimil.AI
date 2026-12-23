@@ -273,15 +273,10 @@ describe("ChronicleWorkspace with payments", () => {
   });
 
   it("goes on once after a payment that arrived while the page was away", async () => {
+    // The server says so until it takes the payment-received trigger.
     purchaseAnswers = [
       () =>
         Response.json({ access: "paid", priceHaler: null, purchase: paidView }),
-      () =>
-        Response.json({
-          access: "paid",
-          priceHaler: null,
-          purchase: { ...paidView, continue: false },
-        }),
     ];
     chatPostAnswers = [() => answer("Děkuji. Píšu kroniku.")];
     renderWorkspace([question, refusedWriting]);
@@ -292,6 +287,39 @@ describe("ChronicleWorkspace with payments", () => {
     expect(screen.queryByText(UNPAID)).toBeNull();
 
     await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS * 5));
+    expect(triggerPosts("payment-received")).toHaveLength(1);
+  });
+
+  it("goes on after a reload when the chat had not gone on yet", async () => {
+    const openChoice: ChronicleUIMessage = {
+      id: "a2",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-offerChoices",
+          toolCallId: "c1",
+          state: "input-available",
+          input: {
+            question: "Kterou kapitolu?",
+            options: [{ id: "uvod", label: "Úvod" }],
+          },
+        } as unknown as ChronicleUIMessage["parts"][number],
+      ],
+    };
+    purchaseAnswers = [
+      () =>
+        Response.json({ access: "paid", priceHaler: null, purchase: paidView }),
+    ];
+    // The page learns of the payment while a question waits, and is reloaded.
+    const first = renderWorkspace([question, openChoice]);
+    await act(() => vi.advanceTimersByTimeAsync(TURN_POLL_MS));
+    expect(triggerPosts("payment-received")).toHaveLength(0);
+    first.unmount();
+
+    // The server still says to go on: the reloaded page does.
+    chatPostAnswers = [() => answer("Děkuji. Píšu kroniku.")];
+    renderWorkspace([question, refusedWriting]);
+    expect(await screen.findByText("Děkuji. Píšu kroniku.")).toBeTruthy();
     expect(triggerPosts("payment-received")).toHaveLength(1);
   });
 

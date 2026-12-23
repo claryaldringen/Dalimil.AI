@@ -120,13 +120,10 @@ describe("toModelMessages", () => {
     expect(text).toContain("getSources");
   });
 
-  it("tells Dalimil to go on with what the user asked for once they have paid", async () => {
+  it("tells Dalimil to write what waited for the payment, or else ask what next", async () => {
+    // A message refused before the payment was never stored: the trigger
+    // may be all Dalimil sees of it.
     const messages = [
-      {
-        id: "u",
-        role: "user",
-        parts: [{ type: "text", text: "Napiš kroniku." }],
-      },
       {
         id: "p",
         role: "user",
@@ -139,11 +136,15 @@ describe("toModelMessages", () => {
         describeUploads,
       }),
     );
-    expect(text).toContain("The user has paid");
-    expect(text).toContain("what they asked for before the payment");
-    expect(text).toContain("call writeChronicle now");
+    expect(text).toContain("The user has just paid");
+    expect(text).toContain(
+      "If the conversation shows they asked for the chronicle or a chapter to be written and it was not written because of the payment",
+    );
+    expect(text).toContain("writeChronicle or writeSection");
+    expect(text).toContain("ask what they want to do next");
     expect(text).toContain("one short sentence");
-    expect(text).toContain("do not mention the payment further");
+    expect(text).toContain("Say nothing more about the payment");
+    expect(text).not.toMatch(/token|limit|budget/i);
   });
 
   it("lists the files of an uploads-processed trigger", async () => {

@@ -18,6 +18,8 @@ import {
   chronicleAccess,
   paymentRequired,
 } from "@/application/billing/chronicle-access";
+import { markPaymentContinued } from "@/application/billing/purchase-chronicle";
+import { hasTrigger } from "@/lib/chat-parts";
 import {
   PAYMENT_REQUIRED_CODE,
   paymentRequiredText,
@@ -111,6 +113,15 @@ export async function POST(
             console.error("[chronicle chat] background work failed", e),
           ),
         ),
+      // The chat goes on after the payment: the purchase stops saying so,
+      // once the trigger is taken (not when a page merely read it). Nothing
+      // left to mark, or marking failing, does not stop the turn.
+      onAccepted: async (message) => {
+        if (!hasTrigger([message], "payment-received")) return;
+        await markPaymentContinued(getContainer(), id).catch((e) =>
+          console.error("[chronicle chat] could not mark the payment", e),
+        );
+      },
     });
     keepAlive(turn.done);
     return createUIMessageStreamResponse({ stream: turn.stream });

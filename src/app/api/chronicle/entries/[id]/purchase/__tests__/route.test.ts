@@ -145,13 +145,14 @@ describe("POST /api/chronicle/entries/[id]/purchase/check", () => {
 });
 
 describe("GET /api/chronicle/entries/[id]/purchase/qr", () => {
+  /** The QR address as the page has it: the purchase named by its variable symbol. */
+  const qrFor = (id: string, query = "?vs=1100000001") =>
+    QR(new Request(`${url(id, "purchase/qr")}${query}`), context(id));
+
   it("serves the QR of the pending purchase, asked for by its stored request", async () => {
     await routes["POST purchase"]("e1");
-    const res = await QR(
-      // Whatever the page asks for, the chronicle's own purchase is served.
-      new Request(`${url("e1", "purchase/qr")}?id=pr9`),
-      context("e1"),
-    );
+    // Whatever else the page asks for, the chronicle's own purchase is served.
+    const res = await qrFor("e1", "?vs=1100000001&id=pr9");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
@@ -159,17 +160,26 @@ describe("GET /api/chronicle/entries/[id]/purchase/qr", () => {
     expect(world.paymentGateway.qr).toHaveBeenCalledWith("pr1");
   });
 
+  it("answers 404 for an address of another purchase or of none", async () => {
+    await routes["POST purchase"]("e1");
+    // An earlier purchase's address (the browser may still have it) or none.
+    for (const query of ["?vs=1100000009", ""]) {
+      expect((await qrFor("e1", query)).status).toBe(404);
+    }
+    expect(world.paymentGateway.qr).not.toHaveBeenCalled();
+  });
+
   it("answers 404 when nothing is being paid", async () => {
-    expect((await routes["GET purchase/qr"]("e1")).status).toBe(404);
+    expect((await qrFor("e1")).status).toBe(404);
     world = purchaseWorld({ purchases: [purchase()] });
-    expect((await routes["GET purchase/qr"]("e1")).status).toBe(404);
+    expect((await qrFor("e1", "?vs=1000001")).status).toBe(404);
     expect(world.paymentGateway.qr).not.toHaveBeenCalled();
   });
 
   it("answers 404 when Účtárna has no QR for it", async () => {
     await routes["POST purchase"]("e1");
     world.paymentGateway.qr.mockResolvedValueOnce(null);
-    expect((await routes["GET purchase/qr"]("e1")).status).toBe(404);
+    expect((await qrFor("e1")).status).toBe(404);
   });
 
   it("does not ask Účtárna for another municipality's chronicle", async () => {
@@ -182,7 +192,7 @@ describe("GET /api/chronicle/entries/[id]/purchase/qr", () => {
         }),
       ],
     });
-    expect((await routes["GET purchase/qr"]("e2")).status).toBe(404);
+    expect((await qrFor("e2", "?vs=1000001")).status).toBe(404);
     expect(world.paymentGateway.qr).not.toHaveBeenCalled();
   });
 
@@ -192,7 +202,7 @@ describe("GET /api/chronicle/entries/[id]/purchase/qr", () => {
       new Error("Účtárna answered 502."),
     );
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect((await routes["GET purchase/qr"]("e1")).status).toBe(503);
+    expect((await qrFor("e1")).status).toBe(503);
     error.mockRestore();
   });
 });

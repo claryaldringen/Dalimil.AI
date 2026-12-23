@@ -11,10 +11,11 @@ import { purchaseQr } from "@/application/billing/purchase-chronicle";
  * The QR image of the chronicle's pending purchase, for the payment card.
  * Asked of Účtárna with the app's key by the purchase's stored payment
  * request – the browser never talks to Účtárna, and nothing the page sends
- * names the request.
+ * names the request. `vs` (the purchase's variable symbol) gives each
+ * purchase its own address; another purchase's is 404.
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
@@ -26,6 +27,7 @@ export async function GET(
     const qr = await purchaseQr(container, {
       chronicleEntryId: id,
       userId: user.userId,
+      variableSymbol: new URL(request.url).searchParams.get("vs"),
     });
     if (!qr) {
       return NextResponse.json({ error: "QR kód nenalezen" }, { status: 404 });

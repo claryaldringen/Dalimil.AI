@@ -358,6 +358,69 @@ describe("runChronicleChat", () => {
     await vi.waitFor(() => expect(isChronicleTurnRunning("e1")).toBe(false));
   });
 
+  it("tells the caller the message was taken, before Dalimil answers", async () => {
+    const { container, getStored } = fakeContainer();
+    const message: ChronicleUIMessage = {
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "Doplň do úvodu výročí." }],
+    };
+    const seen: { stored: string[]; modelCalls: number }[] = [];
+    const onAccepted = vi.fn(async () => {
+      seen.push({
+        stored: getStored().map((r) => r.id),
+        modelCalls: streamCall,
+      });
+    });
+
+    const { stream } = await runChronicleChat(container, {
+      entryId: "e1",
+      userId: "user-1",
+      message,
+      onAccepted,
+    });
+    // The turn always ends here, so that a failure does not hold the next tests.
+    let drained = false;
+    const drain = async () => {
+      drained = true;
+      const reader = stream.getReader();
+      while (!(await reader.read()).done) {
+        // drain
+      }
+      await vi.waitFor(() => expect(isChronicleTurnRunning("e1")).toBe(false));
+    };
+    try {
+      expect(onAccepted).toHaveBeenCalledWith(message);
+      expect(seen).toEqual([{ stored: ["u1"], modelCalls: 0 }]);
+
+      // A message the chat does not take (a second turn meanwhile, a
+      // greeting in a conversation already going on) is not reported.
+      await expect(
+        runChronicleChat(container, {
+          entryId: "e1",
+          userId: "user-1",
+          message: { ...message, id: "u2" },
+          onAccepted,
+        }),
+      ).rejects.toBeInstanceOf(TurnInProgressError);
+    } finally {
+      if (!drained) await drain();
+    }
+    await expect(
+      runChronicleChat(container, {
+        entryId: "e1",
+        userId: "user-1",
+        message: {
+          id: "k1",
+          role: "user",
+          parts: [{ type: "data-trigger", data: { kind: "kickoff" } }],
+        },
+        onAccepted,
+      }),
+    ).rejects.toThrow();
+    expect(onAccepted).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps messages appended by others during a turn", async () => {
     const { container, getStored, append } = fakeContainer();
     duringStream = () =>

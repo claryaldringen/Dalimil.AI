@@ -9,6 +9,7 @@ import {
 } from "@/lib/pricing";
 import {
   checkPurchase,
+  markPaymentContinued,
   purchaseChronicle,
   purchaseStatus,
 } from "../purchase-chronicle";
@@ -80,7 +81,7 @@ describe("purchaseChronicle", () => {
       account: "2000000000/2010",
       iban: "CZ6520100000002000000000",
       // Through the app: the browser never talks to Účtárna.
-      qrUrl: "/api/chronicle/entries/e1/purchase/qr",
+      qrUrl: "/api/chronicle/entries/e1/purchase/qr?vs=1100000001",
       cardUrl: "https://uctarna.test/platba/pr1/karta",
       retryAfterSeconds: null,
       access: "free",
@@ -259,11 +260,24 @@ describe("purchaseChronicle", () => {
   it("shows the QR through the app while the purchase waits, and none after", async () => {
     const world = purchaseWorld();
     const pending = await buy(world);
-    expect(pending.qrUrl).toBe("/api/chronicle/entries/e1/purchase/qr");
+    expect(pending.qrUrl).toBe(
+      "/api/chronicle/entries/e1/purchase/qr?vs=1100000001",
+    );
     expect(JSON.stringify(pending)).not.toContain("uctarna.test/api");
 
     world.paymentGateway.pay("pr1");
     expect((await status(world)).purchase?.qrUrl).toBeNull();
+
+    // The paid part spent: the next part's purchase has a QR address of its
+    // own, so the page never shows the first purchase's QR for it.
+    world.aiUsageRepository.spentHaler.mockResolvedValue(
+      FREE_ALLOWANCE_HALER + PAID_ALLOWANCE_HALER,
+    );
+    const next = await buy(world);
+    expect(next.variableSymbol).toBe("1100000002");
+    expect(next.qrUrl).toBe(
+      "/api/chronicle/entries/e1/purchase/qr?vs=1100000002",
+    );
   });
 
   it("fails when Účtárna does not answer", async () => {
@@ -287,7 +301,7 @@ describe("purchaseStatus", () => {
     expect(world.paymentGateway.get).not.toHaveBeenCalled();
   });
 
-  it("asks Účtárna about the pending purchase and says once that the money arrived", async () => {
+  it("asks Účtárna about the pending purchase and says the money arrived until the chat went on", async () => {
     const world = purchaseWorld();
     await buy(world);
     world.paymentGateway.pay("pr1");
@@ -300,9 +314,13 @@ describe("purchaseStatus", () => {
       purchase: { status: "paid", access: "paid", continue: true },
     });
 
-    // The next poll (or another tab) sees the payment, but does not continue again.
+    // Reading does not spend it: the next poll or a reloaded page still
+    // goes on, until a payment-received turn is taken.
     const second = await status(world);
-    expect(second.purchase).toMatchObject({ status: "paid", continue: false });
+    expect(second.purchase).toMatchObject({ status: "paid", continue: true });
+    expect(
+      world.chroniclePurchaseRepository.markContinued,
+    ).not.toHaveBeenCalled();
   });
 
   it("answers with the stored purchase when Účtárna does not answer", async () => {
@@ -325,7 +343,7 @@ describe("purchaseStatus", () => {
         account: null,
         iban: null,
         // The app asks Účtárna for the QR itself, when the page loads it.
-        qrUrl: "/api/chronicle/entries/e1/purchase/qr",
+        qrUrl: "/api/chronicle/entries/e1/purchase/qr?vs=1100000001",
         cardUrl: null,
         retryAfterSeconds: null,
         access: "free",
@@ -436,7 +454,7 @@ describe("checkPurchase", () => {
 });
 
 describe("continuing after a payment", () => {
-  it("continues exactly once, whichever request learns of the payment first", async () => {
+  it("says to go on in every answer until the chat went on after the payment", async () => {
     const world = purchaseWorld();
     await buy(world);
     world.paymentGateway.pay("pr1");
@@ -445,25 +463,36 @@ describe("continuing after a payment", () => {
       reference: "chronicle-e1-1",
       paymentRequestId: "pr1",
     });
-    expect(world.chroniclePurchaseRepository.rows[0].continuedAt).toBeNull();
 
+    // Polls, checks, another tab, a reloaded page: all may go on.
     const views = await Promise.all([
       status(world),
       status(world),
       check(world),
       check(world),
     ]);
-    const continues = [
-      views[0].purchase!.continue,
-      views[1].purchase!.continue,
-      views[2]!.continue,
-      views[3]!.continue,
-    ];
-    expect(continues.filter(Boolean)).toHaveLength(1);
-    expect(world.chroniclePurchaseRepository.markContinued).toHaveBeenCalled();
+    expect(
+      [
+        views[0].purchase!.continue,
+        views[1].purchase!.continue,
+        views[2]!.continue,
+        views[3]!.continue,
+      ].every(Boolean),
+    ).toBe(true);
+    expect(world.chroniclePurchaseRepository.rows[0].continuedAt).toBeNull();
+
+    // The chat took a payment-received trigger: no answer goes on any more.
+    expect(await markPaymentContinued(world, "e1")).toBe(1);
+    expect(
+      world.chroniclePurchaseRepository.rows[0].continuedAt,
+    ).not.toBeNull();
+    expect((await status(world)).purchase!.continue).toBe(false);
+    expect((await check(world))!.continue).toBe(false);
+    // Nothing left to mark: the trigger's turn simply runs.
+    expect(await markPaymentContinued(world, "e1")).toBe(0);
   });
 
-  it("continues on a pending purchase found paid by simultaneous requests only once", async () => {
+  it("goes on after a pending purchase found paid, until the chat went on", async () => {
     const world = purchaseWorld();
     await buy(world);
     world.paymentGateway.pay("pr1");
@@ -473,9 +502,24 @@ describe("continuing after a payment", () => {
       check(world),
       status(world),
     ]);
-    expect(
-      [a.purchase!.continue, b!.continue, c.purchase!.continue].filter(Boolean),
-    ).toHaveLength(1);
+    expect([a.purchase!.continue, b!.continue, c.purchase!.continue]).toEqual([
+      true,
+      true,
+      true,
+    ]);
     expect(world.chroniclePurchaseRepository.rows[0].status).toBe("paid");
+  });
+
+  it("marks only payments that count", async () => {
+    const world = purchaseWorld({
+      purchases: [
+        purchase({ id: "p1", status: "pending", paidAt: null }),
+        purchase({ id: "p2", reference: "chronicle-e1-2", status: "refunded" }),
+      ],
+    });
+    expect(await markPaymentContinued(world, "e1")).toBe(0);
+    expect(
+      world.chroniclePurchaseRepository.rows.map((r) => r.continuedAt),
+    ).toEqual([null, null]);
   });
 });

@@ -35,9 +35,9 @@ export interface PurchaseView {
   account: string | null;
   iban: string | null;
   /**
-   * The QR image while the purchase waits: this app's address
-   * (`purchaseQrPath`), which asks Účtárna with the key – the browser never
-   * talks to Účtárna.
+   * The QR image while the purchase waits: this app's address of this
+   * purchase (`purchaseQrPath`), which asks Účtárna with the key – the
+   * browser never talks to Účtárna.
    */
   qrUrl: string | null;
   cardUrl: string | null;
@@ -45,15 +45,24 @@ export interface PurchaseView {
   retryAfterSeconds: number | null;
   access: AccessState;
   /**
-   * The money arrived and the chat should go on with what the user asked.
-   * True for one answer only per paid purchase, whichever request learns it.
+   * The money arrived and the chat has not gone on after it yet: true in
+   * every answer until the chat takes a `payment-received` trigger
+   * (`markPaymentContinued`), so a page reloaded or closed before sending
+   * it goes on when the chronicle is opened again.
    */
   continue: boolean;
 }
 
-/** Where the page loads the QR of a chronicle's pending purchase. */
-export function purchaseQrPath(chronicleEntryId: string): string {
-  return `/api/chronicle/entries/${encodeURIComponent(chronicleEntryId)}/purchase/qr`;
+/**
+ * Where the page loads the QR of a chronicle's pending purchase. Each
+ * purchase has its own address (its variable symbol), so the browser never
+ * shows an earlier purchase's cached QR for a later one.
+ */
+export function purchaseQrPath(
+  chronicleEntryId: string,
+  variableSymbol: string,
+): string {
+  return `/api/chronicle/entries/${encodeURIComponent(chronicleEntryId)}/purchase/qr?vs=${encodeURIComponent(variableSymbol)}`;
 }
 
 export interface PurchaseDeps {
@@ -66,12 +75,7 @@ export interface PurchaseDeps {
   municipalityRepository: Pick<MunicipalityRepository, "findById">;
   chroniclePurchaseRepository: Pick<
     ChroniclePurchaseRepository,
-    | "create"
-    | "findPending"
-    | "findByReference"
-    | "listByChronicle"
-    | "apply"
-    | "markContinued"
+    "create" | "findPending" | "findByReference" | "listByChronicle" | "apply"
   >;
   aiUsageRepository: Pick<AiUsageRepository, "spentHaler">;
 }
@@ -88,18 +92,11 @@ export class ChronicleAlreadyPaidError extends DomainError {
   }
 }
 
-async function viewOf(
-  deps: PurchaseDeps,
+function viewOf(
   purchase: ChroniclePurchase,
   remote: RemotePayment | null,
   access: ChronicleAccess,
-): Promise<PurchaseView> {
-  // `markContinued` is the atomic step: of all requests that see the
-  // payment, only the one that sets `continuedAt` continues the chat.
-  const continues =
-    purchase.continuedAt === null &&
-    purchaseCounts(purchase) &&
-    (await deps.chroniclePurchaseRepository.markContinued(purchase.id));
+): PurchaseView {
   const pending = purchase.status === "pending";
   const paying = pending ? remote : null;
   return {
@@ -108,11 +105,14 @@ async function viewOf(
     variableSymbol: purchase.variableSymbol,
     account: paying?.account ?? null,
     iban: paying?.iban ?? null,
-    qrUrl: pending ? purchaseQrPath(purchase.chronicleEntryId) : null,
+    qrUrl: pending
+      ? purchaseQrPath(purchase.chronicleEntryId, purchase.variableSymbol)
+      : null,
     cardUrl: paying?.cardUrl ?? null,
     retryAfterSeconds: remote?.retryAfterSeconds ?? null,
     access: access.state,
-    continue: continues,
+    // Reading does not spend it: only the chat taking the trigger does.
+    continue: purchase.continuedAt === null && purchaseCounts(purchase),
   };
 }
 
@@ -124,7 +124,7 @@ async function settle(
 ): Promise<PurchaseView> {
   const synced = await syncPurchase(deps, purchase, remote);
   const access = await chronicleAccess(deps, synced.chronicleEntryId);
-  return viewOf(deps, synced, remote, access);
+  return viewOf(synced, remote, access);
 }
 
 async function latestPurchase(
@@ -270,7 +270,7 @@ export async function purchaseStatus(
   return {
     access: access.state,
     priceHaler: access.priceHaler,
-    purchase: purchase && (await viewOf(deps, purchase, remote, access)),
+    purchase: purchase && viewOf(purchase, remote, access),
   };
 }
 
@@ -295,17 +295,18 @@ export async function checkPurchase(
   }
   const latest = await latestPurchase(deps, entry.id);
   if (!latest) return null;
-  return viewOf(deps, latest, null, await chronicleAccess(deps, entry.id));
+  return viewOf(latest, null, await chronicleAccess(deps, entry.id));
 }
 
 /**
  * The QR image of the chronicle's pending purchase, fetched from Účtárna by
- * the purchase's stored payment request; null when nothing is being paid or
- * Účtárna has no QR for it.
+ * the purchase's stored payment request. Null when nothing is being paid,
+ * when `variableSymbol` (from the QR's address) names another purchase than
+ * the pending one, or when Účtárna has no QR for it.
  */
 export async function purchaseQr(
   deps: PurchaseDeps,
-  input: ChronicleOfUser,
+  input: ChronicleOfUser & { variableSymbol: string | null },
 ): Promise<{ body: ArrayBuffer; contentType: string } | null> {
   const entry = await requireChronicleAccess(
     deps,
@@ -313,6 +314,33 @@ export async function purchaseQr(
     input.chronicleEntryId,
   );
   const pending = await deps.chroniclePurchaseRepository.findPending(entry.id);
-  if (!pending) return null;
+  if (!pending || pending.variableSymbol !== input.variableSymbol) return null;
   return deps.paymentGateway.qr(pending.paymentRequestId);
+}
+
+/**
+ * The chat took a `payment-received` trigger: it goes on after the
+ * chronicle's payments, so their views stop saying `continue`. Marks every
+ * purchase that counts and was not gone on after yet; how many it marked
+ * (none is fine – the turn simply runs).
+ */
+export async function markPaymentContinued(
+  deps: {
+    chroniclePurchaseRepository: Pick<
+      ChroniclePurchaseRepository,
+      "listByChronicle" | "markContinued"
+    >;
+  },
+  chronicleEntryId: string,
+): Promise<number> {
+  const purchases =
+    await deps.chroniclePurchaseRepository.listByChronicle(chronicleEntryId);
+  let marked = 0;
+  for (const purchase of purchases) {
+    if (purchase.continuedAt !== null || !purchaseCounts(purchase)) continue;
+    if (await deps.chroniclePurchaseRepository.markContinued(purchase.id)) {
+      marked += 1;
+    }
+  }
+  return marked;
 }

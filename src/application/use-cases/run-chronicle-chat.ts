@@ -52,6 +52,12 @@ export interface RunChronicleChatInput {
   message: ChronicleUIMessage;
   /** Runs background work (the website crawl); by default detached. */
   scheduleBackground?: (task: () => Promise<void>) => void;
+  /**
+   * The turn took the message and stored it; runs before Dalimil answers
+   * (the chat route marks a payment the chat goes on after). Not called for
+   * a message the chat refuses.
+   */
+  onAccepted?: (message: ChronicleUIMessage) => Promise<void>;
 }
 
 /** Stored conversation of a chronicle, in order. */
@@ -174,6 +180,7 @@ async function startChronicleTurn(
     toStored(messages),
     { removeIds: missingIds(history, messages) },
   );
+  await input.onAccepted?.(input.message);
 
   const styleReference = municipality.chronicleStyleText ?? undefined;
   const system = buildChronicleChatSystemPrompt({

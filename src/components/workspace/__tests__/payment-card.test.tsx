@@ -36,7 +36,7 @@ const pending: PurchaseView = {
   account: "2803462929/2010",
   iban: "CZ6520100000002803462929",
   // The app serves the QR; the browser never talks to the payment service.
-  qrUrl: "/api/chronicle/entries/e1/purchase/qr",
+  qrUrl: "/api/chronicle/entries/e1/purchase/qr?vs=2100000007",
   cardUrl: null,
   retryAfterSeconds: null,
   access: "free",
@@ -278,6 +278,25 @@ describe("PaymentCard", () => {
     await act(() => vi.advanceTimersByTimeAsync(PURCHASE_POLL_MS * 3));
     expect(requests("GET", "/api/chronicle/entries/e1/purchase")).toHaveLength(
       asked,
+    );
+  });
+
+  it("shows a later purchase's own QR, also after an earlier one failed to load", async () => {
+    renderCard();
+    await settle();
+    await clickPay();
+    fireEvent.error(screen.getByRole("img", { name: /QR/ }));
+    expect(screen.queryByRole("img", { name: /QR/ })).toBeNull();
+
+    const later: PurchaseView = {
+      ...pending,
+      variableSymbol: "2100000008",
+      qrUrl: "/api/chronicle/entries/e1/purchase/qr?vs=2100000008",
+    };
+    gets = [status({ access: "exhausted", priceHaler: 9900, purchase: later })];
+    await act(() => vi.advanceTimersByTimeAsync(PURCHASE_POLL_MS));
+    expect(screen.getByRole("img", { name: /QR/ }).getAttribute("src")).toBe(
+      later.qrUrl,
     );
   });
 

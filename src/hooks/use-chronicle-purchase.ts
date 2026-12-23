@@ -197,9 +197,10 @@ export interface ChroniclePurchase {
  * when the chat asks for a payment (`request`); while a payment is due and
  * being paid it asks every `PURCHASE_POLL_MS` – not while the tab is hidden.
  * When an answer says the money arrived and the chat should go on
- * (`continue`), `onContinue` gets that purchase – once per purchase,
- * whichever answer brings it, also the first one on load (the money may
- * have come while the page was closed).
+ * (`continue`), `onContinue` gets that purchase – once per purchase in this
+ * page, whichever answer brings it, also the first one on load (the money
+ * may have come while the page was closed). The server says it until the
+ * chat takes the trigger, so a page reloaded before sending it goes on.
  */
 export function useChroniclePurchase(
   chronicleId: string,
@@ -233,7 +234,7 @@ export function useChroniclePurchase(
   }, [chronicleId]);
 
   // An answer is shown unless a later one is shown already, but a `continue`
-  // is acted on whenever it comes: it comes only once.
+  // is acted on whichever answer brings it first; later ones repeat it.
   const show = useCallback((answer: Answer, stamp: number) => {
     const purchase = answer.purchase;
     if (purchase?.continue && !continued.current.has(purchase.variableSymbol)) {

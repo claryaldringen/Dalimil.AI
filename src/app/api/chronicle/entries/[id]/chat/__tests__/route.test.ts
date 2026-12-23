@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   PAYMENTS_OFF,
   billingIn,
+  memoryPurchases,
+  purchase,
 } from "@/application/billing/__tests__/fake-billing";
 import { CHRONICLE_PRICE_HALER, EXTRA_PART_PRICE_HALER } from "@/lib/pricing";
 import { formatKc } from "@/lib/money";
@@ -106,20 +108,31 @@ describe("GET /api/chronicle/entries/[id]/chat", () => {
 });
 
 describe("POST /api/chronicle/entries/[id]/chat", () => {
-  const post = (id: string) =>
+  const hello = {
+    id: "x",
+    role: "user",
+    parts: [{ type: "text", text: "Ahoj" }],
+  };
+  const paymentReceived = {
+    id: "p",
+    role: "user",
+    parts: [{ type: "data-trigger", data: { kind: "payment-received" } }],
+  };
+  const post = (id: string, message: object = hello) =>
     POST(
       new Request(`http://localhost/api/chronicle/entries/${id}/chat`, {
         method: "POST",
-        body: JSON.stringify({
-          message: {
-            id: "x",
-            role: "user",
-            parts: [{ type: "text", text: "Ahoj" }],
-          },
-        }),
+        body: JSON.stringify({ message }),
       }),
       { params: Promise.resolve({ id }) },
     );
+  /** What the chat does once the turn has taken its message. */
+  const accepted = (message: object) =>
+    (
+      runChronicleChat.mock.calls[0][1] as {
+        onAccepted: (message: object) => Promise<void>;
+      }
+    ).onAccepted(message);
 
   beforeEach(() => {
     memberOf = ["m1"];
@@ -218,5 +231,46 @@ describe("POST /api/chronicle/entries/[id]/chat", () => {
     memberOf = [];
     billing = billingIn("needs-payment");
     expect((await post("e1")).status).toBe(404);
+  });
+
+  describe("going on after a payment", () => {
+    const paidWorld = (continuedAt: Date | null = null) => {
+      const purchases = memoryPurchases([purchase({ continuedAt })]);
+      billing = {
+        ...billingIn("paid"),
+        chroniclePurchaseRepository: purchases,
+      };
+      return purchases;
+    };
+
+    it("marks the payment once the chat takes the payment-received trigger", async () => {
+      const purchases = paidWorld();
+      expect((await post("e1", paymentReceived)).status).toBe(200);
+      // Not before the turn has taken the message (a 409 takes nothing).
+      expect(purchases.rows[0].continuedAt).toBeNull();
+
+      await accepted(paymentReceived);
+      expect(purchases.rows[0].continuedAt).not.toBeNull();
+    });
+
+    it("marks nothing for another message", async () => {
+      const purchases = paidWorld();
+      expect((await post("e1")).status).toBe(200);
+      await accepted(hello);
+      expect(purchases.rows[0].continuedAt).toBeNull();
+      expect(purchases.markContinued).not.toHaveBeenCalled();
+    });
+
+    it("lets the turn run when nothing is left to mark or marking fails", async () => {
+      const purchases = paidWorld(new Date());
+      expect((await post("e1", paymentReceived)).status).toBe(200);
+      await expect(accepted(paymentReceived)).resolves.toBeUndefined();
+
+      purchases.listByChronicle.mockRejectedValueOnce(new Error("db down"));
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(accepted(paymentReceived)).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
   });
 });

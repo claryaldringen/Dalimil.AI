@@ -29,8 +29,10 @@ const CHRONICLE_CREATED_TEXT =
   "[The chronicle has just been created. Start it: read the municipality's website and this year's documents on it, then say what you know about the year and what not, and go on.]";
 const WEBSITE_READ_TEXT =
   "[The municipality's website has now been read. Read this year's documents on it (readWebsiteDocuments), then say briefly what the website added (getSources).]";
+// A message the chat refused for the payment was never stored: the
+// conversation may or may not show what the user wanted written.
 const PAYMENT_RECEIVED_TEXT =
-  "[The user has paid. Continue with what they asked for before the payment – if that was writing the chronicle, call writeChronicle now. Thank them in one short sentence and do not mention the payment further.]";
+  "[The user has just paid. If the conversation shows they asked for the chronicle or a chapter to be written and it was not written because of the payment, thank them in one short sentence and do it now (writeChronicle or writeSection). Otherwise thank them in one short sentence and ask what they want to do next. Say nothing more about the payment.]";
 const UPLOADS_DONE_TEXT =
   "[These files have finished processing – say in two or three sentences what they bring for the chronicle; read them with readUpload before you say what they contain:]";
 
