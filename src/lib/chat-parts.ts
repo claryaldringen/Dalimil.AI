@@ -6,7 +6,8 @@
  *   into short notes for the model.
  * - `data-trigger` makes up a hidden user message that starts a turn without
  *   the user typing: Dalimil's greeting, a chronicle just created in the
- *   new-chronicle conversation, or files that finished processing.
+ *   new-chronicle conversation, files that finished processing, or the
+ *   payment for the chronicle that has arrived.
  */
 import type { UIMessage } from "ai";
 import { z } from "zod";
@@ -19,7 +20,9 @@ export type ChatTrigger =
   | { kind: "kickoff" }
   | { kind: "chronicle-created" }
   | { kind: "website-read" }
-  | { kind: "uploads-processed"; uploadIds: string[] };
+  | { kind: "uploads-processed"; uploadIds: string[] }
+  /** The chronicle is paid: Dalimil goes on with what the user asked for. */
+  | { kind: "payment-received" };
 
 export interface AttachmentRef {
   uploadId: string;

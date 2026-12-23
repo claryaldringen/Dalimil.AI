@@ -6,8 +6,10 @@ import type { UIMessage } from "ai";
 import { cn } from "@/lib/utils";
 import {
   CHAT_TOOL_LABELS,
+  lastPaymentRequired,
   type ChronicleEvent,
   type ChronicleUIMessage,
+  type PaymentRequired,
 } from "@/lib/chronicle-chat";
 import {
   awaitsWebsiteRead,
@@ -15,7 +17,14 @@ import {
   type ChatTrigger,
 } from "@/lib/chat-parts";
 import { SETUP_TOOL_LABELS } from "@/lib/setup-chat";
+import type { PurchaseView } from "@/application/billing/purchase-chronicle";
+import {
+  pastPaymentRequest,
+  paymentRequest,
+  type PaymentRequest,
+} from "@/hooks/use-chronicle-purchase";
 import { ChatPanel } from "./chat-panel";
+import { PaymentCard } from "./payment-card";
 import { ChronicleDocument, type WorkspaceEntry } from "./chronicle-document";
 import { nextGeneration, type GenerationState } from "./generation-state";
 import { SidebarToggle } from "./app-sidebar";
@@ -134,6 +143,30 @@ export function ChronicleWorkspace({
     [entry.id],
   );
 
+  // Paying: the conversation may end on writing that waited for a payment
+  // (whether it is still due, the server says); the chat asks again when a
+  // turn ends so or a message is refused. Once paid, Dalimil goes on with a
+  // hidden trigger – once per purchase.
+  const [paymentAsked, setPaymentAsked] = useState<PaymentRequest | null>(
+    () => {
+      const past = lastPaymentRequired(initialMessages);
+      return past ? pastPaymentRequest(past) : null;
+    },
+  );
+  const [paidTrigger, setPaidTrigger] = useState<{
+    id: string;
+    trigger: ChatTrigger;
+  } | null>(null);
+  const handlePaymentRequired = useCallback((payment: PaymentRequired) => {
+    setPaymentAsked(paymentRequest(payment));
+  }, []);
+  const handlePaid = useCallback((purchase: PurchaseView) => {
+    setPaidTrigger({
+      id: purchase.variableSymbol,
+      trigger: { kind: "payment-received" },
+    });
+  }, []);
+
   const handleEntryChange = useCallback((patch: Partial<WorkspaceEntry>) => {
     setEntry((e) => ({ ...e, ...patch }));
   }, []);
@@ -213,6 +246,15 @@ export function ChronicleWorkspace({
               onTurnFinished={handleTurnFinished}
               reloadMessages={reloadMessages}
               onTurnSettled={handleTurnSettled}
+              onPaymentRequired={handlePaymentRequired}
+              afterMessages={
+                <PaymentCard
+                  chronicleId={entry.id}
+                  request={paymentAsked}
+                  onContinue={handlePaid}
+                />
+              }
+              sendTrigger={paidTrigger}
             />
           </div>
         </section>

@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   ArrowUp,
   Check,
+  CreditCard,
   Loader2,
   Paperclip,
   RotateCcw,
@@ -47,7 +48,10 @@ import {
 } from "@/lib/chat-parts";
 import {
   EXTERNAL_SOURCE_LABELS,
+  isPaymentRequired,
+  lastPaymentRequired,
   type ChronicleMessageMetadata,
+  type PaymentRequired,
 } from "@/lib/chronicle-chat";
 import { AttachmentTile, type TileState } from "./attachment-tile";
 import { attachmentsOf, uploadsReadyTrigger } from "./attachments";
@@ -57,7 +61,12 @@ import {
   shouldSendAutomatically,
 } from "@/lib/chat-continuation";
 import { PENDING_STOP_MS, type StopOutcome } from "@/lib/turn-running";
-import { CHAT_LOAD_FAILED, chatErrorText, turnMayRunOn } from "./chat-error";
+import {
+  CHAT_LOAD_FAILED,
+  chatErrorText,
+  paymentRequiredOf,
+  turnMayRunOn,
+} from "./chat-error";
 import { ChoiceCard } from "./choice-card";
 import { ActivityTrail } from "./activity-trail";
 import {
@@ -73,6 +82,8 @@ export interface ToolLabel {
   done: string;
   /** Shown when the tool reports a failure (default: "{done} – nepovedlo se"). */
   failed?: string;
+  /** Shown when the tool waited for a payment instead of running. */
+  paymentRequired?: string;
 }
 
 /** A tool the user confirms with buttons before it runs on the server. */
@@ -159,6 +170,23 @@ export interface ChatPanelProps {
    * What else it changed (the chronicle text) never reached this page.
    */
   onTurnSettled?: () => void;
+  /**
+   * The chronicle has to be paid first: a turn ended here on writing that
+   * waited for a payment, or the chat refused a message (402). With this
+   * set, a refused message is no error: it goes back into the box, as after
+   * Stop – once a turn still running on the server has ended and the page
+   * shows what it stored –, and the triggers the chat sends on its own wait
+   * until the conversation goes on.
+   */
+  onPaymentRequired?: (payment: PaymentRequired) => void;
+  /** Shown under the conversation (the payment card). */
+  afterMessages?: ReactNode;
+  /**
+   * A hidden trigger to send once Dalimil is free – no turn runs and no
+   * question waits for the user's answer –, as `watch` sends its trigger.
+   * Each `id` is sent once.
+   */
+  sendTrigger?: { id: string; trigger: ChatTrigger } | null;
 }
 
 /** The stored conversation, as `reloadMessages` loads it. */
@@ -250,7 +278,7 @@ function StatusLine({
   icon,
   text,
 }: {
-  icon: "running" | "done" | "failed" | "none";
+  icon: "running" | "done" | "failed" | "payment" | "none";
   text: string;
 }) {
   return (
@@ -258,6 +286,7 @@ function StatusLine({
       {icon === "running" && (
         <Loader2 className="text-primary size-4 animate-spin" />
       )}
+      {icon === "payment" && <CreditCard className="size-4" />}
       {icon === "failed" && <AlertTriangle className="size-4 text-amber-600" />}
       {icon === "done" && <Check className="size-4 text-emerald-700" />}
       <span>{text}</span>
@@ -336,6 +365,17 @@ function ToolStatus({
     part.input,
   );
   const failedText = labels.failed ?? `${labels.done} – nepovedlo se`;
+  // Nothing was done: the tool waits for a payment (the card says how).
+  if (part.state === "output-available" && isPaymentRequired(part.output)) {
+    return (
+      <div className="text-muted-foreground flex flex-col gap-1 text-sm">
+        <StatusLine
+          icon="payment"
+          text={labels.paymentRequired ?? "Čeká na zaplacení"}
+        />
+      </div>
+    );
+  }
   // An unfinished call the conversation moved past will not finish.
   const abandoned = !inLastMessage && !FINISHED_STATES.has(part.state);
   const running =
@@ -578,6 +618,9 @@ export function ChatPanel({
   turnRunning = false,
   onConversationMoved,
   onTurnSettled,
+  onPaymentRequired,
+  afterMessages,
+  sendTrigger = null,
   footnote = "Dalimil se může mýlit. Než text zapíšete do kroniky, zkontrolujte ho.",
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -620,6 +663,18 @@ export function ChatPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
 
+  /** The payment the message just sent was refused for (402), until its request ends. */
+  const refusedFor = useRef<PaymentRequired | null>(null);
+  /** A refused message waits for another turn running on the server: settled as stopped. */
+  const refusedWhileRunning = useRef(false);
+  /**
+   * After a refusal (402) nothing runs until the chronicle is paid: the
+   * triggers the chat sends on its own wait while the conversation ends
+   * where the refusal left it (`after`: its last message), so that they are
+   * not refused again and again.
+   */
+  const [refusal, setRefusal] = useState<{ after?: string } | null>(null);
+
   // The chat keeps the callbacks it was created with; read the latest props.
   const callbacks = useRef({
     onData,
@@ -627,6 +682,7 @@ export function ChatPanel({
     onClientToolCall,
     onConversationMoved,
     onTurnSettled,
+    onPaymentRequired,
     canWait: Boolean(reloadMessages),
   });
   useEffect(() => {
@@ -636,9 +692,12 @@ export function ChatPanel({
       onClientToolCall,
       onConversationMoved,
       onTurnSettled,
+      onPaymentRequired,
       canWait: Boolean(reloadMessages),
     };
   });
+  /** Handles a refused message (set below, once the page's steps exist). */
+  const refuseRef = useRef<(payment: PaymentRequired) => void>(() => {});
 
   // Tools the browser answers: the chat's own plus the choice card.
   const answeredInBrowser = useMemo(
@@ -709,12 +768,23 @@ export function ChatPanel({
       }
       callbacks.current.onData?.(part);
     },
-    onFinish: ({ isAbort, isError }) =>
-      callbacks.current.onTurnFinished?.({ completed: !isAbort && !isError }),
+    onFinish: ({ isAbort, isError }) => {
+      const refused = refusedFor.current;
+      refusedFor.current = null;
+      if (refused) refuseRef.current(refused);
+      callbacks.current.onTurnFinished?.({ completed: !isAbort && !isError });
+    },
     // The page lost the answer, but the turn runs on on the server: wait
-    // for it instead of showing the error (the poll below settles it).
+    // for it instead of showing the error (the poll below settles it). A
+    // message refused for a payment is handled once its request has ended.
     onError: (e) => {
-      if (callbacks.current.canWait && turnMayRunOn(e)) setWaitingForTurn(true);
+      const payment = callbacks.current.onPaymentRequired
+        ? paymentRequiredOf(e)
+        : null;
+      if (payment) refusedFor.current = payment;
+      else if (callbacks.current.canWait && turnMayRunOn(e)) {
+        setWaitingForTurn(true);
+      }
     },
   });
 
@@ -759,15 +829,19 @@ export function ChatPanel({
   // message sent again after it when the turn did not store it (refused
   // with 409, or lost on the way), and asked again when no reply was stored.
   // A turn the user stopped (`stopped`, by default whether the page is
-  // stopping) is not asked again, and a message it refused goes back into
-  // the box.
+  // stopping, or the message waited for was refused for a payment) is not
+  // asked again, and a message it refused goes back into the box.
   const settleTurn = useCallback(
-    (loaded: LoadedConversation, stopped = latest.current.stopping) => {
+    (
+      loaded: LoadedConversation,
+      stopped = latest.current.stopping || refusedWhileRunning.current,
+    ) => {
       clearError();
       setWaitingForTurn(false);
       setStopping(false);
       setLostTurn(null);
       stoppedBeforeTurn.current = null;
+      refusedWhileRunning.current = false;
       const current = latest.current.messages;
       const move = loaded.movedTo;
       if (move && current.some((m) => m.id === move.messageId)) {
@@ -791,6 +865,43 @@ export function ChatPanel({
     },
     [clearError, setMessages, regenerate, putBack],
   );
+
+  // A message refused for a payment (402) is the user's to send again once
+  // the chronicle is paid: it goes back into the box, as after Stop, and the
+  // caller shows the payment – never the error. The payment is checked
+  // before a running turn is: when one runs, the page waits for it and
+  // shows what it stored first, as after a 409.
+  const refuse = useCallback(
+    async (payment: PaymentRequired) => {
+      callbacks.current.onPaymentRequired?.(payment);
+      const loaded = (await reloadMessages?.().catch(() => null)) ?? null;
+      if (loaded?.turnRunning) {
+        refusedWhileRunning.current = true;
+        setWaitingForTurn(true);
+        return;
+      }
+      if (loaded) {
+        settleTurn(loaded, true);
+        setRefusal({ after: loaded.messages.at(-1)?.id });
+        return;
+      }
+      // Not loaded: the refused message was not stored.
+      clearError();
+      const current = latest.current.messages;
+      const sent = current.at(-1);
+      if (sent?.role !== "user") {
+        setRefusal({ after: sent?.id });
+        return;
+      }
+      setMessages(current.slice(0, -1));
+      putBack(sent);
+      setRefusal({ after: current.at(-2)?.id });
+    },
+    [reloadMessages, settleTurn, clearError, setMessages, putBack],
+  );
+  useEffect(() => {
+    refuseRef.current = (payment) => void refuse(payment);
+  });
 
   // An empty conversation starts with Dalimil speaking first; so does one
   // the caller hands a start trigger. A turn that broke off before Dalimil
@@ -842,7 +953,10 @@ export function ChatPanel({
         finish();
         setWaitingForTurn(false);
         setStopping(false);
-        setLostTurn({ messages: latest.current.messages, stopped: stopping });
+        setLostTurn({
+          messages: latest.current.messages,
+          stopped: stopping || refusedWhileRunning.current,
+        });
         return;
       }
       failed = 0;
@@ -870,13 +984,20 @@ export function ChatPanel({
     return finish;
   }, [waitingForTurn, stopping, reloadMessages, settleTurn]);
 
+  // A refusal for a payment is no error: the payment shows instead.
+  const refusedForPayment = Boolean(
+    onPaymentRequired && error && paymentRequiredOf(error),
+  );
+
   // After a server error (shown, not waited for) the turn may still have
   // moved the conversation – a chronicle founded before the error: once the
   // turn has ended, follow it there without waiting for "Zkusit znovu".
   // Only pages whose conversation can move (`onConversationMoved`) ask, and
   // not after `MAX_FAILED_LOADS` failed loads in a row.
   const serverError =
-    error && !waitingForTurn && !turnMayRunOn(error) ? error : null;
+    error && !waitingForTurn && !turnMayRunOn(error) && !refusedForPayment
+      ? error
+      : null;
   useEffect(() => {
     if (!serverError || !reloadMessages) return;
     if (!callbacks.current.onConversationMoved) return;
@@ -915,7 +1036,7 @@ export function ChatPanel({
   const lostWait = lostTurn?.messages === messages ? lostTurn : null;
   const errorText = lostWait
     ? CHAT_LOAD_FAILED
-    : error
+    : error && !refusedForPayment
       ? chatErrorText(error)
       : null;
 
@@ -1034,8 +1155,15 @@ export function ChatPanel({
   useEffect(() => {
     watchRef.current = watch;
   });
+  // Nothing runs after a refusal until the conversation goes on (a message
+  // from the user, the payment's trigger).
+  const paused = refusal !== null && messages.at(-1)?.id === refusal.after;
   const watching = Boolean(
-    watch && !busy && !waitsForUser(messages) && watch.active(messages),
+    watch &&
+    !busy &&
+    !paused &&
+    !waitsForUser(messages) &&
+    watch.active(messages),
   );
   useEffect(() => {
     if (!watching) return;
@@ -1056,6 +1184,43 @@ export function ChatPanel({
       clearInterval(timer);
     };
   }, [watching, sendMessage]);
+
+  // A trigger from outside (the payment arrived) goes the way the watch's
+  // does: once Dalimil is free and no question waits for an answer – nor
+  // an answer just given, which the chat is about to send.
+  const sentTriggers = useRef(new Set<string>());
+  const free =
+    !busy &&
+    !waitsForUser(messages) &&
+    !shouldSendAutomatically(messages, answeredInBrowser);
+  useEffect(() => {
+    if (!sendTrigger || !free || sentTriggers.current.has(sendTrigger.id)) {
+      return;
+    }
+    sentTriggers.current.add(sendTrigger.id);
+    stickToBottom.current = true;
+    sendMessage({
+      parts: [{ type: "data-trigger", data: sendTrigger.trigger }],
+    });
+  }, [sendTrigger, free, sendMessage]);
+
+  // A turn that ended here on writing that waited for a payment brings up
+  // the payment. The conversation the chat began with is the caller's to
+  // judge (the chronicle may be paid since).
+  const notedPayment = useRef(
+    lastPaymentRequired(initialMessages)?.toolCallId ?? null,
+  );
+  const turnPayment = useMemo(
+    () => (busy ? null : lastPaymentRequired(messages)),
+    [busy, messages],
+  );
+  useEffect(() => {
+    if (!turnPayment || notedPayment.current === turnPayment.toolCallId) {
+      return;
+    }
+    notedPayment.current = turnPayment.toolCallId;
+    callbacks.current.onPaymentRequired?.(turnPayment);
+  }, [turnPayment]);
 
   // Back in this window: show messages written meanwhile in Claude Code.
   useEffect(() => {
@@ -1099,7 +1264,7 @@ export function ChatPanel({
 
   // When the files of a message are done, Dalimil sums them up on its own.
   useEffect(() => {
-    if (status !== "ready") return;
+    if (status !== "ready" || paused) return;
     const statuses = Object.fromEntries(
       Object.entries(uploads).map(([id, info]) => [id, info.status]),
     );
@@ -1115,7 +1280,7 @@ export function ChatPanel({
         },
       ],
     });
-  }, [status, messages, uploads, sendMessage]);
+  }, [status, paused, messages, uploads, sendMessage]);
 
   const addFiles = (files: File[]) => {
     if (!uploadsEnabled) return;
@@ -1319,6 +1484,8 @@ export function ChatPanel({
               />
             ))
           )}
+
+          {afterMessages}
 
           {waitingForTurn ? (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">

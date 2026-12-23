@@ -1,4 +1,9 @@
 import { TURN_RUNNING_CODE } from "@/lib/turn-running";
+import {
+  isPaymentRequired,
+  PAYMENT_REQUIRED_CODE,
+  type PaymentRequired,
+} from "@/lib/chronicle-chat";
 
 export const CHAT_ERROR_FALLBACK =
   "Odpověď se nepodařilo dokončit. Zkontrolujte připojení a zkuste to znovu.";
@@ -20,6 +25,29 @@ export function chatErrorText(error: Error): string {
     if (error.message.startsWith("Omlouvám se")) return error.message;
   }
   return CHAT_ERROR_FALLBACK;
+}
+
+/**
+ * The payment a message was refused for: the chronicle chat's 402 (the
+ * transport passes its JSON body as the message), or null for any other error.
+ */
+export function paymentRequiredOf(error: Error): PaymentRequired | null {
+  try {
+    const body = JSON.parse(error.message) as {
+      code?: unknown;
+      reason?: unknown;
+      priceHaler?: unknown;
+    };
+    if (body?.code !== PAYMENT_REQUIRED_CODE) return null;
+    const payment = {
+      paymentRequired: true,
+      reason: body.reason,
+      priceHaler: body.priceHaler,
+    };
+    return isPaymentRequired(payment) ? payment : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

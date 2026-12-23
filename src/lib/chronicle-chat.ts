@@ -39,6 +39,41 @@ export interface PaymentRequired {
 /** `code` of the 402 the chronicle chat answers when the chronicle has to be paid first. */
 export const PAYMENT_REQUIRED_CODE = "payment-required";
 
+/** Whether `value` (a tool's result, a 402's body) says writing waits for a payment. */
+export function isPaymentRequired(value: unknown): value is PaymentRequired {
+  const v = value as Partial<PaymentRequired> | null | undefined;
+  return (
+    v?.paymentRequired === true &&
+    (v.reason === "unpaid" || v.reason === "exhausted") &&
+    typeof v.priceHaler === "number"
+  );
+}
+
+/**
+ * The payment the turn ended on: Dalimil's last message, when its last tool
+ * result (a question card aside) is a writing tool that waits for a payment.
+ */
+export function lastPaymentRequired(
+  messages: UIMessage[],
+): (PaymentRequired & { toolCallId: string }) | null {
+  const last = messages.at(-1);
+  if (last?.role !== "assistant") return null;
+  const result = last.parts.findLast(
+    (p) =>
+      p.type.startsWith("tool-") &&
+      p.type !== "tool-offerChoices" &&
+      (p as { state?: string }).state === "output-available",
+  ) as { toolCallId: string; output?: unknown } | undefined;
+  if (!result || !isPaymentRequired(result.output)) return null;
+  const { reason, priceHaler } = result.output;
+  return {
+    paymentRequired: true,
+    reason,
+    priceHaler,
+    toolCallId: result.toolCallId,
+  };
+}
+
 /** The sentence the chat shows when writing waits for a payment. */
 export function paymentRequiredText({
   reason,
@@ -74,10 +109,13 @@ export type ChronicleUIMessage = UIMessage<
   { chronicle: ChronicleEvent; actions: { notes: string[] } } & ChatDataParts
 >;
 
-/** Czech labels for chat tool calls shown in the conversation. */
+/**
+ * Czech labels for chat tool calls shown in the conversation;
+ * `paymentRequired` when the tool waited for a payment instead of running.
+ */
 export const CHAT_TOOL_LABELS: Record<
   string,
-  { running: string; done: string }
+  { running: string; done: string; paymentRequired?: string }
 > = {
   readWebsite: { running: "Čtu web obce…", done: "Web obce přečten" },
   readWebsiteDocuments: {
@@ -137,6 +175,11 @@ export const CHAT_TOOL_LABELS: Record<
   writeChronicle: {
     running: "Píšu kroniku…",
     done: "Kronika napsána",
+    paymentRequired: "Psaní kroniky čeká na zaplacení",
   },
-  writeSection: { running: "Upravuji kroniku…", done: "Kronika upravena" },
+  writeSection: {
+    running: "Upravuji kroniku…",
+    done: "Kronika upravena",
+    paymentRequired: "Úprava kroniky čeká na zaplacení",
+  },
 };

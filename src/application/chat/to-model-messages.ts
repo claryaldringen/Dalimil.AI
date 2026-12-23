@@ -29,6 +29,8 @@ const CHRONICLE_CREATED_TEXT =
   "[The chronicle has just been created. Start it: read the municipality's website and this year's documents on it, then say what you know about the year and what not, and go on.]";
 const WEBSITE_READ_TEXT =
   "[The municipality's website has now been read. Read this year's documents on it (readWebsiteDocuments), then say briefly what the website added (getSources).]";
+const PAYMENT_RECEIVED_TEXT =
+  "[The user has paid. Continue with what they asked for before the payment – if that was writing the chronicle, call writeChronicle now. Thank them in one short sentence and do not mention the payment further.]";
 const UPLOADS_DONE_TEXT =
   "[These files have finished processing – say in two or three sentences what they bring for the chronicle; read them with readUpload before you say what they contain:]";
 
@@ -129,6 +131,9 @@ export async function toModelMessages(
         }
         if (trigger?.kind === "website-read") {
           return { type: "text", text: WEBSITE_READ_TEXT };
+        }
+        if (trigger?.kind === "payment-received") {
+          return { type: "text", text: PAYMENT_RECEIVED_TEXT };
         }
         if (trigger?.kind === "uploads-processed") {
           return {

@@ -68,6 +68,7 @@ const userPartSchema = z.discriminatedUnion("type", [
       z.object({ kind: z.literal("kickoff") }),
       z.object({ kind: z.literal("chronicle-created") }),
       z.object({ kind: z.literal("website-read") }),
+      z.object({ kind: z.literal("payment-received") }),
       z.object({
         kind: z.literal("uploads-processed"),
         uploadIds: z
@@ -138,6 +139,11 @@ function checkUserParts(parts: unknown, history: UIMessage[]): UserPart[] {
     (history.length === 0 || hasTrigger(history, "chronicle-created"))
   ) {
     // A chronicle starts once, after the new-chronicle conversation moved in.
+    throw new InvalidChatMessageError();
+  }
+  if (trigger?.kind === "payment-received" && history.length === 0) {
+    // Dalimil goes on with what the user asked for, so something was asked.
+    // Whether the chronicle is paid is checked by the chat route's gate.
     throw new InvalidChatMessageError();
   }
   if (trigger?.kind === "website-read" && !awaitsWebsiteRead(history)) {

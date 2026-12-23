@@ -120,6 +120,32 @@ describe("toModelMessages", () => {
     expect(text).toContain("getSources");
   });
 
+  it("tells Dalimil to go on with what the user asked for once they have paid", async () => {
+    const messages = [
+      {
+        id: "u",
+        role: "user",
+        parts: [{ type: "text", text: "Napiš kroniku." }],
+      },
+      {
+        id: "p",
+        role: "user",
+        parts: [{ type: "data-trigger", data: { kind: "payment-received" } }],
+      },
+    ] as UIMessage[];
+    const text = JSON.stringify(
+      await toModelMessages(messages, {
+        tools: chronicleTools,
+        describeUploads,
+      }),
+    );
+    expect(text).toContain("The user has paid");
+    expect(text).toContain("what they asked for before the payment");
+    expect(text).toContain("call writeChronicle now");
+    expect(text).toContain("one short sentence");
+    expect(text).toContain("do not mention the payment further");
+  });
+
   it("lists the files of an uploads-processed trigger", async () => {
     const messages = [
       {

@@ -365,6 +365,25 @@ describe("mergeIncomingMessage", () => {
     ).toThrow(InvalidChatMessageError);
   });
 
+  it("accepts payment-received in a conversation, not in an empty one", () => {
+    const paid = {
+      id: "p",
+      role: "user",
+      parts: [{ type: "data-trigger", data: { kind: "payment-received" } }],
+    } as UIMessage;
+    const asked = [
+      user("u1", "Napiš kroniku."),
+      assistant("a1", [{ type: "text", text: "Psaní je placené." }]),
+    ];
+
+    const merged = mergeIncomingMessage(asked, paid, options);
+    expect(merged).toHaveLength(3);
+    expect(merged[2].parts).toEqual(paid.parts);
+    expect(() => mergeIncomingMessage([], paid, options)).toThrow(
+      InvalidChatMessageError,
+    );
+  });
+
   it("reports processed uploads only for attached files, once", () => {
     const attached = {
       id: "u1",
