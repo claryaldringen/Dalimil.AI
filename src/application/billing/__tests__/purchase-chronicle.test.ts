@@ -13,6 +13,7 @@ import {
   purchaseChronicle,
   purchaseStatus,
 } from "../purchase-chronicle";
+import { chronicleAccess } from "../chronicle-access";
 import { learnOfPayment } from "../sync-purchase";
 import { purchase, purchaseWorld } from "./fake-billing";
 
@@ -198,6 +199,103 @@ describe("purchaseChronicle", () => {
     expect(view).toMatchObject({
       amountHaler: EXTRA_PART_PRICE_HALER,
       access: "exhausted",
+    });
+  });
+
+  describe("after work that ran past the cap", () => {
+    const CAP = FREE_ALLOWANCE_HALER + PAID_ALLOWANCE_HALER;
+    /** What the chronicle may still spend, once its purchase is paid. */
+    async function leftAfterPaying(world: World) {
+      world.paymentGateway.pay(world.paymentGateway.requests.at(-1)!.id);
+      await status(world);
+      const access = await chronicleAccess(world, "e1");
+      return {
+        state: access.state,
+        left: (access.allowanceHaler ?? 0) - access.spentHaler,
+      };
+    }
+
+    it("gives a paid chronicle 25 Kč over its cap the whole extra part", async () => {
+      const world = purchaseWorld({
+        purchases: [purchase({ continuedAt: new Date() })],
+        spentHaler: CAP + 2500,
+      });
+
+      await buy(world);
+
+      expect(world.chroniclePurchaseRepository.rows[1]).toMatchObject({
+        amountHaler: EXTRA_PART_PRICE_HALER,
+        allowanceHaler: EXTRA_ALLOWANCE_HALER + 2500,
+      });
+      expect(await leftAfterPaying(world)).toEqual({
+        state: "paid",
+        left: EXTRA_ALLOWANCE_HALER,
+      });
+    });
+
+    it("gives a chronicle whose free turns ran past more than a paid part the whole paid part", async () => {
+      const overshoot = PAID_ALLOWANCE_HALER + 100;
+      const world = purchaseWorld({
+        spentHaler: FREE_ALLOWANCE_HALER + overshoot,
+      });
+
+      await buy(world);
+
+      expect(world.chroniclePurchaseRepository.rows[0]).toMatchObject({
+        amountHaler: CHRONICLE_PRICE_HALER,
+        allowanceHaler: PAID_ALLOWANCE_HALER + overshoot,
+      });
+      expect(await leftAfterPaying(world)).toEqual({
+        state: "paid",
+        left: PAID_ALLOWANCE_HALER,
+      });
+    });
+
+    it("adds nothing when exactly the cap was spent", async () => {
+      const unpaid = purchaseWorld({ spentHaler: FREE_ALLOWANCE_HALER });
+      await buy(unpaid);
+      expect(unpaid.chroniclePurchaseRepository.rows[0].allowanceHaler).toBe(
+        PAID_ALLOWANCE_HALER,
+      );
+      expect(await leftAfterPaying(unpaid)).toEqual({
+        state: "paid",
+        left: PAID_ALLOWANCE_HALER,
+      });
+
+      const spent = purchaseWorld({
+        purchases: [purchase({ continuedAt: new Date() })],
+        spentHaler: CAP,
+      });
+      await buy(spent);
+      expect(spent.chroniclePurchaseRepository.rows[1].allowanceHaler).toBe(
+        EXTRA_ALLOWANCE_HALER,
+      );
+      expect(await leftAfterPaying(spent)).toEqual({
+        state: "paid",
+        left: EXTRA_ALLOWANCE_HALER,
+      });
+    });
+
+    it("keeps the allowance a pending purchase was made with when work spends more meanwhile", async () => {
+      const world = purchaseWorld({
+        purchases: [purchase({ continuedAt: new Date() })],
+        spentHaler: CAP + 2500,
+      });
+      await buy(world);
+      // Work that started before the cap was spent is still finishing.
+      world.aiUsageRepository.spentHaler.mockResolvedValue(CAP + 2800);
+
+      await buy(world);
+
+      expect(world.chroniclePurchaseRepository.rows).toHaveLength(2);
+      expect(world.chroniclePurchaseRepository.rows[1].allowanceHaler).toBe(
+        EXTRA_ALLOWANCE_HALER + 2500,
+      );
+      // What was spent after the payment was asked for comes out of the part.
+      expect(await leftAfterPaying(world)).toEqual({
+        state: "paid",
+        left: EXTRA_ALLOWANCE_HALER - 300,
+      });
     });
   });
 

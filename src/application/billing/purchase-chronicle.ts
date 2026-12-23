@@ -202,8 +202,15 @@ export async function purchaseChronicle(
   // is the extra part's price exactly when a counted purchase exists – the
   // chronicle is `exhausted` – and then the allowance is the extra part's too.
   const amountHaler = access.priceHaler;
+  // Work that started always finishes, so a chronicle often ends past its
+  // cap. The purchase covers that overshoot as well, so the user gets the
+  // whole part they pay for. Fixed now: what work still finishing spends
+  // after this comes out of the part.
+  const overshootHaler = Math.max(0, access.spentHaler - access.allowanceHaler);
   const allowanceHaler =
-    access.state === "exhausted" ? EXTRA_ALLOWANCE_HALER : PAID_ALLOWANCE_HALER;
+    (access.state === "exhausted"
+      ? EXTRA_ALLOWANCE_HALER
+      : PAID_ALLOWANCE_HALER) + overshootHaler;
   const reference = `chronicle-${entry.id}-${purchases.length + 1}`;
   const remote = await deps.paymentGateway.create({
     reference,

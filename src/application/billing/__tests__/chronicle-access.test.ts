@@ -125,6 +125,23 @@ describe("chronicleAccess", () => {
     });
   });
 
+  it("says what was really spent past the cap, so a purchase can cover it", async () => {
+    expect(
+      await access(deps({ spentHaler: FREE_ALLOWANCE_HALER + 900 })),
+    ).toMatchObject({
+      state: "needs-payment",
+      allowanceHaler: FREE_ALLOWANCE_HALER,
+      spentHaler: FREE_ALLOWANCE_HALER + 900,
+    });
+    expect(
+      await access(deps({ purchases: [purchase()], spentHaler: CAP + 2500 })),
+    ).toMatchObject({
+      state: "exhausted",
+      allowanceHaler: CAP,
+      spentHaler: CAP + 2500,
+    });
+  });
+
   it("adds up the allowances of every paid purchase", async () => {
     const purchases = [
       purchase(),
