@@ -20,7 +20,7 @@
 - No modal dialogs; the payment card renders in the chat column.
 - Dalimil never mentions tokens, budgets or model costs to the user.
 - Work that has started always finishes; the gate is checked only before work starts.
-- Schema changes go through `yarn db:generate` (migration committed); nobody runs `yarn db:push` against production.
+- Schema changes follow the repo's convention: the Drizzle schema is the source (`yarn db:push` locally) and a hand-written `docs/sql/<date>-<name>.sql` is committed for production. No migrations folder. Nobody runs `yarn db:push` against production from this plan.
 - Commits end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
 - Before each commit: `npx vitest run <touched tests>`; before the last task ends: `npx vitest run`, `npx tsc --noEmit`, `npx eslint src --quiet` all clean.
 
@@ -78,7 +78,7 @@
 - [ ] **Step 1:** Read `node_modules/ai/docs` on language model middleware and the `@ai-sdk/anthropic` types for where cached tokens and server-tool counts (`web_search`, `web_fetch`) appear in usage / provider metadata for both `doGenerate` and `doStream`. Note the exact fields in a comment in `usage-middleware.ts`.
 - [ ] **Step 2:** Failing tests with a fake `LanguageModelV3`: (a) `doGenerate` records one row with the scope's ids and purpose, tokens split into the four kinds, cost from `costHaler`; (b) `doStream` records one row after the finish chunk; (c) a stream cancelled by the consumer before the finish chunk records what the provider reported so far or nothing, and never throws; (d) `record` rejecting does not reject the call and is logged; (e) outside a scope the row has nulls, purpose `other`, and one `console.warn`; (f) a simulated model id records cost 0; (g) nested scopes merge; (h) the scope survives `await`, `setTimeout` and a promise started inside and awaited outside.
 - [ ] **Step 3:** Run – FAIL. Implement. Wrap in `provider-registry.ts` by wrapping the object returned from `registry.languageModel` (one place; keep the exported type). The middleware gets `record` lazily from `getContainer().aiUsageRepository` so importing the registry does not open a DB connection in tests.
-- [ ] **Step 4:** `yarn db:generate`; check the migration creates only `ai_usage`.
+- [ ] **Step 4:** Add `docs/sql/2026-12-23-ai-usage.sql` creating only `ai_usage` and its indexes.
 - [ ] **Step 5:** Run tests – PASS; `npx tsc --noEmit`. Commit `Record the usage of every model call`.
 
 ### Task 3: Scopes in the use cases, and the report
@@ -123,7 +123,7 @@ Reference implementation of the same API in another app: `~/Projects/sfingee/src
 
 - [ ] **Step 1:** Failing tests with a fake `fetch`: `create` posts `amount: "199.00"`, bearer key, ISO `expiresAt`; a 200 and a 201 both parse; an answer with a missing `id`, unknown `status` or non-numeric `amount` throws; `payer.test: true` → `test: true`; `refundedAmount: "50.00"` → `5000`; `cardUrl: null` stays null; relative `qrUrl` becomes absolute against `UCTARNA_URL`; `get` on 404 → `null`; every call has a 10 s timeout; `verifySignature` accepts `sha256=<hmac of the raw body>`, rejects a wrong one, a missing header and a different length, and is `false` when the secret is not set; `enabled` is false without URL or key and then `create` throws.
 - [ ] **Step 2:** Run – FAIL. Implement (`timingSafeEqual` for the signature).
-- [ ] **Step 3:** `yarn db:generate`; the migration adds `chronicle_purchases` (unique index on `reference`) and `chronicle_entries.grandfathered`.
+- [ ] **Step 3:** Add `docs/sql/2026-12-23-chronicle-purchases.sql`: `chronicle_purchases` (unique index on `reference`) and `chronicle_entries.grandfathered`.
 - [ ] **Step 4:** Tests PASS, `npx tsc --noEmit`. Commit `Add the Účtárna gateway and chronicle purchases`.
 
 ### Task 5: The gate
