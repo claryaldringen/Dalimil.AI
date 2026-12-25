@@ -57,6 +57,8 @@ Porovnání se skutečnou kronikou: `src/scripts/eval-chronicle.ts` (`--ico`, `-
 
 Bez placeného API: `ANTHROPIC_API_KEY= OPENAI_API_KEY= SIMULATE_MODELS=1 yarn dev` – modely aplikace pak odpovídají ze souborů v `.dev-model/` a odpovědi píšou subagenti Claude Code na předplatném (`docs/dev/simulated-models.md`).
 
+Produkce běží na sdíleném Hetzner VPS (`root@204.168.176.128`, `/opt/dalimil`, PM2 proces `dalimil` na portu 3008 za Caddy, databáze `dalimil`, soubory v `/opt/dalimil-uploads`), zatím na dočasné adrese `https://dalimil.martinzadrazil.com`. Nasazení: `ssh root@204.168.176.128 /opt/dalimil/scripts/deploy.sh`; změny schématu (`docs/sql/`) se pouštějí ručně před nasazením kódu – `docs/deployment.md`.
+
 ### Environment variables
 
 Copy `.env.example` to `.env.local` and fill in values:
