@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Daily backup of the database and the uploaded files; keeps the last 7 days.
 set -euo pipefail
+# The dump holds password hashes: readable by root only.
+umask 077
 
 BACKUP_DIR="/var/backups/dalimil"
 UPLOAD_DIR="/opt/dalimil-uploads"
