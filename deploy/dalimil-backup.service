@@ -1,0 +1,6 @@
+[Unit]
+Description=Dalimil.AI backup of the database and uploaded files
+
+[Service]
+Type=oneshot
+ExecStart=/opt/dalimil/deploy/backup.sh

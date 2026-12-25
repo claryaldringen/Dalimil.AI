@@ -167,7 +167,7 @@ export function getContainer(): Container {
       crawlerService: new CrawlerServiceImpl(),
       contentExtractorService: new ContentExtractorServiceImpl(),
       categorizerService: new CategorizerServiceImpl(),
-      fileStorageService: new LocalFileStorageService(),
+      fileStorageService: new LocalFileStorageService(env.UPLOAD_DIR),
       documentExtractorService: new DocumentExtractorServiceImpl(),
       documentProcessorService: new DocumentProcessorServiceImpl(
         new MunicipalityRepositoryImpl(db),

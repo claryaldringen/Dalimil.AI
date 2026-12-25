@@ -8,6 +8,8 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: z.string().optional(),
     OPENAI_API_KEY: z.string().optional(),
     CRON_SECRET: z.string().optional(),
+    /** Where uploaded files are kept; outside the app on a server, so a deploy does not lose them. */
+    UPLOAD_DIR: z.string().optional(),
     /** Payments are off unless both URL and key are set. */
     UCTARNA_URL: z.string().url().optional(),
     UCTARNA_API_KEY: z.string().optional(),
@@ -39,6 +41,7 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     CRON_SECRET: process.env.CRON_SECRET,
+    UPLOAD_DIR: process.env.UPLOAD_DIR || undefined,
     UCTARNA_URL: process.env.UCTARNA_URL || undefined,
     UCTARNA_API_KEY: process.env.UCTARNA_API_KEY || undefined,
     UCTARNA_WEBHOOK_SECRET: process.env.UCTARNA_WEBHOOK_SECRET || undefined,
